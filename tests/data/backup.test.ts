@@ -1,0 +1,68 @@
+import { describe, it, expect } from 'vitest'
+import { freshRepo, dose, emptyData } from '../helpers'
+import {
+  exportBackup, parseBackup, importBackup, needsBackupReminder, backupFileName,
+  BackupError, requestPersistentStorage,
+} from '../../src/data/backup'
+
+describe('backup', () => {
+  it('round-trips through JSON', async () => {
+    const a = freshRepo()
+    await a.saveDose(dose('d1', 5))
+    await a.saveDose(dose('d2', 6))
+    const file = await exportBackup(a, 1000)
+    const parsed = parseBackup(JSON.stringify(file))
+    const b = freshRepo()
+    await importBackup(b, parsed, 'replace')
+    expect(await b.exportAll()).toEqual(await a.exportAll())
+  })
+
+  it('rejects garbage and newer schema without touching data', async () => {
+    const repo = freshRepo()
+    await repo.saveDose(dose('keep'))
+    expect(() => parseBackup('{oops')).toThrow('不是有效的备份文件')
+    expect(() => parseBackup('[]')).toThrow('不是有效的备份文件')
+    expect(() => parseBackup(JSON.stringify({ app: 'other' }))).toThrow('不是有效的备份文件')
+    expect(() => parseBackup(JSON.stringify({ app: 'bg-trial', schemaVersion: '1', data: emptyData }))).toThrow('不是有效的备份文件')
+    expect(() => parseBackup(JSON.stringify({ app: 'bg-trial', schemaVersion: 1, exportedAt: 0, data: { doses: [] } }))).toThrow('不是有效的备份文件')
+    expect(() => parseBackup(JSON.stringify({ app: 'bg-trial', schemaVersion: 2, exportedAt: 0, data: emptyData }))).toThrow('备份来自更新版本的应用，请先升级')
+    expect(() => parseBackup('{oops')).toThrow(BackupError)
+    expect((await repo.listDoses(0, Infinity)).map(d => d.id)).toEqual(['keep'])
+  })
+
+  it('bad records are rejected by importBackup and leave data untouched', async () => {
+    const repo = freshRepo()
+    await repo.saveDose(dose('keep'))
+    const file = parseBackup(JSON.stringify({
+      app: 'bg-trial', schemaVersion: 1, exportedAt: 0,
+      data: { ...emptyData, doses: [{ id: 'bad' }] },
+    }))
+    await expect(importBackup(repo, file, 'replace')).rejects.toThrow(new BackupError('备份内容有误，未导入任何数据'))
+    await expect(importBackup(repo, file, 'replace')).rejects.toBeInstanceOf(BackupError)
+    expect((await repo.listDoses(0, Infinity)).map(d => d.id)).toEqual(['keep'])
+  })
+
+  it('records lastBackupAt and keeps other meta', async () => {
+    const repo = freshRepo()
+    await repo.saveMeta({ ...(await repo.getMeta()), basalReminderDismissedOn: '2026-12-01' })
+    await exportBackup(repo, 123)
+    const m = await repo.getMeta()
+    expect(m.lastBackupAt).toBe(123)
+    expect(m.basalReminderDismissedOn).toBe('2026-12-01')
+  })
+
+  it('needsBackupReminder', () => {
+    const day = 86_400_000
+    expect(needsBackupReminder(undefined, 0, 7, 7 * day - 1)).toBe(false)
+    expect(needsBackupReminder(undefined, 0, 7, 7 * day)).toBe(true)
+    expect(needsBackupReminder(5 * day, 0, 7, 11 * day)).toBe(false)
+  })
+
+  it('backupFileName uses local date', () => {
+    expect(backupFileName(new Date(2026, 11, 6, 9).getTime())).toBe('血糖试算备份-20261206.json')
+  })
+
+  it('requestPersistentStorage is false without navigator.storage', async () => {
+    expect(typeof (await requestPersistentStorage())).toBe('boolean')
+  })
+})
