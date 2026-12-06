@@ -8,8 +8,8 @@ export function createAppRouter(): Router {
       { path: '/', redirect: '/trial' },
       { path: '/setup', component: () => import('./pages/SetupWizard.vue'), meta: { title: '首次设置' } },
       { path: '/trial', component: () => import('./pages/TrialPage.vue'), meta: { title: '试算' } },
-      { path: '/records', component: () => import('./pages/PlaceholderPage.vue'), meta: { title: '记录' } },
-      { path: '/review', component: () => import('./pages/PlaceholderPage.vue'), meta: { title: '复盘' } },
+      { path: '/records', component: () => import('./pages/RecordsPage.vue'), meta: { title: '记录' } },
+      { path: '/review', component: () => import('./pages/ReviewPage.vue'), meta: { title: '复盘' } },
       { path: '/settings', component: () => import('./pages/PlaceholderPage.vue'), meta: { title: '设置' } },
     ],
   })

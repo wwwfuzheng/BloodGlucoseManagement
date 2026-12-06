@@ -1,0 +1,151 @@
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import Vant from 'vant'
+import { setRepository, useRepository } from '../../src/data/repo'
+import { useProfileStore } from '../../src/stores/profile'
+import RecordsPage from '../../src/pages/RecordsPage.vue'
+import { freshRepo } from '../helpers'
+
+const dialog = vi.hoisted(() => ({ show: vi.fn(), fail: vi.fn() }))
+vi.mock('vant', async (orig) => ({
+  ...(await orig<typeof import('vant')>()), showConfirmDialog: dialog.show, showFailToast: dialog.fail,
+}))
+
+const NOW = new Date(2026, 0, 5, 12, 0).getTime()
+const at = (d: number, h: number, m: number) => new Date(2026, 0, d, h, m).getTime()
+
+async function setup() {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(NOW)
+  setRepository(freshRepo())
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  await useProfileStore().completeSetup({
+    bolusInsulinId: 'aspart', basalHabit: { insulinId: 'glargineU300', times: ['08:00'], unitsPerDose: 20 },
+    bolusHabit: { breakfast: 6, lunch: 6, dinner: 8 }, penStep: 1,
+  }, NOW - 86400000)
+  return pinia
+}
+async function mountPage(pinia: ReturnType<typeof createPinia>) {
+  const w = mount(RecordsPage, { global: { plugins: [pinia, Vant] }, attachTo: document.body })
+  await flushPromises()
+  return w
+}
+const settle = () => new Promise(r => setTimeout(r, 40)).then(() => flushPromises())
+const btn = (w: ReturnType<typeof mount>, text: string) => w.findAll('button, a').find(b => b.text().trim() === text)
+
+beforeEach(() => { dialog.show.mockReset(); dialog.fail.mockReset(); dialog.show.mockResolvedValue('confirm'); document.body.innerHTML = '' })
+
+describe('RecordsPage', () => {
+  it('lists the three kinds with exact row copy', async () => {
+    const pinia = await setup()
+    const repo = useRepository()
+    await repo.saveDose({ id: 'd1', time: at(5, 8, 5), insulinId: 'aspart', units: 6, role: 'bolus', source: 'manual' })
+    await repo.saveMeal({ id: 'm1', time: at(5, 8, 10), items: [{ name: '米饭', portions: 1, carbs: 25 }, { name: '馒头', portions: 1, carbs: 25 }], totalCarbs: 50, absorptionMin: 180 })
+    await repo.saveBg({ id: 'b1', time: at(5, 9, 0), value: 7.2, source: 'manual' })
+    const w = await mountPage(pinia)
+    const t = w.text()
+    expect(t).toContain('08:05 💉 门冬胰岛素 6 单位')
+    expect(t).toContain('08:10 🍚 50 克碳水（米饭、馒头）')
+    expect(t).toContain('09:00 🩸 7.2 mmol/L')
+    expect(t.indexOf('09:00')).toBeLessThan(t.indexOf('08:10'))
+  })
+
+  it('splits 23:30 and 00:10 into two local days, newest first', async () => {
+    const pinia = await setup()
+    const repo = useRepository()
+    await repo.saveMeal({ id: 'm1', time: at(4, 23, 30), items: [{ name: '米饭', portions: 1, carbs: 25 }], totalCarbs: 25, absorptionMin: 180 })
+    await repo.saveBg({ id: 'b1', time: at(5, 0, 10), value: 6.1, source: 'manual' })
+    const w = await mountPage(pinia)
+    const titles = w.findAll('.day-title').map(x => x.text())
+    expect(titles).toHaveLength(2)
+    expect(titles[0]).toContain('2026-01-05')
+    expect(titles[1]).toContain('2026-01-04')
+    const days = w.findAll('.day')
+    expect(days[0]!.text()).toContain('00:10 🩸 6.1')
+    expect(days[1]!.text()).toContain('23:30 🍚')
+  })
+
+  it('loads earlier days on demand', async () => {
+    const pinia = await setup()
+    await useRepository().saveBg({ id: 'old', time: at(1, 10, 0), value: 5.5, source: 'manual' }) // 4 天前
+    const w = await mountPage(pinia)
+    expect(w.text()).not.toContain('5.5 mmol/L')
+    await btn(w, '加载更早')!.trigger('click')
+    await settle()
+    expect(w.text()).toContain('10:00 🩸 5.5 mmol/L')
+  })
+
+  it('adds a dose, a meal and a glucose reading via 补记', async () => {
+    const pinia = await setup()
+    const w = await mountPage(pinia)
+    await btn(w, '补记')!.trigger('click')
+    await w.find('.f-units').setValue('5')
+    await btn(w, '保存')!.trigger('click')
+    await settle()
+    expect(w.text()).toContain('12:00 💉 门冬胰岛素 5 单位')
+
+    await btn(w, '补记')!.trigger('click')
+    await btn(w, '吃饭')!.trigger('click')
+    await w.find('.f-carbs').setValue('40')
+    await btn(w, '保存')!.trigger('click')
+    await settle()
+    expect(w.text()).toContain('12:00 🍚 40 克碳水')
+
+    await btn(w, '补记')!.trigger('click')
+    await btn(w, '血糖')!.trigger('click')
+    await w.find('.f-bg').setValue('6.8')
+    await btn(w, '保存')!.trigger('click')
+    await settle()
+    expect(w.text()).toContain('12:00 🩸 6.8 mmol/L')
+    expect(await useRepository().listDoses(0, NOW + 1e9)).toHaveLength(1)
+  })
+
+  it('rejects future times and invalid numbers with a toast', async () => {
+    const pinia = await setup()
+    const w = await mountPage(pinia)
+    await btn(w, '补记')!.trigger('click')
+    await w.find('.f-units').setValue('5')
+    await w.find('.f-time').setValue('2026-01-05T15:00')
+    await btn(w, '保存')!.trigger('click')
+    await settle()
+    expect(dialog.fail).toHaveBeenCalledWith('时间不能晚于现在')
+    await w.find('.f-time').setValue('2026-01-05T11:00')
+    await w.find('.f-units').setValue('')
+    await btn(w, '保存')!.trigger('click')
+    await settle()
+    expect(dialog.fail).toHaveBeenLastCalledWith('数值无效')
+    expect(await useRepository().listDoses(0, NOW + 1e9)).toHaveLength(0)
+  })
+
+  it('edits a record by tapping the row', async () => {
+    const pinia = await setup()
+    await useRepository().saveDose({ id: 'd1', time: at(5, 8, 5), insulinId: 'aspart', units: 6, role: 'bolus', source: 'manual' })
+    const w = await mountPage(pinia)
+    await w.find('.record-row').trigger('click')
+    expect((w.find('.f-units').element as HTMLInputElement).value).toBe('6')
+    await w.find('.f-units').setValue('4')
+    await btn(w, '保存')!.trigger('click')
+    await settle()
+    expect(w.text()).toContain('08:05 💉 门冬胰岛素 4 单位')
+    expect(w.text()).not.toContain('6 单位')
+    expect((await useRepository().listDoses(0, NOW + 1e9))[0]!.units).toBe(4)
+  })
+
+  it('deletes after confirmation, and keeps the record when cancelled', async () => {
+    const pinia = await setup()
+    await useRepository().saveBg({ id: 'b1', time: at(5, 9, 0), value: 7.2, source: 'manual' })
+    const w = await mountPage(pinia)
+    dialog.show.mockRejectedValueOnce('cancel')
+    await btn(w, '删除')!.trigger('click')
+    await settle()
+    expect(w.text()).toContain('7.2 mmol/L')
+    await btn(w, '删除')!.trigger('click')
+    await settle()
+    expect(dialog.show).toHaveBeenLastCalledWith({ message: '确定删除这条记录吗？' })
+    expect(w.text()).not.toContain('7.2 mmol/L')
+    expect(await useRepository().listBg(0, NOW + 1e9)).toHaveLength(0)
+  })
+})

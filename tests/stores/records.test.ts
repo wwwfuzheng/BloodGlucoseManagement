@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { setRepository, useRepository } from '../../src/data/repo'
 import { useRecordsStore } from '../../src/stores/records'
@@ -18,7 +18,7 @@ beforeEach(async () => {
 describe('records store', () => {
   it('rejects future times', async () => {
     await expect(records.addDose({ time: 10 * 60000, insulinId: 'aspart', units: 4, role: 'bolus', source: 'manual' }, 0)).rejects.toThrow('时间不能晚于现在')
-    await expect(records.addMeal({ time: NOW + 6 * 60000, items: [], totalCarbs: 0, absorptionMin: 180 }, NOW)).rejects.toThrow('时间不能晚于现在')
+    await expect(records.addMeal({ time: NOW + 61 * 60000, items: [], totalCarbs: 0, absorptionMin: 180 }, NOW)).rejects.toThrow('时间不能晚于现在')
     await expect(records.addBg({ time: NOW + 6 * 60000, value: 6, source: 'manual' }, NOW)).rejects.toThrow('时间不能晚于现在')
     expect(records.doses).toHaveLength(0)
   })
@@ -66,5 +66,62 @@ describe('records store', () => {
   it('loads only the last 72 hours', async () => {
     await records.addDose({ time: NOW - 73 * HOUR, insulinId: 'aspart', units: 4, role: 'bolus', source: 'manual' }, NOW)
     expect(records.doses).toHaveLength(0)
+  })
+  it('rejects non-finite numbers with 数值无效', async () => {
+    await expect(records.addDose({ time: NOW, insulinId: 'aspart', units: NaN, role: 'bolus', source: 'manual' }, NOW)).rejects.toThrow('数值无效')
+    await expect(records.addMeal({ time: NOW, items: [], totalCarbs: NaN, absorptionMin: 180 }, NOW)).rejects.toThrow('数值无效')
+    await expect(records.addMeal({ time: NOW, items: [], totalCarbs: 10, absorptionMin: Infinity }, NOW)).rejects.toThrow('数值无效')
+    await expect(records.addMeal({ time: NOW, items: [{ name: 'x', portions: NaN, carbs: 5 }], totalCarbs: 5, absorptionMin: 180 }, NOW)).rejects.toThrow('数值无效')
+    await expect(records.addMeal({ time: NOW, items: [{ name: 'x', portions: 1, carbs: NaN }], totalCarbs: 5, absorptionMin: 180 }, NOW)).rejects.toThrow('数值无效')
+    await expect(records.addBg({ time: NOW, value: NaN, source: 'manual' }, NOW)).rejects.toThrow('数值无效')
+    await records.addDose({ time: NOW - HOUR, insulinId: 'aspart', units: 4, role: 'bolus', source: 'manual' }, NOW)
+    await expect(records.updateDose({ ...records.doses[0]!, units: NaN }, NOW)).rejects.toThrow('数值无效')
+    await records.addMeal({ time: NOW - HOUR, items: [], totalCarbs: 10, absorptionMin: 180 }, NOW)
+    await expect(records.updateMeal({ ...records.meals[0]!, totalCarbs: NaN }, NOW)).rejects.toThrow('数值无效')
+    await records.addBg({ time: NOW - HOUR, value: 6, source: 'manual' }, NOW)
+    await expect(records.updateBg({ ...records.bg[0]!, value: NaN }, NOW)).rejects.toThrow('数值无效')
+    expect(records.doses[0]!.units).toBe(4)
+    expect(records.meals[0]!.totalCarbs).toBe(10)
+    expect(records.bg[0]!.value).toBe(6)
+  })
+  it('meals may be planned up to now + 60 min; doses and bg keep 5 min', async () => {
+    await records.addMeal({ time: NOW + 55 * 60000, items: [], totalCarbs: 30, absorptionMin: 180 }, NOW)
+    expect(records.meals).toHaveLength(1)
+    await expect(records.addMeal({ time: NOW + 61 * 60000, items: [], totalCarbs: 30, absorptionMin: 180 }, NOW)).rejects.toThrow('时间不能晚于现在')
+    await expect(records.updateMeal({ ...records.meals[0]!, time: NOW + 90 * 60000 }, NOW)).rejects.toThrow('时间不能晚于现在')
+    await expect(records.addDose({ time: NOW + 30 * 60000, insulinId: 'aspart', units: 4, role: 'bolus', source: 'manual' }, NOW)).rejects.toThrow('时间不能晚于现在')
+    await expect(records.addBg({ time: NOW + 30 * 60000, value: 6, source: 'manual' }, NOW)).rejects.toThrow('时间不能晚于现在')
+  })
+  it('delete reloads with the current clock, not a stale stored now', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      await records.addBg({ time: NOW - HOUR, value: 6, source: 'manual' }, NOW)
+      const id = records.bg[0]!.id
+      // 时钟走到 80 小时之后：原记录已落出 72 小时窗口
+      vi.setSystemTime(NOW + 80 * HOUR)
+      await records.deleteBg(id)
+      expect(records.lastNow).toBe(NOW + 80 * HOUR)
+    } finally { vi.useRealTimers() }
+  })
+  it('only the latest loadRecent result is applied', async () => {
+    const repo = useRepository()
+    const realList = repo.listBg.bind(repo)
+    let release!: () => void
+    const gate = new Promise<void>(r => { release = r })
+    let calls = 0
+    vi.spyOn(repo, 'listBg').mockImplementation(async (from, to) => {
+      const n = ++calls
+      const rows = await realList(from, to)
+      if (n === 1) { await gate; return [] } // 旧请求：慢，且返回旧(空)数据
+      return rows
+    })
+    await repo.saveBg({ id: 'b1', time: NOW - HOUR, value: 6, source: 'manual' })
+    const first = records.loadRecent(NOW)
+    const second = records.loadRecent(NOW)
+    await second
+    release()
+    await first
+    expect(records.bg.map(b => b.id)).toEqual(['b1'])
+    vi.restoreAllMocks()
   })
 })

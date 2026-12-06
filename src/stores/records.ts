@@ -9,9 +9,18 @@ const FUTURE_TOLERANCE = 5 * 60_000
 // 已确认的、计划在未来 15/30 分钟吃的餐也要出现在下一次试算的历史里
 const LOAD_AHEAD = 60 * 60_000
 
-function assertNotFuture(time: EpochMs, now: EpochMs) {
-  if (!(time <= now + FUTURE_TOLERANCE)) throw new Error('时间不能晚于现在')
+// 计划中的餐（确认后 15/30 分钟再吃）可以晚到 now + 60 分钟；打针和血糖只容许 5 分钟
+function assertNotFuture(time: EpochMs, now: EpochMs, tolerance = FUTURE_TOLERANCE) {
+  if (!(time <= now + tolerance)) throw new Error('时间不能晚于现在')
 }
+function assertFinite(...xs: number[]) {
+  if (!xs.every(Number.isFinite)) throw new Error('数值无效')
+}
+function assertMeal(m: Omit<MealRecord, 'id'>, now: EpochMs) {
+  assertNotFuture(m.time, now, LOAD_AHEAD)
+  assertFinite(m.totalCarbs, m.absorptionMin, ...m.items.flatMap(i => [i.portions, i.carbs]))
+}
+let loadSeq = 0
 
 export const useRecordsStore = defineStore('records', {
   state: () => ({
@@ -29,54 +38,56 @@ export const useRecordsStore = defineStore('records', {
   actions: {
     async loadRecent(now: EpochMs) {
       const repo = useRepository()
+      const seq = ++loadSeq
       const from = now - 72 * HOUR, to = now + LOAD_AHEAD
       const [doses, meals, bg] = await Promise.all([repo.listDoses(from, to), repo.listMeals(from, to), repo.listBg(from, to)])
+      if (seq !== loadSeq) return // 已有更新的读取，丢弃旧结果
       this.doses = doses.sort((a, b) => a.time - b.time)
       this.meals = meals.sort((a, b) => a.time - b.time)
       this.bg = bg.sort((a, b) => a.time - b.time)
       this.lastNow = now
     },
     async addDose(d: Omit<DoseRecord, 'id'>, now: EpochMs) {
-      assertNotFuture(d.time, now)
+      assertNotFuture(d.time, now); assertFinite(d.units)
       await useRepository().saveDose({ ...plain(d), id: crypto.randomUUID() })
       await this.loadRecent(now)
     },
     async updateDose(d: DoseRecord, now: EpochMs) {
-      assertNotFuture(d.time, now)
+      assertNotFuture(d.time, now); assertFinite(d.units)
       await useRepository().saveDose(plain(d))
       await this.loadRecent(now)
     },
     async deleteDose(id: string) {
       await useRepository().deleteDose(id)
-      await this.loadRecent(this.lastNow || Date.now())
+      await this.loadRecent(Date.now())
     },
     async addMeal(m: Omit<MealRecord, 'id'>, now: EpochMs) {
-      assertNotFuture(m.time, now)
+      assertMeal(m, now)
       await useRepository().saveMeal({ ...plain(m), id: crypto.randomUUID() })
       await this.loadRecent(now)
     },
     async updateMeal(m: MealRecord, now: EpochMs) {
-      assertNotFuture(m.time, now)
+      assertMeal(m, now)
       await useRepository().saveMeal(plain(m))
       await this.loadRecent(now)
     },
     async deleteMeal(id: string) {
       await useRepository().deleteMeal(id)
-      await this.loadRecent(this.lastNow || Date.now())
+      await this.loadRecent(Date.now())
     },
     async addBg(b: Omit<BgReading, 'id'>, now: EpochMs) {
-      assertNotFuture(b.time, now)
+      assertNotFuture(b.time, now); assertFinite(b.value)
       await useRepository().saveBg({ ...plain(b), id: crypto.randomUUID() })
       await this.loadRecent(now)
     },
     async updateBg(b: BgReading, now: EpochMs) {
-      assertNotFuture(b.time, now)
+      assertNotFuture(b.time, now); assertFinite(b.value)
       await useRepository().saveBg(plain(b))
       await this.loadRecent(now)
     },
     async deleteBg(id: string) {
       await useRepository().deleteBg(id)
-      await this.loadRecent(this.lastNow || Date.now())
+      await this.loadRecent(Date.now())
     },
   },
 })
