@@ -1,0 +1,63 @@
+import type {
+  BasalHabit, DoseEvent, EpochMs, InsulinCatalog, MealEvent, Params, Prediction, PredictionPoint, Trend,
+} from './types'
+import { durationMin, iobFraction } from './insulinCurve'
+import { absorbedFraction } from './carbs'
+import { momentumEffect } from './momentum'
+import { basalDeviationEffect } from './basal'
+
+const MIN = 60000
+
+export interface PredictInput {
+  now: EpochMs; bg: number; trend: Trend; params: Params; catalog: InsulinCatalog
+  doses: DoseEvent[]          // 只计入 role === 'bolus' 的剂量（含计划中的这一针）
+  meals: MealEvent[]          // 含计划中的这一餐
+  basal?: { habit: BasalHabit; doses: DoseEvent[] }  // 已含虚拟历史；缺省时长效项为 0
+}
+
+export function predict(input: PredictInput): Prediction {
+  const { now, bg, trend, params, catalog, meals, basal } = input
+  const csf = params.isf / params.icr
+  const boluses = input.doses.filter(d => catalog[d.insulinId].role === 'bolus')
+
+  let horizon = 300
+  let display = 360
+  for (const d of boluses) {
+    const def = catalog[d.insulinId]
+    const dur = durationMin(def.model)
+    horizon = Math.max(horizon, (d.time - now) / MIN + dur)
+    if (def.family === 'regular' && d.time + dur * MIN > now) display = 480
+  }
+  for (const m of meals) horizon = Math.max(horizon, (m.time - now) / MIN + m.absorptionMin)
+  const horizonMin = Math.ceil(horizon / 5 - 1e-9) * 5
+
+  const bgAt = (t: EpochMs): number => {
+    let v = bg
+    for (const d of boluses) {
+      const model = catalog[d.insulinId].model
+      v -= params.isf * d.units
+        * (iobFraction(model, (now - d.time) / MIN) - iobFraction(model, (t - d.time) / MIN))
+    }
+    for (const m of meals) {
+      v += csf * m.carbs
+        * (absorbedFraction((t - m.time) / MIN, m.absorptionMin) - absorbedFraction((now - m.time) / MIN, m.absorptionMin))
+    }
+    v += momentumEffect(trend, (t - now) / MIN)
+    if (basal) v += basalDeviationEffect(basal.doses, basal.habit, catalog, params.isf, now, t)
+    return v
+  }
+
+  const steps = Math.max(horizonMin, display) / 5
+  const points: PredictionPoint[] = []
+  for (let k = 0; k <= steps; k++) {
+    const t = now + k * 5 * MIN
+    points.push({ t, bg: bgAt(t) })
+  }
+  let min = points[0]
+  let max = points[0]
+  for (const p of points) {
+    if (p.bg < min.bg) min = p
+    if (p.bg > max.bg) max = p
+  }
+  return { points, min, max, eventual: bgAt(now + horizonMin * MIN), horizonMin }
+}
