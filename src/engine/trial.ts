@@ -71,6 +71,7 @@ export function runTrial(form: TrialForm, ctx: TrialContext): TrialResult {
   const warnings = assessSafety({
     bg, trend: form.trend, prediction, iob,
     plannedUnits: plannedBolus ? plannedBolus.units : 0, maxBolus: ctx.maxBolus, targets: ctx.targets,
+    bolusWithoutFood: plannedBolus !== undefined && plannedMeal === undefined,
   })
   if (warnings.some(w => w.code === 'LOW_NOW')) return { status: 'blocked', warnings }
 

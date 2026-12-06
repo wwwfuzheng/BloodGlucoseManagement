@@ -123,6 +123,12 @@ describe('ReviewPage', () => {
     expect(w.text()).not.toContain('可以切换到正常目标值')
   })
 
+  it('shows <2 for a predicted value below 2 (model values are not clamped)', async () => {
+    const { w } = await setup([trial('low', { prediction: [{ t: CREATED, bg: 8.2 }, { t: DUE, bg: -1.3 }] })])
+    expect(w.text()).toContain('预测 12:00 约 <2')
+    expect(w.text()).not.toContain('-1.3')
+  })
+
   it('never prints -0.0 and shows — for an empty prediction', async () => {
     const { w } = await setup([trial('e', { prediction: [] })])
     expect(w.text()).toContain('预测 12:00 约 —')

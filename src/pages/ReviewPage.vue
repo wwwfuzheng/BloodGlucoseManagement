@@ -33,7 +33,9 @@ function title(t: TrialRecord): string {
 }
 const predicted = (t: TrialRecord) => {
   const v = predictedAt(t.prediction, t.review!.dueAt)
-  return `预测 ${formatHHmm(t.review!.dueAt)} 约 ${Number.isFinite(v) ? v.toFixed(1) : '—'}`
+  // 模型值可能低于 2 甚至为负，显示最低到 "<2"
+  const shown = !Number.isFinite(v) ? '—' : v < 2 ? '<2' : v.toFixed(1)
+  return `预测 ${formatHHmm(t.review!.dueAt)} 约 ${shown}`
 }
 
 async function save(t: TrialRecord) {

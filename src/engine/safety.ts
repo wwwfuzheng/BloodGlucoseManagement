@@ -15,13 +15,21 @@ export function validateInputs(i: { bg?: number; carbs?: number; units?: number 
   return errors
 }
 
+/** 预测中"现在之后"第一个低于 threshold 的时间点（下标 ≥ 1）；找不到时退回最低点时间 */
+function firstBelow(p: Prediction, threshold: number): number {
+  for (let i = 1; i < p.points.length; i++) if (p.points[i]!.bg < threshold) return p.points[i]!.t
+  return p.min.t
+}
+
 /**
  * 安全提示。顺序：LOW_FALLING、PRED_HYPO 或 PRED_LOW、STACKING、OVER_MAX。
  * 当前血糖低于低血糖线时只返回 LOW_NOW 一条。
+ * 低血糖提示里的时间是首次跌破阈值的时间；模型值低于 2.0 时不再显示具体最低值。
+ * bolusWithoutFood：计划打短效但没填食物，PRED_HYPO 加前缀"如果不吃东西，"。
  */
 export function assessSafety(a: {
   bg: number; trend: Trend; prediction?: Prediction; iob: number;
-  plannedUnits: number; maxBolus: number; targets: Targets
+  plannedUnits: number; maxBolus: number; targets: Targets; bolusWithoutFood?: boolean
 }): Warning[] {
   const { bg, trend, prediction, iob, plannedUnits, maxBolus, targets } = a
   if (bg < targets.hypo) {
@@ -33,11 +41,18 @@ export function assessSafety(a: {
   }
   if (prediction) {
     const minBg = prediction.min.bg
-    const at = formatHHmm(prediction.min.t)
+    const hypo = targets.hypo.toFixed(1)
+    const safeLow = targets.safeLow.toFixed(1)
     if (minBg < targets.hypo) {
-      out.push({ code: 'PRED_HYPO', level: 'red', message: `预计 ${at} 降到 ${minBg.toFixed(1)}` })
+      const at = formatHHmm(firstBelow(prediction, targets.hypo))
+      const tail = minBg >= 2 ? `，最低约 ${minBg.toFixed(1)}` : '，之后会更低'
+      const prefix = a.bolusWithoutFood ? '如果不吃东西，' : ''
+      out.push({ code: 'PRED_HYPO', level: 'red', message: `${prefix}预计 ${at} 起低于 ${hypo}${tail}` })
     } else if (minBg < targets.safeLow) {
-      out.push({ code: 'PRED_LOW', level: 'yellow', message: `预计 ${at} 降到 ${minBg.toFixed(1)}，接近低血糖` })
+      const message = bg < targets.safeLow
+        ? `血糖已低于 ${safeLow}，预计最低约 ${minBg.toFixed(1)}`
+        : `预计 ${formatHHmm(firstBelow(prediction, targets.safeLow))} 起低于 ${safeLow}，接近低血糖`
+      out.push({ code: 'PRED_LOW', level: 'yellow', message })
     }
   }
   if (iob > 1) {

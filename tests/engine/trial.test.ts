@@ -6,6 +6,7 @@ import { activitySeries, bolusIob } from '../../src/engine/insulinCurve'
 import { withAssumedBasal } from '../../src/engine/basal'
 import { adviseCarbs, adviseDose } from '../../src/engine/advise'
 import { DEFAULT_TARGETS } from '../../src/engine/params'
+import { formatHHmm } from '../../src/engine/time'
 
 const NOW = new Date(2026, 11, 10, 12).getTime()
 const form: TrialForm = { trend: 'flat', insulinId: 'aspart', units: 0, mealOffsetMin: 0, absorptionMin: 180 }
@@ -134,6 +135,22 @@ describe('runTrial', () => {
     expect(r.carbAdvice).toEqual(adviseCarbs(base, dose, { time: NOW, absorptionMin: 180 }, c.targets))
     expect(r.doseAdvice).toEqual(adviseDose(base, meal, { time: NOW, insulinId: 'aspart' }, c.targets, 1, 15))
     expect(c.history.meals).toHaveLength(1)
+  })
+  it('PRED_HYPO copy: first crossing time; prefix only for a bolus without food; unclamped model', () => {
+    const noFood = runTrial({ ...form, bg: 7, units: 6 }, ctx)
+    if (noFood.status !== 'ok') throw new Error('expected ok')
+    const first = noFood.prediction.points.slice(1).find(p => p.bg < DEFAULT_TARGETS.hypo)!
+    expect(first.t).toBeLessThan(noFood.prediction.min.t)
+    expect(noFood.prediction.min.bg).toBeLessThan(2) // the model itself is not clamped
+    expect(noFood.warnings.find(w => w.code === 'PRED_HYPO')!.message)
+      .toBe(`如果不吃东西，预计 ${formatHHmm(first.t)} 起低于 3.9，之后会更低`)
+    const withFood = runTrial({ ...form, bg: 7, units: 6, carbs: 20 }, ctx)
+    if (withFood.status !== 'ok') throw new Error('expected ok')
+    const msg = withFood.warnings.find(w => w.code === 'PRED_HYPO')!.message
+    expect(msg.startsWith('预计 ')).toBe(true)
+    const basal = runTrial({ ...form, bg: 4.0, insulinId: 'glargineU300', units: 20 }, ctx)
+    if (basal.status !== 'ok') throw new Error('expected ok')
+    expect(basal.warnings.every(w => !w.message.startsWith('如果不吃东西'))).toBe(true)
   })
   it('skips history doses with unknown insulin ids', () => {
     const c = { ...ctx, history: { doses: [{ time: NOW - 60000, insulinId: 'bogus' as never, units: 3 }], meals: [] } }
