@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { showConfirmDialog } from 'vant'
+import { showConfirmDialog, showFailToast, showSuccessToast } from 'vant'
 import { INSULINS } from '../engine/insulins'
 import { useProfileStore } from '../stores/profile'
 import { useRecordsStore } from '../stores/records'
@@ -22,15 +22,19 @@ const carbsText = ref('')
 const mealMode = ref<'food' | 'grams'>('grams')
 const chartTab = ref<'bg' | 'insulin'>('bg')
 let timer: ReturnType<typeof setInterval> | undefined
+const onVisible = () => { if (document.visibilityState === 'visible') trial.tick(Date.now()) }
 
 onMounted(async () => {
   const now = Date.now()
-  await records.loadRecent(now)
-  if (trial.form.bg === undefined && trial.mealItems.length === 0) trial.resetForm(now)
-  else trial.tick(now)
   timer = setInterval(() => trial.tick(Date.now()), 60_000)
+  document.addEventListener('visibilitychange', onVisible)
+  trial.resetForm(now) // 每次打开页面都是一次全新的试算
+  try { await records.loadRecent(now) } catch { /* 读取失败时保持空历史 */ }
 })
-onUnmounted(() => { if (timer !== undefined) clearInterval(timer) })
+onUnmounted(() => {
+  if (timer !== undefined) clearInterval(timer)
+  document.removeEventListener('visibilitychange', onVisible)
+})
 
 // 确认后表单被重置，输入框跟着清空
 watch(() => trial.form.bg, v => { if (v === undefined) bgText.value = '' })
@@ -75,8 +79,22 @@ async function onConfirm() {
       await showConfirmDialog({ title: '剂量超过单次上限', message: '计划剂量超过了单次短效上限，确定要记录吗？' })
     } catch { return }
   }
-  await trial.confirm(Date.now())
+  try {
+    const id = await trial.confirm(Date.now())
+    if (id) showSuccessToast('已记录')
+  } catch {
+    showFailToast('保存失败，请重试')
+  }
 }
+const fmtHours = (min: number) => String(Math.round(min / 60 * 2) / 2)
+const deviation = computed(() => {
+  const r = ok.value
+  if (!r || !(Math.abs(r.basalDeviation) >= 1.0)) return undefined
+  const h = fmtHours(r.prediction.horizonMin), x = Math.abs(r.basalDeviation).toFixed(1)
+  return r.basalDeviation > 0
+    ? `长效作用比平时少，未来 ${h} 小时血糖可能升高约 ${x}`
+    : `长效作用比平时多，未来 ${h} 小时血糖可能降低约 ${x}`
+})
 </script>
 
 <template>
@@ -96,8 +114,8 @@ async function onConfirm() {
       <div class="row"><span class="lbl">趋势</span>
         <TrendPicker :model-value="trial.form.trend" @update:model-value="t => (trial.form = { ...trial.form, trend: t })" />
       </div>
-      <div v-if="ok" class="iob">短效剩余 {{ ok.iob.toFixed(1) }} 单位</div>
-      <div v-else-if="result.status === 'needBg'" class="hint">先填当前血糖</div>
+      <div v-if="trial.iobNow !== undefined" class="iob">短效剩余 {{ trial.iobNow.toFixed(1) }} 单位</div>
+      <div v-if="result.status === 'needBg'" class="hint">先填当前血糖</div>
     </section>
 
     <section class="card">
@@ -143,6 +161,7 @@ async function onConfirm() {
 
     <section v-if="result.status === 'blocked'" class="card">
       <WarningList :warnings="blockMessages" />
+      <div class="foot">预测仅供参考，不能替代医生建议</div>
     </section>
 
     <section v-else-if="result.status === 'invalid'" class="card">
@@ -161,6 +180,7 @@ async function onConfirm() {
           :planned-series="trial.insulinSeriesWithoutPlan ? ok.insulinSeries : undefined" :now="trial.now"
         />
       </section>
+      <div v-if="deviation" class="dev" role="alert">{{ deviation }}</div>
       <WarningList :warnings="warnings.filter(w => w.code !== 'OVER_MAX')" />
       <WarningList :warnings="warnings.filter(w => w.code === 'OVER_MAX')" />
       <AdviceCard
@@ -186,6 +206,8 @@ h1 { font-size: 20px; margin: 0 0 8px; }
 .unit { color: #646566; }
 .iob { padding: 4px 0 8px; color: #1989fa; }
 .hint { padding: 4px 0 8px; color: #646566; }
+.foot { font-size: 12px; color: #969799; padding-bottom: 8px; }
+.dev { background: #fffbe8; color: #8a5a00; border: 1px solid #ffe58f; border-radius: 8px; padding: 10px 12px; margin: 12px 0; font-size: 15px; }
 .error { color: #c4161c; padding: 6px 0; }
 .seg { display: inline-flex; border: 1px solid #1989fa; border-radius: 8px; overflow: hidden; }
 .seg.wide { display: flex; margin: 4px 0 8px; }

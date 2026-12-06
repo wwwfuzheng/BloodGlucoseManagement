@@ -10,8 +10,11 @@ import { useTrialStore } from '../../src/stores/trial'
 import TrialPage from '../../src/pages/TrialPage.vue'
 import { freshRepo } from '../helpers'
 
-const dialog = vi.hoisted(() => ({ show: vi.fn() }))
-vi.mock('vant', async (orig) => ({ ...(await orig<typeof import('vant')>()), showConfirmDialog: dialog.show }))
+const dialog = vi.hoisted(() => ({ show: vi.fn(), fail: vi.fn(), success: vi.fn() }))
+vi.mock('vant', async (orig) => ({
+  ...(await orig<typeof import('vant')>()), showConfirmDialog: dialog.show,
+  showFailToast: dialog.fail, showSuccessToast: dialog.success,
+}))
 
 const DAY = 86_400_000
 let NOW = 0
@@ -42,7 +45,7 @@ async function fillBg(w: Awaited<ReturnType<typeof setup>>['wrapper'], v: string
   await flushPromises()
 }
 
-beforeEach(() => { vi.useRealTimers(); dialog.show.mockReset() })
+beforeEach(() => { vi.useRealTimers(); dialog.show.mockReset(); dialog.fail.mockReset(); dialog.success.mockReset() })
 
 describe('TrialPage', () => {
   it('prompts for glucose first', async () => {
@@ -93,8 +96,12 @@ describe('TrialPage', () => {
 
   it('half-typed glucose does not crash', async () => {
     const { wrapper } = await setup()
-    await fillBg(wrapper, '7.')
+    await fillBg(wrapper, '.')
+    const trial = useTrialStore()
+    expect(Number.isNaN(trial.form.bg)).toBe(true)
+    expect(trial.result.status).toBe('needBg')
     expect(wrapper.text()).not.toContain('NaN')
+    expect(wrapper.text()).toContain('先填当前血糖')
   })
 
   it('confirm records once even on a double click', async () => {
@@ -140,5 +147,55 @@ describe('TrialPage', () => {
   it('records store is shared (history feeds the result)', async () => {
     await setup()
     expect(useRecordsStore().lastNow).toBe(NOW)
+  })
+
+  it('remounting resets stale input', async () => {
+    const { wrapper, pinia } = await setup()
+    await fillBg(wrapper, '7')
+    const trial = useTrialStore()
+    trial.form = { ...trial.form, carbs: 60 }
+    wrapper.unmount()
+    const again = mount(TrialPage, { global: { plugins: [pinia, Vant], stubs: { BgChart: true, InsulinChart: true } } })
+    await flushPromises()
+    expect(trial.form.bg).toBeUndefined()
+    expect(trial.form.carbs).toBeUndefined()
+    expect(trial.result.status).toBe('needBg')
+    expect(btn(again, '确认并记录')!.attributes('disabled')).toBeDefined()
+  })
+
+  it('shows IOB before glucose is entered', async () => {
+    const { wrapper } = await setup()
+    expect(wrapper.text()).toContain('短效剩余 0.0 单位')
+  })
+
+  it('blocked card shows the fixed footer', async () => {
+    const { wrapper } = await setup()
+    await fillBg(wrapper, '3.5')
+    expect(wrapper.text()).toContain('预测仅供参考，不能替代医生建议')
+  })
+
+  it('shows the fail toast when saving throws', async () => {
+    const { wrapper } = await setup()
+    await fillBg(wrapper, '7')
+    vi.spyOn(useRepository(), 'transaction').mockRejectedValueOnce(new Error('boom'))
+    await btn(wrapper, '确认并记录')!.trigger('click')
+    await vi.waitFor(() => expect(dialog.fail).toHaveBeenCalledWith('保存失败，请重试'))
+    expect(await useRepository().listDoses(0, Infinity)).toHaveLength(0)
+    expect(useTrialStore().confirming).toBe(false)
+  })
+
+  it('shows a basal deviation hint for a missed basal, not for an on-time one', async () => {
+    const missed = await setup({ setupAt: new Date(2026, 0, 5, 12, 0).getTime() - 5 * DAY })
+    await fillBg(missed.wrapper, '7')
+    expect(missed.wrapper.text()).toContain('长效作用比平时少，未来')
+    missed.wrapper.unmount()
+    const t0 = new Date(2026, 0, 5, 12, 0).getTime()
+    const ok = await setup({ setupAt: t0 - 5 * DAY })
+    const records = useRecordsStore()
+    for (let d = 5; d >= 0; d--) {
+      await records.addDose({ time: t0 - d * DAY - 4 * 3600_000, insulinId: 'glargineU300', units: 20, role: 'basal', source: 'manual' }, t0)
+    }
+    await fillBg(ok.wrapper, '7')
+    expect(ok.wrapper.text()).not.toContain('长效作用比平时')
   })
 })

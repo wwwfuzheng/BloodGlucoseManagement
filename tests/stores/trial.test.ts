@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { setRepository, useRepository } from '../../src/data/repo'
 import { useProfileStore } from '../../src/stores/profile'
@@ -108,5 +108,64 @@ describe('trial store', () => {
     expect(trial.result.status).toBe('needBg')
     trial.form = { ...trial.form, bg: 7, units: NaN, carbs: NaN }
     expect(trial.result.status).toBe('ok')
+    const r = trial.result
+    if (r.status !== 'ok') throw new Error('expected ok')
+    expect(r.prediction.points.length).toBeGreaterThan(10)
+    expect(r.prediction.points.every(p => Number.isFinite(p.bg) && Number.isFinite(p.t))).toBe(true)
+    expect(Number.isFinite(r.iob)).toBe(true)
+  })
+
+  it('switching to basal clears carbs/meal and prefills the basal habit; back restores bolus habit', async () => {
+    const rice = BUILTIN_FOODS.find(f => f.id === 'rice')!
+    trial.mealItems = [{ food: rice, portions: 1 }]
+    trial.form = { ...trial.form, bg: 7, units: 3, carbs: 60 }
+    trial.setInsulin('glargineU300')
+    expect(trial.form.carbs).toBeUndefined()
+    expect(trial.mealItems).toHaveLength(0)
+    expect(trial.form.units).toBe(20)
+    const id = (await trial.confirm(NOW))!
+    expect(await useRepository().listMeals(0, Infinity)).toHaveLength(0)
+    expect((await useRepository().getTrial(id))!.mealId).toBeUndefined()
+    trial.setInsulin('aspart')
+    expect(trial.form.units).toBe(6)
+  })
+
+  it('confirm never saves a meal for basal even if carbs are forced in', async () => {
+    trial.form = { ...trial.form, bg: 7, units: 20, carbs: 60, insulinId: 'glargineU300' }
+    await trial.confirm(NOW)
+    expect(await useRepository().listMeals(0, Infinity)).toHaveLength(0)
+  })
+
+  it('resetForm uses offset 30 when the profile bolus insulin is regular', async () => {
+    await useProfileStore().updateProfile({ bolusInsulinId: 'regular' })
+    trial.resetForm(NOW)
+    expect(trial.form).toMatchObject({ insulinId: 'regular', mealOffsetMin: 30 })
+  })
+
+  it('a failing transaction saves nothing, rethrows and releases confirming', async () => {
+    trial.form = { ...trial.form, bg: 7, units: 6, carbs: 60 }
+    vi.spyOn(useRepository(), 'transaction').mockRejectedValueOnce(new Error('boom'))
+    await expect(trial.confirm(NOW)).rejects.toThrow('boom')
+    expect(trial.confirming).toBe(false)
+    expect(await useRepository().listDoses(0, Infinity)).toHaveLength(0)
+    expect(trial.form.bg).toBe(7)
+  })
+
+  it('a reload failure after commit does not throw or allow a duplicate record', async () => {
+    trial.form = { ...trial.form, bg: 7, units: 6, carbs: 60 }
+    vi.spyOn(records, 'loadRecent').mockRejectedValueOnce(new Error('reload'))
+    const id = await trial.confirm(NOW)
+    expect(id).toBeTruthy()
+    expect(trial.form.bg).toBeUndefined()
+    expect(await trial.confirm(NOW)).toBeUndefined()
+    expect(await useRepository().listDoses(0, Infinity)).toHaveLength(1)
+  })
+
+  it('stores a sanitized form snapshot (no NaN)', async () => {
+    trial.form = { ...trial.form, bg: 7, units: 6, carbs: NaN, absorptionMin: NaN }
+    const id = (await trial.confirm(NOW))!
+    const t = (await useRepository().getTrial(id))!
+    expect(t.form.carbs).toBeUndefined()
+    expect(t.form.absorptionMin).toBe(180)
   })
 })

@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { toRaw } from 'vue'
 import type { EpochMs, InsulinId } from '../engine/types'
+import { bolusIob } from '../engine/insulinCurve'
 import { runTrial, type TrialContext, type TrialForm, type TrialResult } from '../engine/trial'
 import { habitDoseFor } from '../engine/params'
 import { INSULINS } from '../engine/insulins'
@@ -44,6 +45,14 @@ export const useTrialStore = defineStore('trial', {
       if (!ctx) return { status: 'needBg' }
       return runTrial(this.effectiveForm, ctx)
     },
+    /** 当前短效剩余量（与是否填了血糖无关） */
+    iobNow(s): number | undefined {
+      const profile = useProfileStore()
+      if (!profile.profile) return undefined
+      const cat = profile.catalog
+      const doses = useRecordsStore().history.doses.filter(d => cat[d.insulinId]?.role === 'bolus')
+      return bolusIob(doses, cat, s.now)
+    },
     /** 不含计划这一针的胰岛素作用曲线（用来和含计划的曲线做差，画虚线） */
     insulinSeriesWithoutPlan(): { t: EpochMs; basalUph: number; bolusUph: number }[] | undefined {
       const ctx = this.context
@@ -62,11 +71,19 @@ export const useTrialStore = defineStore('trial', {
       this.form = {
         trend: 'flat', insulinId: p?.bolusInsulinId ?? 'aspart',
         units: p ? habitDoseFor(now, p.bolusHabit) : 0,
-        mealOffsetMin: 0, absorptionMin: 180,
+        mealOffsetMin: p && INSULINS[p.bolusInsulinId].family === 'regular' ? 30 : 0, absorptionMin: 180,
       }
     },
     setInsulin(id: InsulinId) {
-      this.form = { ...this.form, insulinId: id, mealOffsetMin: INSULINS[id].family === 'regular' ? 30 : 0 }
+      const p = useProfileStore().profile
+      const offset = INSULINS[id].family === 'regular' ? 30 : 0
+      if (INSULINS[id].role === 'basal') {
+        this.mealItems = []
+        const { carbs: _c, ...rest } = this.form
+        this.form = { ...rest, insulinId: id, mealOffsetMin: 0, units: p ? p.basalHabit.unitsPerDose : 0 }
+      } else {
+        this.form = { ...this.form, insulinId: id, mealOffsetMin: offset, units: p ? habitDoseFor(this.now, p.bolusHabit) : 0 }
+      }
     },
     async confirm(now: EpochMs): Promise<string | undefined> {
       if (this.confirming) return undefined
@@ -77,11 +94,16 @@ export const useTrialStore = defineStore('trial', {
         const profile = useProfileStore()
         const records = useRecordsStore()
         if (result.status !== 'ok' || !profile.profile || !profile.params) return undefined
-        const form = plain(this.effectiveForm)
-        const bg = form.bg as number
-        const units = Number.isFinite(form.units) ? form.units : 0
-        const carbs = form.carbs !== undefined && Number.isFinite(form.carbs) ? form.carbs : 0
-        const role = profile.catalog[form.insulinId].role
+        const eff = plain(this.effectiveForm)
+        const role = profile.catalog[eff.insulinId].role
+        const bg = eff.bg as number
+        const units = Number.isFinite(eff.units) ? eff.units : 0
+        const carbs = role === 'bolus' && eff.carbs !== undefined && Number.isFinite(eff.carbs) ? eff.carbs : 0
+        const form: TrialForm = {
+          bg, trend: eff.trend, insulinId: eff.insulinId, units, mealOffsetMin: eff.mealOffsetMin,
+          absorptionMin: Number.isFinite(eff.absorptionMin) && eff.absorptionMin > 0 ? eff.absorptionMin : 180,
+          ...(carbs > 0 ? { carbs } : {}),
+        }
         const trialId = newId()
         const trial: TrialRecord = {
           id: trialId, createdAt: now, form, paramVersionId: profile.params.id, targets: plain(profile.targets),
@@ -116,8 +138,9 @@ export const useTrialStore = defineStore('trial', {
           await repo.saveBg(plain(reading))
           await repo.saveTrial(plain(trial))
         })
-        await records.loadRecent(now)
+        // 已提交：先重置表单，防止再次点击重复记录
         this.resetForm(now)
+        try { await records.loadRecent(now) } catch { /* 刷新失败不影响已保存的记录 */ }
         return trialId
       } finally {
         this.confirming = false
