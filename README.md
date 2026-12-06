@@ -1,5 +1,11 @@
-# Vue 3 + TypeScript + Vite
+# 血糖试算
 
-This template should help get you started developing with Vue 3 and TypeScript in Vite. The template uses Vue 3 `<script setup>` SFCs, check out the [script setup docs](https://v3.vuejs.org/api/sfc-script-setup.html#sfc-script-setup) to learn more.
+个人使用的胰岛素与血糖试算 H5 / PWA：根据当前血糖、已打胰岛素和计划饮食，估算血糖走势并给出碳水与剂量参考。所有数据只保存在本机浏览器（IndexedDB），不上传。
 
-Learn more about the recommended Project Setup and IDE Support in the [Vue Docs TypeScript Guide](https://vuejs.org/guide/typescript/overview.html#project-setup).
+本应用不是医疗器械，预测仅供参考，不能替代医生建议。
+
+## 开发
+
+- `npm run dev`：本地开发
+- `npm test`：运行测试
+- `npm run build`：类型检查并构建
