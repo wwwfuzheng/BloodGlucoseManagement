@@ -19,4 +19,30 @@ describe('foods', () => {
       items: [{ foodId: 'a', name: 'A', portions: 1, carbs: 40 }, { foodId: 'b', name: 'B', portions: 1, carbs: 20 }],
       totalCarbs: 60, absorptionMin: 160 })
   })
+  it('every builtin food has the full shape', () => {
+    for (const f of BUILTIN_FOODS) {
+      for (const k of ['id', 'name', 'unit', 'portionDesc', 'source'] as const) {
+        expect(typeof f[k], `${f.id}.${k}`).toBe('string'); expect(f[k]!.length).toBeGreaterThan(0)
+      }
+      expect(typeof f.carbsPerPortion).toBe('number'); expect(Number.isFinite(f.carbsPerPortion)).toBe(true)
+      expect(f.builtin).toBe(true)
+      expect(f.portionDesc).toContain('克')
+    }
+  })
+  it('regression values for rice and mantou', () => {
+    expect(BUILTIN_FOODS.find(f => f.id === 'rice')!.carbsPerPortion).toBe(38.9)
+    expect(BUILTIN_FOODS.find(f => f.id === 'mantou')!.carbsPerPortion).toBe(47.0)
+  })
+  it('mealFromItems rounds half portions to 1 decimal', () => {
+    const f = { id: 'f', name: 'F', unit: '个', portionDesc: '', carbsPerPortion: 20.3, absorptionMin: 180, builtin: false } as const
+    const r = mealFromItems([{ food: f, portions: 0.5 }])
+    expect(r.items[0].carbs).toBe(10.2)
+    expect(r.totalCarbs).toBe(10.2)
+  })
+  it('absorption tiers follow the rule', () => {
+    const tier = (id: string) => BUILTIN_FOODS.find(f => f.id === id)!.absorptionMin
+    for (const id of ['rice-congee', 'millet-congee', 'cola', 'cake']) expect(tier(id)).toBe(120)
+    for (const id of ['rice', 'mantou', 'bread', 'apple', 'milk', 'yogurt', 'noodles']) expect(tier(id)).toBe(180)
+    for (const id of ['jiaozi-pork-cabbage', 'baozi-pork', 'youtiao', 'oatmeal']) expect(tier(id)).toBe(270)
+  })
 })
