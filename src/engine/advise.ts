@@ -23,24 +23,31 @@ export function adviseCarbs(
     meals: [...base.meals, { time: meal.time, absorptionMin: meal.absorptionMin, carbs }],
   })
   const csf = base.params.isf / base.params.icr
-  const ev0 = run(0).eventual
-  let low = Math.max(0, ceil5((targets.bandLow - ev0) / csf))
-  let high = floor5((targets.bandHigh - ev0) / csf)
-  if (high <= 0) return { kind: 'range', low: 0, high: 0, flags: ['noCarbsNeeded'] }
+  const floor = Math.min(targets.safeLow, base.bg)
+  const p0 = run(0)
+  let low = Math.max(0, ceil5((targets.bandLow - p0.eventual) / csf))
+  let high = floor5((targets.bandHigh - p0.eventual) / csf)
+  if (high <= 0 && p0.min.bg >= floor) return { kind: 'range', low: 0, high: 0, flags: ['noCarbsNeeded'] }
 
   const flags: CarbFlag[] = []
   let c = low
-  while (run(c).min.bg < targets.safeLow) {
+  while (run(c).min.bg < floor) {
     c += 5
     if (c > 300) return { kind: 'none', reason: 'cannotAvoidHypo' }
   }
-  if (c > low) { flags.push('safetyRaisedLow'); low = c }
+  const raised = c > low
+  if (raised) { flags.push('safetyRaisedLow'); low = c }
   if (low > high) {
-    if (run(low).eventual > targets.high) return { kind: 'none', reason: 'timingMismatch' }
-    high = low
-    flags.push('safetyOverBand')
+    if (raised) {
+      if (run(low).eventual > targets.high) return { kind: 'none', reason: 'timingMismatch' }
+      high = low
+      flags.push('safetyOverBand')
+    } else {
+      high = low
+    }
   }
-  if (run(high).max.bg > targets.high) flags.push('peakHigh')
+  const peak = Math.max(...run(high).points.slice(1).map(p => p.bg))
+  if (peak > Math.max(targets.high, base.bg)) flags.push('peakHigh')
   if (low > 150) flags.push('doseLarge')
   return { kind: 'range', low, high, flags }
 }
@@ -50,25 +57,28 @@ export function adviseDose(
   base: PredictInput, meal: MealEvent,
   dose: { time: EpochMs; insulinId: InsulinId }, targets: Targets, penStep: number, maxBolus: number,
 ): DoseAdvice {
-  const s = penStep
+  const s = Number.isFinite(penStep) && penStep > 0 ? penStep : 1
   const run = (units: number) => predict({
     ...base,
-    doses: units > 0 ? [...base.doses, { ...dose, units }] : [...base.doses],
+    doses: [...base.doses, { ...dose, units }],
     meals: [...base.meals, meal],
   })
   const floorStep = (x: number): number => Math.floor(x / s + 1e-9) * s
   const isf = base.params.isf
+  const floor = Math.min(targets.safeLow, base.bg)
   const ev0 = run(0).eventual
   let low = Math.max(0, floorStep((ev0 - targets.bandHigh) / isf))
-  let high = Math.max(0, floorStep((ev0 - targets.bandLow) / isf))
+  const high0 = Math.max(0, floorStep((ev0 - targets.bandLow) / isf))
 
   const flags: ('safetyLowered' | 'overMax')[] = []
-  let u = high
-  while (run(u).min.bg < targets.safeLow) {
-    if (u <= 0) return { kind: 'none', reason: 'hypoEvenAtZero' }
-    u -= s
+  const k0 = Math.round(high0 / s)
+  let k = k0
+  while (run(k * s).min.bg < floor) {
+    if (k <= 0) return { kind: 'none', reason: 'hypoEvenAtZero' }
+    k -= 1
   }
-  if (u < high) { flags.push('safetyLowered'); high = u }
+  const high = k * s
+  if (k < k0) flags.push('safetyLowered')
   low = Math.min(low, high)
   if (high > maxBolus) flags.push('overMax')
   return { kind: 'range', low, high, flags }

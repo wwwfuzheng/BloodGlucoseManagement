@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { predict } from '../../src/engine/predict'
 import { adviseCarbs, adviseDose } from '../../src/engine/advise'
 import { DEFAULT_TARGETS, effectiveTargets } from '../../src/engine/params'
 import { INSULINS } from '../../src/engine/insulins'
@@ -54,5 +55,52 @@ describe('adviseDose', () => {
   it('no dose when already falling low', () => {
     expect(adviseDose(base(4.5, 'downFast'), { time: NOW, carbs: 10, absorptionMin: 270 }, { time: NOW, insulinId: 'aspart' }, T, 1, 15))
       .toEqual({ kind: 'none', reason: 'hypoEvenAtZero' })
+  })
+})
+
+describe('safety floor and guards', () => {
+  const med = { time: NOW, absorptionMin: 180 }
+  const T5 = { ...DEFAULT_TARGETS, safeLow: 5.0 }
+  const withCarbs = (b: PredictInput, d: ReturnType<typeof asp>, m: typeof med, c: number) =>
+    predict({ ...b, doses: [...b.doses, d], meals: [...b.meals, { ...m, carbs: c }] })
+  const check = (b: PredictInput, d: ReturnType<typeof asp>, m: typeof med, tg: typeof T5) => {
+    const a = adviseCarbs(b, d, m, tg)
+    expect(a).not.toMatchObject({ flags: expect.arrayContaining(['noCarbsNeeded']) })
+    if (a.kind === 'range') {
+      expect(withCarbs(b, d, m, a.low).min.bg).toBeGreaterThanOrEqual(Math.min(tg.safeLow, b.bg) - 1e-9)
+    }
+  }
+  it('repro 1: ISF 6, BG 10.9, 1 U', () => {
+    check({ ...base(10.9), params: { icr: 10, isf: 6 } }, asp(1), med, T5)
+  })
+  it('repro 2: ISF 8, BG 12.1', () => {
+    check({ ...base(12.1), params: { icr: 10, isf: 8 } }, asp(1), med, T)
+  })
+  it('repro 3: carbs on board', () => {
+    const b = { ...base(7), meals: [{ time: NOW - 10 * 60000, carbs: 60, absorptionMin: 270 }] }
+    check(b, asp(6), med, T5)
+  })
+  it('starting below safeLow is not cannotAvoidHypo just because of t=0', () => {
+    const b = base(4.6)
+    const a = adviseCarbs(b, asp(4), med, T5)
+    if (a.kind === 'range') expect(withCarbs(b, asp(4), med, a.low).min.bg).toBeGreaterThanOrEqual(4.6 - 1e-9)
+    else expect(a.reason).toBe('timingMismatch')
+  })
+  it('penStep 0, NaN, -1 behave like 1; 0.5 gives multiples of 0.5', () => {
+    const meal = { time: NOW, carbs: 60, absorptionMin: 180 }
+    const d = { time: NOW, insulinId: 'aspart' as const }
+    const ref = adviseDose(base(9), meal, d, T, 1, 15)
+    for (const s of [0, NaN, -1]) expect(adviseDose(base(9), meal, d, T, s, 15)).toEqual(ref)
+    const h = adviseDose(base(9), meal, d, T, 0.5, 15)
+    expect(h.kind).toBe('range')
+    if (h.kind === 'range') {
+      expect(h.low * 2).toBeCloseTo(Math.round(h.low * 2), 9)
+      expect(h.high * 2).toBeCloseTo(Math.round(h.high * 2), 9)
+    }
+  })
+  it('no peakHigh when bg 12 falls with a small meal', () => {
+    const a = adviseCarbs(base(12), asp(6), med, T)
+    expect(a.kind).toBe('range')
+    if (a.kind === 'range') expect(a.flags).not.toContain('peakHigh')
   })
 })
