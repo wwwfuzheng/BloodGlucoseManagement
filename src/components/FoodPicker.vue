@@ -1,0 +1,58 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import type { Food } from '../data/schema'
+
+interface Item { food: Food; portions: number }
+const props = defineProps<{ foods: Food[]; modelValue: Item[] }>()
+const emit = defineEmits<{ 'update:modelValue': [Item[]] }>()
+
+const query = ref('')
+const matches = computed(() => {
+  const q = query.value.trim()
+  if (!q) return []
+  return props.foods.filter(f => f.name.includes(q)).slice(0, 8)
+})
+function add(food: Food) {
+  const existing = props.modelValue.find(i => i.food.id === food.id)
+  emit('update:modelValue', existing
+    ? props.modelValue.map(i => i === existing ? { ...i, portions: i.portions + 1 } : i)
+    : [...props.modelValue, { food, portions: 1 }])
+  query.value = ''
+}
+function setPortions(index: number, v: number | string) {
+  const n = Number(v)
+  if (!(n > 0)) { remove(index); return }
+  emit('update:modelValue', props.modelValue.map((i, k) => k === index ? { ...i, portions: n } : i))
+}
+function remove(index: number) {
+  emit('update:modelValue', props.modelValue.filter((_, k) => k !== index))
+}
+</script>
+
+<template>
+  <div class="food-picker">
+    <van-search v-model="query" placeholder="搜索食物，如 米饭" shape="round" :clearable="true" />
+    <div v-if="matches.length" class="matches">
+      <button v-for="f in matches" :key="f.id" type="button" class="match" @click="add(f)">
+        {{ f.name }}<small>{{ f.portionDesc }}</small>
+      </button>
+    </div>
+    <div v-for="(it, i) in modelValue" :key="it.food.id" class="picked">
+      <div class="name">{{ it.food.name }}<small>{{ it.food.portionDesc }}</small></div>
+      <van-stepper
+        :model-value="it.portions" :step="0.5" :min="0" :decimal-length="1" :integer="false"
+        @update:model-value="(v: number | string) => setPortions(i, v)"
+      />
+      <button type="button" class="del" aria-label="移除" @click="remove(i)">×</button>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.matches { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+.match { text-align: left; padding: 10px 12px; border: 1px solid #ebedf0; border-radius: 8px; background: #fff; font-size: 15px; }
+.match small, .name small { margin-left: 8px; color: #969799; font-size: 12px; }
+.picked { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
+.name { flex: 1; font-size: 15px; }
+.del { border: 0; background: none; font-size: 22px; color: #969799; min-width: 36px; min-height: 36px; }
+</style>

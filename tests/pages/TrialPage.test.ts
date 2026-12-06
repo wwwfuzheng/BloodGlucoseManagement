@@ -1,0 +1,144 @@
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import Vant from 'vant'
+import { setRepository, useRepository } from '../../src/data/repo'
+import { useProfileStore } from '../../src/stores/profile'
+import { useRecordsStore } from '../../src/stores/records'
+import { useTrialStore } from '../../src/stores/trial'
+import TrialPage from '../../src/pages/TrialPage.vue'
+import { freshRepo } from '../helpers'
+
+const dialog = vi.hoisted(() => ({ show: vi.fn() }))
+vi.mock('vant', async (orig) => ({ ...(await orig<typeof import('vant')>()), showConfirmDialog: dialog.show }))
+
+const DAY = 86_400_000
+let NOW = 0
+async function setup(opts: { calibration?: boolean; now?: number; setupAt?: number } = {}) {
+  NOW = opts.now ?? new Date(2026, 0, 5, 12, 0).getTime()
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+  vi.setSystemTime(NOW)
+  setRepository(freshRepo())
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  const profile = useProfileStore()
+  await profile.completeSetup({
+    bolusInsulinId: 'aspart', basalHabit: { insulinId: 'glargineU300', times: ['08:00'], unitsPerDose: 20 },
+    bolusHabit: { breakfast: 6, lunch: 6, dinner: 8 }, penStep: 1,
+  }, opts.setupAt ?? NOW - 2 * DAY)
+  if (opts.calibration === false) await profile.updateProfile({ calibrationMode: false })
+  await useRepository().saveMeta({ key: 'meta', schemaVersion: 1, lastBackupAt: NOW })
+  const wrapper = mount(TrialPage, {
+    global: { plugins: [pinia, Vant], stubs: { BgChart: true, InsulinChart: true } },
+  })
+  await flushPromises()
+  return { wrapper, pinia }
+}
+const btn = (w: Awaited<ReturnType<typeof setup>>['wrapper'], text: string) =>
+  w.findAll('button').find(b => b.text().includes(text))
+async function fillBg(w: Awaited<ReturnType<typeof setup>>['wrapper'], v: string) {
+  await w.find('input').setValue(v)
+  await flushPromises()
+}
+
+beforeEach(() => { vi.useRealTimers(); dialog.show.mockReset() })
+
+describe('TrialPage', () => {
+  it('prompts for glucose first', async () => {
+    const { wrapper } = await setup()
+    expect(wrapper.text()).toContain('先填当前血糖')
+    expect(btn(wrapper, '确认并记录')!.attributes('disabled')).toBeDefined()
+  })
+
+  it('shows the fixed disclaimer with advice', async () => {
+    const { wrapper } = await setup()
+    await fillBg(wrapper, '7')
+    const trial = useTrialStore()
+    trial.form = { ...trial.form, units: 6 }
+    await flushPromises()
+    expect(wrapper.text()).toContain('预测仅供参考，不能替代医生建议')
+    expect(wrapper.text()).toContain('建议吃')
+    expect(wrapper.text()).toContain('短效剩余')
+  })
+
+  it('shows the calibration tag only in calibration mode', async () => {
+    expect((await setup()).wrapper.text()).toContain('校准期')
+    expect((await setup({ calibration: false })).wrapper.text()).not.toContain('校准期')
+  })
+
+  it('blocked state hides advice and disables confirm', async () => {
+    const { wrapper } = await setup()
+    await fillBg(wrapper, '3.5')
+    expect(wrapper.text()).toContain('先吃 15 克快糖')
+    expect(wrapper.text()).not.toContain('建议吃')
+    expect(btn(wrapper, '确认并记录')!.attributes('disabled')).toBeDefined()
+  })
+
+  it('asks before recording when over the max single dose', async () => {
+    const { wrapper } = await setup()
+    await fillBg(wrapper, '7')
+    const trial = useTrialStore()
+    trial.form = { ...trial.form, units: 20 }
+    await flushPromises()
+    dialog.show.mockRejectedValueOnce(new Error('cancel'))
+    await btn(wrapper, '确认并记录')!.trigger('click')
+    await flushPromises()
+    expect(dialog.show).toHaveBeenCalledTimes(1)
+    expect(await useRepository().listDoses(0, Infinity)).toHaveLength(0)
+    dialog.show.mockResolvedValueOnce('confirm')
+    await btn(wrapper, '确认并记录')!.trigger('click')
+    await vi.waitFor(async () => expect(await useRepository().listDoses(0, Infinity)).toHaveLength(1))
+  })
+
+  it('half-typed glucose does not crash', async () => {
+    const { wrapper } = await setup()
+    await fillBg(wrapper, '7.')
+    expect(wrapper.text()).not.toContain('NaN')
+  })
+
+  it('confirm records once even on a double click', async () => {
+    const { wrapper } = await setup()
+    await fillBg(wrapper, '7')
+    const b = btn(wrapper, '确认并记录')!
+    await b.trigger('click'); await b.trigger('click')
+    await flushPromises()
+    await vi.waitFor(async () => expect(await useRepository().listDoses(0, Infinity)).toHaveLength(1))
+    expect(await useRepository().listTrials()).toHaveLength(1)
+  })
+
+  it('shows basal reminder and records the habit dose', async () => {
+    const { wrapper } = await setup() // 12:00, habit 08:00
+    expect(wrapper.text()).toContain('今天 08:00 的长效打了吗？')
+    await btn(wrapper, '打了，按习惯补记')!.trigger('click')
+    await flushPromises()
+    const doses = await useRepository().listDoses(0, Infinity)
+    expect(doses).toHaveLength(1)
+    expect(doses[0]).toMatchObject({ role: 'basal', units: 20, source: 'manual', insulinId: 'glargineU300' })
+    await vi.waitFor(() => expect(wrapper.text()).not.toContain('的长效打了吗'))
+  })
+
+  it('"还没打" dismisses the basal reminder for today', async () => {
+    const { wrapper } = await setup()
+    await btn(wrapper, '还没打')!.trigger('click')
+    await flushPromises()
+    expect((await useRepository().getMeta()).basalReminderDismissedOn).toBe('2026-01-05')
+    await vi.waitFor(() => expect(wrapper.text()).not.toContain('的长效打了吗'))
+  })
+
+  it('shows the backup reminder with days', async () => {
+    const NOW0 = new Date(2026, 0, 5, 12, 0).getTime()
+    const { wrapper } = await setup({ setupAt: NOW0 - 9 * DAY })
+    await useRepository().saveMeta({ key: 'meta', schemaVersion: 1 })
+    wrapper.unmount()
+    const again = mount(TrialPage, { global: { plugins: [useProfileStore().$pinia, Vant], stubs: { BgChart: true, InsulinChart: true } } })
+    await flushPromises()
+    expect(again.text()).toContain('已经 9 天没有备份了')
+    expect(again.findAll('button').some(b => b.text().includes('立即备份'))).toBe(true)
+  })
+
+  it('records store is shared (history feeds the result)', async () => {
+    await setup()
+    expect(useRecordsStore().lastNow).toBe(NOW)
+  })
+})

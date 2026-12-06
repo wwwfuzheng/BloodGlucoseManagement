@@ -1,0 +1,127 @@
+import { defineStore } from 'pinia'
+import { toRaw } from 'vue'
+import type { EpochMs, InsulinId } from '../engine/types'
+import { runTrial, type TrialContext, type TrialForm, type TrialResult } from '../engine/trial'
+import { habitDoseFor } from '../engine/params'
+import { INSULINS } from '../engine/insulins'
+import { mealFromItems } from '../data/foods'
+import { newId, useRepository } from '../data/repo'
+import type { BgReading, DoseRecord, Food, MealRecord, TrialRecord } from '../data/schema'
+import { useProfileStore } from './profile'
+import { useRecordsStore } from './records'
+
+const MIN = 60_000
+const plain = <T>(x: T): T => JSON.parse(JSON.stringify(toRaw(x))) as T
+
+export interface MealItemInput { food: Food; portions: number }
+
+export const useTrialStore = defineStore('trial', {
+  state: () => ({
+    now: Date.now() as EpochMs,
+    form: { trend: 'flat', insulinId: 'aspart', units: 0, mealOffsetMin: 0, absorptionMin: 180 } as TrialForm,
+    mealItems: [] as MealItemInput[],
+    confirming: false,
+  }),
+  getters: {
+    /** 选了食物时，碳水和吸收时间由食物算出；否则用手填克数 */
+    effectiveForm(s): TrialForm {
+      if (s.mealItems.length === 0) return s.form
+      const m = mealFromItems(s.mealItems.map(i => ({ food: toRaw(i.food), portions: i.portions })))
+      return { ...s.form, carbs: m.totalCarbs, absorptionMin: m.absorptionMin }
+    },
+    context(s): TrialContext | undefined {
+      const profile = useProfileStore()
+      const records = useRecordsStore()
+      if (!profile.profile || !profile.params) return undefined
+      return {
+        now: s.now, params: { icr: profile.params.icr, isf: profile.params.isf }, catalog: profile.catalog,
+        targets: profile.targets, basalHabit: profile.profile.basalHabit, setupAt: profile.profile.setupAt,
+        penStep: profile.profile.penStep, maxBolus: profile.profile.maxBolus, history: records.history,
+      }
+    },
+    result(): TrialResult {
+      const ctx = this.context
+      if (!ctx) return { status: 'needBg' }
+      return runTrial(this.effectiveForm, ctx)
+    },
+    /** 不含计划这一针的胰岛素作用曲线（用来和含计划的曲线做差，画虚线） */
+    insulinSeriesWithoutPlan(): { t: EpochMs; basalUph: number; bolusUph: number }[] | undefined {
+      const ctx = this.context
+      if (!ctx || this.result.status !== 'ok') return undefined
+      const r = runTrial({ ...this.effectiveForm, units: 0 }, ctx)
+      return r.status === 'ok' ? r.insulinSeries : undefined
+    },
+  },
+  actions: {
+    tick(now: EpochMs) { this.now = now },
+    resetForm(now: EpochMs) {
+      const profile = useProfileStore()
+      this.now = now
+      this.mealItems = []
+      const p = profile.profile
+      this.form = {
+        trend: 'flat', insulinId: p?.bolusInsulinId ?? 'aspart',
+        units: p ? habitDoseFor(now, p.bolusHabit) : 0,
+        mealOffsetMin: 0, absorptionMin: 180,
+      }
+    },
+    setInsulin(id: InsulinId) {
+      this.form = { ...this.form, insulinId: id, mealOffsetMin: INSULINS[id].family === 'regular' ? 30 : 0 }
+    },
+    async confirm(now: EpochMs): Promise<string | undefined> {
+      if (this.confirming) return undefined
+      this.confirming = true // 必须在任何 await 之前同步置位
+      try {
+        this.now = now
+        const result = this.result
+        const profile = useProfileStore()
+        const records = useRecordsStore()
+        if (result.status !== 'ok' || !profile.profile || !profile.params) return undefined
+        const form = plain(this.effectiveForm)
+        const bg = form.bg as number
+        const units = Number.isFinite(form.units) ? form.units : 0
+        const carbs = form.carbs !== undefined && Number.isFinite(form.carbs) ? form.carbs : 0
+        const role = profile.catalog[form.insulinId].role
+        const trialId = newId()
+        const trial: TrialRecord = {
+          id: trialId, createdAt: now, form, paramVersionId: profile.params.id, targets: plain(profile.targets),
+          prediction: plain(result.prediction.points),
+          warnings: result.warnings.map(w => w.code), bgId: newId(),
+        }
+        if (result.carbAdvice) trial.carbAdvice = plain(result.carbAdvice)
+        if (result.doseAdvice) trial.doseAdvice = plain(result.doseAdvice)
+        let dose: DoseRecord | undefined
+        if (units > 0) {
+          dose = { id: newId(), time: now, insulinId: form.insulinId, units, role, source: 'trial' }
+          trial.doseId = dose.id
+        }
+        let meal: MealRecord | undefined
+        if (carbs > 0) {
+          const fromItems = this.mealItems.length > 0
+            ? mealFromItems(this.mealItems.map(i => ({ food: toRaw(i.food), portions: i.portions }))) : undefined
+          meal = {
+            id: newId(), time: now + form.mealOffsetMin * MIN,
+            items: fromItems ? fromItems.items : [{ name: '手动输入', portions: 1, carbs }],
+            totalCarbs: fromItems ? fromItems.totalCarbs : carbs,
+            absorptionMin: form.absorptionMin,
+          }
+          trial.mealId = meal.id
+        }
+        const reading: BgReading = { id: trial.bgId as string, time: now, value: bg, trend: form.trend, source: 'trial' }
+        if (role === 'bolus') trial.review = { dueAt: now + profile.profile.reviewDelayMin * MIN }
+        const repo = useRepository()
+        await repo.transaction(async () => {
+          if (dose) await repo.saveDose(plain(dose))
+          if (meal) await repo.saveMeal(plain(meal))
+          await repo.saveBg(plain(reading))
+          await repo.saveTrial(plain(trial))
+        })
+        await records.loadRecent(now)
+        this.resetForm(now)
+        return trialId
+      } finally {
+        this.confirming = false
+      }
+    },
+  },
+})

@@ -6,6 +6,8 @@ import type { BgReading, DoseRecord, MealRecord } from '../data/schema'
 const HOUR = 3600_000
 const plain = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T
 const FUTURE_TOLERANCE = 5 * 60_000
+// 已确认的、计划在未来 15/30 分钟吃的餐也要出现在下一次试算的历史里
+const LOAD_AHEAD = 60 * 60_000
 
 function assertNotFuture(time: EpochMs, now: EpochMs) {
   if (!(time <= now + FUTURE_TOLERANCE)) throw new Error('时间不能晚于现在')
@@ -27,7 +29,7 @@ export const useRecordsStore = defineStore('records', {
   actions: {
     async loadRecent(now: EpochMs) {
       const repo = useRepository()
-      const from = now - 72 * HOUR, to = now + FUTURE_TOLERANCE
+      const from = now - 72 * HOUR, to = now + LOAD_AHEAD
       const [doses, meals, bg] = await Promise.all([repo.listDoses(from, to), repo.listMeals(from, to), repo.listBg(from, to)])
       this.doses = doses.sort((a, b) => a.time - b.time)
       this.meals = meals.sort((a, b) => a.time - b.time)

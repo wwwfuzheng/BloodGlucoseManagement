@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { setRepository } from '../../src/data/repo'
+import { setRepository, useRepository } from '../../src/data/repo'
 import { useRecordsStore } from '../../src/stores/records'
 import { freshRepo } from '../helpers'
 
@@ -53,6 +53,15 @@ describe('records store', () => {
     expect(records.bg[0]!.value).toBe(8)
     await records.deleteBg(records.bg[0]!.id)
     expect(records.bg).toHaveLength(0)
+  })
+  it('loads records up to 60 minutes ahead (confirmed planned meals)', async () => {
+    await records.addMeal({ time: NOW + 5 * 60000, items: [], totalCarbs: 40, absorptionMin: 180 }, NOW)
+    expect(records.meals).toHaveLength(1)
+    await useRepository().saveMeal({ id: 'm-future', time: NOW + 30 * 60000, items: [], totalCarbs: 50, absorptionMin: 180 })
+    await useRepository().saveMeal({ id: 'm-far', time: NOW + 90 * 60000, items: [], totalCarbs: 50, absorptionMin: 180 })
+    await records.loadRecent(NOW)
+    expect(records.meals.map(m => m.id)).toContain('m-future')
+    expect(records.meals.map(m => m.id)).not.toContain('m-far')
   })
   it('loads only the last 72 hours', async () => {
     await records.addDose({ time: NOW - 73 * HOUR, insulinId: 'aspart', units: 4, role: 'bolus', source: 'manual' }, NOW)

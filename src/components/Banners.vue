@@ -1,0 +1,89 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { showFailToast } from 'vant'
+import type { EpochMs } from '../engine/types'
+import { basalReminderDue } from '../engine/basal'
+import { localDateKey, localTimeOn } from '../engine/time'
+import { downloadBackup, exportBackup, needsBackupReminder } from '../data/backup'
+import { useRepository } from '../data/repo'
+import type { Meta } from '../data/schema'
+import { useProfileStore } from '../stores/profile'
+import { useRecordsStore } from '../stores/records'
+
+const props = defineProps<{ now: EpochMs }>()
+const profile = useProfileStore()
+const records = useRecordsStore()
+const meta = ref<Meta | undefined>()
+const busy = ref(false)
+
+onMounted(async () => { meta.value = await useRepository().getMeta() })
+
+const basalDue = computed(() => {
+  const p = profile.profile
+  if (!p || !meta.value) return null
+  if (meta.value.basalReminderDismissedOn === localDateKey(props.now)) return null
+  const recorded = records.doses.filter(d => d.role === 'basal')
+  return basalReminderDue(p.basalHabit, recorded, props.now)
+})
+const backupDays = computed(() => {
+  const p = profile.profile
+  if (!p || !meta.value) return undefined
+  if (!needsBackupReminder(meta.value.lastBackupAt, p.setupAt, p.backupIntervalDays, props.now)) return undefined
+  return Math.floor((props.now - (meta.value.lastBackupAt ?? p.setupAt)) / 86_400_000)
+})
+
+async function logBasal() {
+  const p = profile.profile
+  const hhmm = basalDue.value
+  if (!p || !hhmm || busy.value) return
+  busy.value = true
+  try {
+    await records.addDose({
+      time: localTimeOn(props.now, hhmm), insulinId: p.basalHabit.insulinId,
+      units: p.basalHabit.unitsPerDose, role: 'basal', source: 'manual',
+    }, props.now)
+  } catch (e) {
+    showFailToast(e instanceof Error ? e.message : '补记失败')
+  } finally { busy.value = false }
+}
+async function dismissBasal() {
+  const repo = useRepository()
+  const next: Meta = { ...(await repo.getMeta()), basalReminderDismissedOn: localDateKey(props.now) }
+  await repo.saveMeta(next)
+  meta.value = next
+}
+async function backupNow() {
+  if (busy.value) return
+  busy.value = true
+  try {
+    const repo = useRepository()
+    const file = await exportBackup(repo, props.now)
+    await downloadBackup(file)
+    meta.value = await repo.getMeta()
+  } catch (e) {
+    showFailToast(e instanceof Error ? e.message : '备份失败')
+  } finally { busy.value = false }
+}
+</script>
+
+<template>
+  <div class="banners">
+    <div v-if="basalDue" class="banner">
+      <div>今天 {{ basalDue }} 的长效打了吗？</div>
+      <div class="actions">
+        <van-button size="small" type="primary" :disabled="busy" @click="logBasal">打了，按习惯补记</van-button>
+        <van-button size="small" @click="dismissBasal">还没打</van-button>
+      </div>
+    </div>
+    <div v-if="backupDays !== undefined" class="banner">
+      <div>已经 {{ backupDays }} 天没有备份了</div>
+      <div class="actions"><van-button size="small" type="primary" :disabled="busy" @click="backupNow">立即备份</van-button></div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.banners { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.banner { background: #fffbe8; border: 1px solid #ffe58f; border-radius: 10px; padding: 10px 12px; color: #8a5a00; }
+.actions { display: flex; gap: 8px; margin-top: 8px; }
+</style>
