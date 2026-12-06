@@ -99,14 +99,81 @@ describe('SettingsPage', () => {
 
   it('target values: invalid ordering is rejected, valid saved', async () => {
     const { w, profile } = await setup()
-    await field(w, 't-hypo').setValue('5.5')
+    await field(w, 't-safeLow').setValue('5.8') // within 3.9–6.0 but above the band's low end
     await click(w, '保存目标值')
     expect(ui.fail).toHaveBeenCalledWith('目标值不合理')
-    expect(profile.profile!.targets.hypo).toBe(3.9)
+    expect(profile.profile!.targets.safeLow).toBe(5)
+    await field(w, 't-safeLow').setValue('5')
     await field(w, 't-hypo').setValue('4')
     await field(w, 't-high').setValue('11')
     await click(w, '保存目标值')
     expect(profile.profile!.targets).toMatchObject({ hypo: 4, high: 11 })
+  })
+
+  it('FR-I5 target bounds name the field and its range', async () => {
+    const { w, profile } = await setup()
+    const cases: [string, string, string][] = [
+      ['t-hypo', '5.5', '低血糖线应在 3.0–4.5 之间'],
+      ['t-hypo', '2.9', '低血糖线应在 3.0–4.5 之间'],
+      ['t-safeLow', '6.5', '安全下限应在 3.9–6.0 之间'],
+      ['t-bandLow', '3.5', '理想区间下界应在 4.0–12.0 之间'],
+      ['t-bandHigh', '13', '理想区间上界应在 4.0–12.0 之间'],
+      ['t-target', '9', '目标血糖应在理想区间内（5.5–7.8）'],
+      ['t-high', '20', '高血糖线应在 8.0–15.0 之间'],
+    ]
+    for (const [name, value, message] of cases) {
+      const before = (field(w, name).element as HTMLInputElement).value
+      await field(w, name).setValue(value)
+      await click(w, '保存目标值')
+      expect(ui.fail).toHaveBeenLastCalledWith(message)
+      await field(w, name).setValue(before)
+    }
+    expect(profile.profile!.targets).toMatchObject({ hypo: 3.9, safeLow: 5, bandLow: 5.5, bandHigh: 7.8, target: 6.5, high: 10 })
+  })
+
+  it('FR-I5 ICR/ISF bounds', async () => {
+    const { w } = await setup()
+    await field(w, 'icr').setValue('1.5')
+    await click(w, '保存系数')
+    expect(ui.fail).toHaveBeenLastCalledWith('ICR 应在 2–50 之间')
+    await field(w, 'icr').setValue('12')
+    await field(w, 'isf').setValue('11')
+    await click(w, '保存系数')
+    expect(ui.fail).toHaveBeenLastCalledWith('ISF 应在 0.5–10 之间')
+    expect((await useRepository().listParamVersions()).length).toBe(1)
+  })
+
+  it('FR-I5 ICR/ISF more than 2x away from the habit estimate asks first', async () => {
+    const { w, profile } = await setup() // estimate ICR 12.5 / ISF 2.5
+    await field(w, 'isf').setValue('6')
+    ui.confirm.mockRejectedValueOnce('cancel')
+    await click(w, '保存系数')
+    expect(ui.confirm).toHaveBeenLastCalledWith({ message: 'ISF 与按习惯估算的 2.5 相差较大，确定吗？' })
+    expect((await useRepository().listParamVersions()).length).toBe(1)
+    await click(w, '保存系数')
+    expect(profile.params).toMatchObject({ isf: 6, source: 'manual' })
+    ui.confirm.mockClear()
+    await field(w, 'isf').setValue('2.5')
+    await field(w, 'icr').setValue('6')
+    ui.confirm.mockRejectedValueOnce('cancel')
+    await click(w, '保存系数')
+    expect(ui.confirm).toHaveBeenLastCalledWith({ message: 'ICR 与按习惯估算的 12.5 相差较大，确定吗？' })
+    expect(profile.params).toMatchObject({ isf: 6 })
+    ui.confirm.mockClear()
+    await field(w, 'icr').setValue('25') // exactly 2x: no question
+    await click(w, '保存系数')
+    expect(ui.confirm).not.toHaveBeenCalled()
+    expect(profile.params).toMatchObject({ icr: 25, isf: 2.5 })
+  })
+
+  it('FR-I5 max bolus 1–50', async () => {
+    const { w, profile } = await setup()
+    for (const v of ['0.5', '51']) {
+      await field(w, 'maxBolus').setValue(v)
+      await click(w, '保存用药与习惯')
+      expect(ui.fail).toHaveBeenLastCalledWith('单次短效上限应在 1–50 之间')
+    }
+    expect(profile.profile!.maxBolus).toBe(15)
   })
 
   it('turning calibration off asks for confirmation', async () => {

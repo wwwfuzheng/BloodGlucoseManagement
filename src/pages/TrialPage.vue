@@ -12,6 +12,7 @@ import InsulinChart from '../components/InsulinChart.vue'
 import AdviceCard from '../components/AdviceCard.vue'
 import WarningList from '../components/WarningList.vue'
 import Banners from '../components/Banners.vue'
+import { isIosBrowser } from '../platform'
 
 const profile = useProfileStore()
 const records = useRecordsStore()
@@ -21,6 +22,7 @@ const bgText = ref('')
 const carbsText = ref('')
 const mealMode = ref<'food' | 'grams'>('grams')
 const chartTab = ref<'bg' | 'insulin'>('bg')
+const iosBrowser = isIosBrowser() // iOS Safari 与主屏幕应用的数据是两份
 const loadFailed = ref(false) // 历史读取失败：不给建议、不能记录
 const busy = ref(false) // 确认流程（选择/对话框）进行中
 let timer: ReturnType<typeof setInterval> | undefined
@@ -170,6 +172,7 @@ const deviation = computed(() => {
       <van-tag v-if="profile.profile?.calibrationMode" type="warning" size="large">校准期</van-tag>
     </header>
 
+    <div v-if="iosBrowser" class="ios-banner" role="alert">请从主屏幕图标打开，否则数据会分成两份</div>
     <Banners :now="trial.now" />
 
     <section class="card">
@@ -286,6 +289,7 @@ h1 { font-size: 20px; margin: 0 0 8px; }
 .iob { padding: 4px 0 8px; color: #1989fa; }
 .hint { padding: 4px 0 8px; color: #646566; }
 .foot { font-size: 12px; color: #969799; padding-bottom: 8px; }
+.ios-banner { background: #fff1f0; color: #c4161c; border: 1px solid #ffccc7; border-radius: 8px; padding: 8px 12px; margin-bottom: 12px; font-size: 14px; }
 .dev { background: #fffbe8; color: #8a5a00; border: 1px solid #ffe58f; border-radius: 8px; padding: 10px 12px; margin: 12px 0; font-size: 15px; }
 .error { color: #c4161c; padding: 6px 0; }
 .seg { display: inline-flex; border: 1px solid #1989fa; border-radius: 8px; overflow: hidden; }

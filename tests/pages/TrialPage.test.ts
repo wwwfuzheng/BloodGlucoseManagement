@@ -53,6 +53,7 @@ async function fillCarbs(w: Awaited<ReturnType<typeof setup>>['wrapper'], v: str
 
 beforeEach(() => {
   vi.useRealTimers()
+  vi.unstubAllGlobals()
   for (const m of Object.values(dialog)) m.mockReset()
 })
 
@@ -395,6 +396,25 @@ describe('TrialPage', () => {
       await btn(wrapper, '确认并记录')!.trigger('click')
       await flushPromises()
       expect(await useRepository().listTrials()).toHaveLength(0)
+    })
+  })
+
+  describe('FR-I6 iOS browser banner', () => {
+    const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1'
+    const banner = '请从主屏幕图标打开，否则数据会分成两份'
+    it('shows a persistent banner in iOS Safari', async () => {
+      vi.stubGlobal('navigator', { userAgent: IPHONE, standalone: false, platform: 'iPhone', maxTouchPoints: 5 })
+      vi.stubGlobal('matchMedia', () => ({ matches: false }))
+      const { wrapper } = await setup()
+      expect(wrapper.text()).toContain(banner)
+      await fillBg(wrapper, '7')
+      expect(wrapper.text()).toContain(banner)
+    })
+    it('no banner from the home screen or elsewhere', async () => {
+      vi.stubGlobal('navigator', { userAgent: IPHONE, standalone: true, platform: 'iPhone', maxTouchPoints: 5 })
+      expect((await setup()).wrapper.text()).not.toContain(banner)
+      vi.unstubAllGlobals()
+      expect((await setup()).wrapper.text()).not.toContain(banner)
     })
   })
 })

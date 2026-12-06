@@ -4,6 +4,9 @@ import { useRouter } from 'vue-router'
 import { showFailToast } from 'vant'
 import { INSULINS } from '../engine/insulins'
 import { DEFAULT_TARGETS, estimateParams } from '../engine/params'
+import { checkParams } from '../engine/bounds'
+import { isIosBrowser } from '../platform'
+import { confirmNearEstimate } from './confirmParams'
 import { DISCLAIMER } from '../copy'
 import type { InsulinId } from '../engine/types'
 import { useProfileStore } from '../stores/profile'
@@ -75,13 +78,22 @@ const canNext = computed(() => {
   }
 })
 
-const isIos = /iPad|iPhone|iPod/.test(navigator.userAgent)
-const isStandalone = (navigator as unknown as { standalone?: boolean }).standalone === true
-  || (typeof matchMedia === 'function' && matchMedia('(display-mode: standalone)').matches)
-const showInstallGuide = isIos && !isStandalone
+// iOS 的 Safari 和主屏幕应用不共用存储：先引导从主屏幕打开再设置
+const showInstallGuide = isIosBrowser()
+const continueInBrowser = ref(false)
+const installFirst = computed(() => step.value === 0 && showInstallGuide && !continueInBrowser.value)
 
-function next() {
-  if (!canNext.value) return
+const advancing = ref(false)
+async function next() {
+  if (!canNext.value || advancing.value) return
+  if (step.value === 3) {
+    const err = checkParams(icrVal.value as number, isfVal.value as number)
+    if (err) { showFailToast(err); return }
+    advancing.value = true
+    try {
+      if (!(await confirmNearEstimate(icrVal.value as number, isfVal.value as number, estimate.value))) return
+    } finally { advancing.value = false }
+  }
   if (step.value === 2 && estimate.value) {
     icrText.value = String(estimate.value.icr)
     isfText.value = String(estimate.value.isf)
@@ -90,6 +102,8 @@ function next() {
 }
 async function finish() {
   if (saving.value) return
+  const err = checkParams(icrVal.value as number, isfVal.value as number)
+  if (err) { showFailToast(err); return }
   saving.value = true
   try {
     const changed = estimate.value === null || icrVal.value !== estimate.value.icr || isfVal.value !== estimate.value.isf
@@ -117,7 +131,18 @@ async function finish() {
       <van-step>目标</van-step>
     </van-steps>
 
-    <section v-if="step === 0" class="card">
+    <section v-if="installFirst" class="card install-first">
+      <h2>先添加到主屏幕，再从主屏幕打开完成设置</h2>
+      <p class="big">在 iPhone 上，Safari 和主屏幕图标打开的应用各存一份数据，互不相通。在 Safari 里设置的内容，从主屏幕打开时看不到。</p>
+      <ol class="big">
+        <li>点 Safari 底部的分享按钮</li>
+        <li>选「添加到主屏幕」，再点「添加」</li>
+        <li>回到主屏幕，点「血糖试算」图标打开</li>
+      </ol>
+      <van-button block plain size="large" @click="continueInBrowser = true">继续在浏览器里使用</van-button>
+    </section>
+
+    <section v-else-if="step === 0" class="card">
       <h2>使用前请阅读</h2>
       <p class="big">{{ DISCLAIMER }}</p>
       <van-checkbox v-model="accepted" icon-size="28px"><span class="big">我已阅读并理解</span></van-checkbox>
@@ -179,9 +204,9 @@ async function finish() {
       </div>
     </section>
 
-    <div class="actions">
+    <div v-if="!installFirst" class="actions">
       <van-button v-if="step > 0" size="large" plain @click="step--">上一步</van-button>
-      <van-button v-if="step < 4" size="large" type="primary" :disabled="!canNext" @click="next">下一步</van-button>
+      <van-button v-if="step < 4" size="large" type="primary" :disabled="!canNext" :loading="advancing" @click="next">下一步</van-button>
       <van-button v-else size="large" type="primary" :loading="saving" @click="finish">完成</van-button>
     </div>
   </main>
@@ -194,5 +219,6 @@ async function finish() {
 .warn { color: #ee0a24; }
 .actions { display: flex; gap: 12px; margin-top: 24px; }
 .actions .van-button { flex: 1; }
+.install-first ol { padding-left: 22px; }
 .install { margin-top: 16px; padding: 12px; background: #fff; border-radius: 8px; }
 </style>

@@ -4,6 +4,8 @@ import { useRouter } from 'vue-router'
 import { showConfirmDialog, showDialog, showFailToast, showSuccessToast } from 'vant'
 import { DISCLAIMER } from '../copy'
 import { estimateParams } from '../engine/params'
+import { checkMaxBolus, checkParams, checkTargets } from '../engine/bounds'
+import { confirmNearEstimate } from './confirmParams'
 import { validateCurve } from '../engine/insulinCurve'
 import { INSULINS } from '../engine/insulins'
 import { formatHHmm, localDateKey } from '../engine/time'
@@ -45,7 +47,9 @@ const estimate = computed(() => {
 async function loadVersions() { versions.value = await useRepository().listParamVersions() }
 async function saveParams() {
   const icr = parse(icrText.value), isf = parse(isfText.value)
-  if (!(Number.isFinite(icr) && icr > 0 && Number.isFinite(isf) && isf > 0)) { showFailToast('请填写大于 0 的数字'); return }
+  const err = checkParams(icr, isf)
+  if (err) { showFailToast(err); return }
+  if (!(await confirmNearEstimate(icr, isf, estimate.value))) return
   try {
     await store.setParams(icr, isf, 'manual', Date.now())
     await loadVersions()
@@ -62,9 +66,8 @@ const targetText = reactive<Record<keyof Targets, string>>({ target: '', bandLow
 async function saveTargets() {
   const t = {} as Targets
   for (const f of TARGET_FIELDS) t[f.key] = parse(targetText[f.key])
-  const ok = Object.values(t).every(Number.isFinite)
-    && t.hypo < t.safeLow && t.safeLow < t.bandLow && t.bandLow <= t.target && t.target <= t.bandHigh && t.bandHigh < t.high
-  if (!ok) { showFailToast('目标值不合理'); return }
+  const err = checkTargets(t)
+  if (err) { showFailToast(err); return }
   try { await store.updateProfile({ targets: t }); saved() } catch (e) { showFailToast(msg(e, '保存失败')) }
 }
 async function setCalibration(on: boolean) {
@@ -94,7 +97,8 @@ async function saveHabits() {
   if (times.length === 0 || !times.every(t => /^([01]\d|2[0-3]):[0-5]\d$/.test(t))) { showFailToast('长效时间格式应为 HH:mm'); return }
   if (!(Number.isFinite(units) && units > 0)) { showFailToast('长效单位必须大于 0'); return }
   if (!meals.every(n => Number.isFinite(n) && n >= 0)) { showFailToast('三餐短效请填写不小于 0 的数字'); return }
-  if (!(Number.isFinite(max) && max > 0)) { showFailToast('单次上限必须大于 0'); return }
+  const maxErr = checkMaxBolus(max)
+  if (maxErr) { showFailToast(maxErr); return }
   if (w !== undefined && !(Number.isFinite(w) && w > 0)) { showFailToast('体重请填写大于 0 的数字'); return }
   try {
     const patch = {
