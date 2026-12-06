@@ -2,7 +2,7 @@ import type {
   BasalHabit, DoseEvent, EpochMs, InsulinCatalog, InsulinId, MealEvent, Params, Prediction, Targets, Trend,
 } from './types'
 import { activitySeries, bolusIob } from './insulinCurve'
-import { basalDeviationEffect, withVirtualBasal } from './basal'
+import { basalDeviationEffect, withAssumedBasal } from './basal'
 import { predict } from './predict'
 import type { PredictInput } from './predict'
 import { assessSafety, validateInputs } from './safety'
@@ -19,8 +19,10 @@ export interface TrialForm {
 }
 export interface TrialContext {
   now: EpochMs; params: Params; catalog: InsulinCatalog; targets: Targets
-  basalHabit: BasalHabit; setupAt: EpochMs; penStep: number; maxBolus: number
+  basalHabit: BasalHabit; penStep: number; maxBolus: number
   history: { doses: DoseEvent[]; meals: MealEvent[] }
+  /** meta.basalReminderDismissedOn：用户在这一天点了「还没打」，当天已过的习惯时间按漏打计算 */
+  basalDismissedOn?: string
 }
 export type TrialResult =
   | { status: 'needBg' }
@@ -52,8 +54,8 @@ export function runTrial(form: TrialForm, ctx: TrialContext): TrialResult {
   const plannedMeal: MealEvent | undefined = carbs !== undefined && carbs > 0
     ? { time: mealTime, carbs, absorptionMin } : undefined
 
-  const basalDoses = withVirtualBasal(
-    plannedDose && isBasal ? [...histBasal, plannedDose] : histBasal, ctx.basalHabit, ctx.setupAt)
+  const basalDoses = withAssumedBasal(
+    plannedDose && isBasal ? [...histBasal, plannedDose] : histBasal, ctx.basalHabit, now, ctx.basalDismissedOn)
   const basal = { habit: ctx.basalHabit, doses: basalDoses }
 
   const base: PredictInput = {

@@ -1,18 +1,47 @@
 import { describe, it, expect } from 'vitest'
 import { INSULINS } from '../../src/engine/insulins'
-import { withVirtualBasal, basalDeviationEffect, basalReminderDue } from '../../src/engine/basal'
+import { withAssumedBasal, basalDeviationEffect, basalReminderDue } from '../../src/engine/basal'
+import { localDateKey } from '../../src/engine/time'
 
 const at = (d: number, h: number, m = 0) => new Date(2026, 11, 10 + d, h, m).getTime()
 const habit = { insulinId: 'glargineU300', times: ['08:00'], unitsPerDose: 20 } as const
 const dose = (t: number) => ({ time: t, insulinId: 'glargineU300' as const, units: 20 })
 
 describe('basal', () => {
-  it('virtual history fills the 72h before setup', () => {
-    expect(withVirtualBasal([], habit, at(0, 12)).map(d => d.time)).toEqual([at(-2, 8), at(-1, 8), at(0, 8)])
+  it('assumes every habit time in [now − 72h, now + 8h] when nothing is recorded', () => {
+    expect(withAssumedBasal([], habit, at(0, 12)).map(d => d.time)).toEqual([at(-2, 8), at(-1, 8), at(0, 8)])
+    // 02:00: today's 08:00 is upcoming (within 8 h) and the window reaches back to day −3 08:00
+    expect(withAssumedBasal([], habit, at(0, 2)).map(d => d.time)).toEqual([at(-3, 8), at(-2, 8), at(-1, 8), at(0, 8)])
+    expect(withAssumedBasal([], habit, at(0, 12))[0]).toEqual({ time: at(-2, 8), insulinId: 'glargineU300', units: 20 })
   })
-  it('virtual history stops at the earliest recorded dose', () => {
-    expect(withVirtualBasal([dose(at(-1, 8))], habit, at(0, 12)).map(d => d.time))
-      .toEqual([at(-4, 8), at(-3, 8), at(-2, 8), at(-1, 8)])
+  it('window edges are inclusive', () => {
+    expect(withAssumedBasal([], habit, at(0, 0)).map(d => d.time)).toEqual([at(-3, 8), at(-2, 8), at(-1, 8), at(0, 8)])
+    expect(withAssumedBasal([], habit, at(-1, 23, 59)).map(d => d.time)).not.toContain(at(0, 8))
+  })
+  it('a recorded dose within ±4 h replaces the assumption; one further away does not', () => {
+    const now = at(0, 14)
+    const late = withAssumedBasal([dose(at(0, 9))], habit, now).map(d => d.time)
+    expect(late).toEqual([at(-2, 8), at(-1, 8), at(0, 9)])
+    expect(withAssumedBasal([dose(at(0, 12))], habit, now).map(d => d.time)).toEqual([at(-2, 8), at(-1, 8), at(0, 12)])
+    expect(withAssumedBasal([dose(at(0, 12, 1))], habit, now).map(d => d.time))
+      .toEqual([at(-2, 8), at(-1, 8), at(0, 8), at(0, 12, 1)])
+    expect(withAssumedBasal([dose(at(0, 4))], habit, now).map(d => d.time)).toEqual([at(-2, 8), at(-1, 8), at(0, 4)])
+  })
+  it('还没打 today: today\'s past habit times count as missed, upcoming and other days are still assumed', () => {
+    const today = localDateKey(at(0, 12))
+    expect(withAssumedBasal([], habit, at(0, 10, 30), today).map(d => d.time)).toEqual([at(-2, 8), at(-1, 8)])
+    expect(withAssumedBasal([], habit, at(0, 7), today).map(d => d.time)).toEqual([at(-3, 8), at(-2, 8), at(-1, 8), at(0, 8)])
+    expect(withAssumedBasal([], habit, at(0, 10, 30), localDateKey(at(-5, 12))).map(d => d.time))
+      .toEqual([at(-2, 8), at(-1, 8), at(0, 8)])
+    const twice = { ...habit, times: ['08:00', '20:00'] }
+    expect(withAssumedBasal([], twice, at(0, 13), today).map(d => d.time))
+      .toEqual([at(-3, 20), at(-2, 8), at(-2, 20), at(-1, 8), at(-1, 20), at(0, 20)])
+  })
+  it('sorted output, input untouched, junk habit times ignored', () => {
+    const rec = [dose(at(-1, 9)), dose(at(-2, 7))]
+    const out = withAssumedBasal(rec, { ...habit, times: ['08:00', 'xx'] }, at(0, 12))
+    expect(out.map(d => d.time)).toEqual([at(-2, 7), at(-1, 9), at(0, 8)])
+    expect(rec.map(d => d.time)).toEqual([at(-1, 9), at(-2, 7)])
   })
   it('on-time daily basal has ~zero effect', () => {
     const doses = [-4, -3, -2, -1, 0].map(d => dose(at(d, 8)))

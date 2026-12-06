@@ -1,30 +1,35 @@
 import type { BasalHabit, DoseEvent, EpochMs, InsulinCatalog } from './types'
 import { iobFraction } from './insulinCurve'
-import { localTimeOn } from './time'
+import { localDateKey, localTimeOn } from './time'
 
 const HOUR = 3600000
 const MIN = 60000
 
-/** 已记录长效 + 在 [coverBefore−72h, coverBefore) 内按习惯时间生成的虚拟剂量，按时间升序 */
-export function withVirtualBasal(recorded: DoseEvent[], habit: BasalHabit, setupAt: EpochMs): DoseEvent[] {
-  const coverBefore = recorded.length
-    ? Math.min(setupAt, ...recorded.map(d => d.time))
-    : setupAt
-  const start = coverBefore - 72 * HOUR
-  const virtual: DoseEvent[] = []
-  const day = new Date(start)
+/**
+ * 已记录长效 + 假定剂量，按时间升序。
+ * 未记录的长效默认按时打了：[now − 72h, now + 8h] 内的每个习惯时间 T，若 T 前后 4 小时内没有长效记录，
+ * 就在 T 补一针习惯剂量。唯一例外：T ≤ now 且 T 的本地日期等于 dismissedDateKey（用户点了「还没打」），按漏打计算。
+ */
+export function withAssumedBasal(
+  recorded: DoseEvent[], habit: BasalHabit, now: EpochMs, dismissedDateKey?: string,
+): DoseEvent[] {
+  const from = now - 72 * HOUR
+  const to = now + 8 * HOUR
+  const assumed: DoseEvent[] = []
+  const day = new Date(from)
   day.setHours(12, 0, 0, 0) // 正午避开夏令时边界
   for (let guard = 0; guard < 6; guard++) {
     for (const hhmm of habit.times) {
-      const t = localTimeOn(day.getTime(), hhmm)
-      if (t >= start && t < coverBefore) {
-        virtual.push({ time: t, insulinId: habit.insulinId, units: habit.unitsPerDose })
-      }
+      const T = localTimeOn(day.getTime(), hhmm)
+      if (!Number.isFinite(T) || T < from || T > to) continue
+      if (T <= now && dismissedDateKey !== undefined && localDateKey(T) === dismissedDateKey) continue
+      if (recorded.some(d => d.time >= T - 4 * HOUR && d.time <= T + 4 * HOUR)) continue
+      assumed.push({ time: T, insulinId: habit.insulinId, units: habit.unitsPerDose })
     }
     day.setDate(day.getDate() + 1)
-    if (day.getTime() - 12 * HOUR >= coverBefore) break
+    if (day.getTime() - 12 * HOUR > to) break
   }
-  return [...recorded, ...virtual].sort((a, b) => a.time - b.time)
+  return [...recorded, ...assumed].sort((a, b) => a.time - b.time)
 }
 
 /** [from, to] 内长效相对稳态的血糖偏差（mmol/L）：实际衰减 − 稳态补给 */

@@ -3,7 +3,7 @@ import { runTrial } from '../../src/engine/trial'
 import type { TrialForm, TrialContext } from '../../src/engine/trial'
 import { INSULINS } from '../../src/engine/insulins'
 import { activitySeries, bolusIob } from '../../src/engine/insulinCurve'
-import { withVirtualBasal } from '../../src/engine/basal'
+import { withAssumedBasal } from '../../src/engine/basal'
 import { adviseCarbs, adviseDose } from '../../src/engine/advise'
 import { DEFAULT_TARGETS } from '../../src/engine/params'
 
@@ -12,7 +12,7 @@ const form: TrialForm = { trend: 'flat', insulinId: 'aspart', units: 0, mealOffs
 const ctx: TrialContext = {
   now: NOW, params: { icr: 10, isf: 2.5 }, catalog: INSULINS, targets: DEFAULT_TARGETS,
   basalHabit: { insulinId: 'glargineU300', times: ['08:00'], unitsPerDose: 20 },
-  setupAt: NOW - 3 * 86_400_000, penStep: 1, maxBolus: 15, history: { doses: [], meals: [] },
+  penStep: 1, maxBolus: 15, history: { doses: [], meals: [] },
 }
 
 describe('runTrial', () => {
@@ -48,7 +48,7 @@ describe('runTrial', () => {
   })
   it('thresholds come from ctx.targets', () => {
     const doses = [0, 1, 2, 3, 4, 5].map(d => ({ time: new Date(2026, 11, 10 - d, 8).getTime(), insulinId: 'glargineU300' as const, units: 20 }))
-    const c = { ...ctx, setupAt: NOW - 6 * 86_400_000, history: { doses, meals: [] } }
+    const c = { ...ctx, history: { doses, meals: [] } }
     const f = { ...form, bg: 6, units: 0.5 }
     const strict = runTrial(f, { ...c, targets: { ...DEFAULT_TARGETS, safeLow: 5.0 } })
     const dflt = runTrial(f, c)
@@ -90,7 +90,7 @@ describe('runTrial', () => {
     expect(at(b)).toBeLessThan(at(a))
     const base = {
       now: NOW, bg: 7, trend: 'flat' as const, params: ctx.params, catalog: INSULINS, doses: [], meals: [],
-      basal: { habit: ctx.basalHabit, doses: withVirtualBasal([], ctx.basalHabit, ctx.setupAt) },
+      basal: { habit: ctx.basalHabit, doses: withAssumedBasal([], ctx.basalHabit, NOW) },
     }
     const dose = { time: NOW, insulinId: 'aspart' as const, units: 4 }
     expect(b.carbAdvice).toEqual(adviseCarbs(base, dose, { time: NOW + 30 * 60000, absorptionMin: 180 }, ctx.targets))
@@ -99,8 +99,9 @@ describe('runTrial', () => {
   it('planned basal dose is counted exactly once', () => {
     const r = runTrial({ ...form, bg: 7, insulinId: 'glargineU300', units: 20 }, ctx)
     if (r.status !== 'ok') throw new Error('expected ok')
+    // the planned dose at 12:00 lies within 4 h of today's 08:00, so it replaces that assumption
     const expected = activitySeries(
-      [...withVirtualBasal([], ctx.basalHabit, ctx.setupAt), { time: NOW, insulinId: 'glargineU300', units: 20 }],
+      withAssumedBasal([{ time: NOW, insulinId: 'glargineU300', units: 20 }], ctx.basalHabit, NOW),
       INSULINS, NOW - 12 * 3_600_000, NOW + 12 * 3_600_000, 15)
     expect(r.insulinSeries).toEqual(expected)
     const without = runTrial({ ...form, bg: 7 }, ctx)
@@ -126,7 +127,7 @@ describe('runTrial', () => {
     if (r.status !== 'ok') throw new Error('expected ok')
     const base = {
       now: NOW, bg: 7, trend: 'flat' as const, params: c.params, catalog: INSULINS, doses: [], meals,
-      basal: { habit: c.basalHabit, doses: withVirtualBasal([], c.basalHabit, c.setupAt) },
+      basal: { habit: c.basalHabit, doses: withAssumedBasal([], c.basalHabit, NOW) },
     }
     const dose = { time: NOW, insulinId: 'aspart' as const, units: 6 }
     const meal = { time: NOW, carbs: 60, absorptionMin: 180 }

@@ -12,7 +12,7 @@ export interface PredictInput {
   now: EpochMs; bg: number; trend: Trend; params: Params; catalog: InsulinCatalog
   doses: DoseEvent[]          // 只计入 role === 'bolus' 的剂量（含计划中的这一针）
   meals: MealEvent[]          // 含计划中的这一餐
-  basal?: { habit: BasalHabit; doses: DoseEvent[] }  // 已含虚拟历史；缺省时长效项为 0
+  basal?: { habit: BasalHabit; doses: DoseEvent[] }  // 已含假定剂量（withAssumedBasal）；缺省时长效项为 0
 }
 
 export function predict(input: PredictInput): Prediction {

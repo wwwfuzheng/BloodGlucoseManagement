@@ -9,10 +9,12 @@ import { useRepository } from '../data/repo'
 import type { Meta } from '../data/schema'
 import { useProfileStore } from '../stores/profile'
 import { useRecordsStore } from '../stores/records'
+import { useTrialStore } from '../stores/trial'
 
 const props = defineProps<{ now: EpochMs }>()
 const profile = useProfileStore()
 const records = useRecordsStore()
+const trial = useTrialStore()
 const meta = ref<Meta | undefined>()
 const busy = ref(false)
 
@@ -42,6 +44,7 @@ async function logBasal() {
       time: localTimeOn(props.now, hhmm), insulinId: p.basalHabit.insulinId,
       units: p.basalHabit.unitsPerDose, role: 'basal', source: 'manual',
     }, props.now)
+    await trial.loadMeta()
   } catch (e) {
     showFailToast(e instanceof Error ? e.message : '补记失败')
   } finally { busy.value = false }
@@ -51,6 +54,7 @@ async function dismissBasal() {
   const next: Meta = { ...(await repo.getMeta()), basalReminderDismissedOn: localDateKey(props.now) }
   await repo.saveMeta(next)
   meta.value = next
+  await trial.loadMeta() // 预测从现在起按漏打计算
 }
 async function backupNow() {
   if (busy.value) return

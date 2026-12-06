@@ -29,7 +29,9 @@ onMounted(async () => {
   timer = setInterval(() => trial.tick(Date.now()), 60_000)
   document.addEventListener('visibilitychange', onVisible)
   trial.resetForm(now) // 每次打开页面都是一次全新的试算
+  const meta = trial.loadMeta()
   try { await records.loadRecent(now) } catch { /* 读取失败时保持空历史 */ }
+  await meta
 })
 onUnmounted(() => {
   if (timer !== undefined) clearInterval(timer)

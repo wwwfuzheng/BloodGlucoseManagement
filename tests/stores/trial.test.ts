@@ -31,6 +31,20 @@ describe('trial store', () => {
     expect(trial.result.status).toBe('needBg')
   })
 
+  it('unlogged basal is assumed taken; loadMeta feeds 还没打 into the context', async () => {
+    trial.form = { ...trial.form, bg: 7 }
+    const before = trial.result
+    if (before.status !== 'ok') throw new Error('expected ok')
+    expect(Math.abs(before.basalDeviation)).toBeLessThan(0.2)
+    await useRepository().saveMeta({ key: 'meta', schemaVersion: 1, basalReminderDismissedOn: '2026-01-05' })
+    expect(trial.context?.basalDismissedOn).toBeUndefined()
+    await trial.loadMeta()
+    expect(trial.context?.basalDismissedOn).toBe('2026-01-05')
+    const after = trial.result
+    if (after.status !== 'ok') throw new Error('expected ok')
+    expect(after.basalDeviation).toBeGreaterThan(3)
+  })
+
   it('double confirm records exactly one dose', async () => {
     trial.form = { ...trial.form, bg: 7, units: 6, carbs: 60 }
     const [a, b] = await Promise.all([trial.confirm(NOW), trial.confirm(NOW)])

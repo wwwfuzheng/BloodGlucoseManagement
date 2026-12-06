@@ -199,11 +199,28 @@ describe('TrialPage', () => {
     expect(useTrialStore().confirming).toBe(false)
   })
 
-  it('shows a basal deviation hint for a missed basal, not for an on-time one', async () => {
-    const missed = await setup({ setupAt: new Date(2026, 0, 5, 12, 0).getTime() - 5 * DAY })
-    await fillBg(missed.wrapper, '7')
-    expect(missed.wrapper.text()).toContain('长效作用比平时少，未来')
-    missed.wrapper.unmount()
+  it('an unlogged basal is assumed taken: no deviation hint until 还没打 is tapped', async () => {
+    const { wrapper } = await setup({ setupAt: new Date(2026, 0, 5, 12, 0).getTime() - 5 * DAY })
+    await fillBg(wrapper, '7')
+    expect(wrapper.text()).toContain('今天 08:00 的长效打了吗？')
+    expect(wrapper.text()).not.toContain('长效作用比平时')
+    await btn(wrapper, '还没打')!.trigger('click')
+    await vi.waitFor(() => expect(wrapper.text()).toContain('长效作用比平时少，未来'))
+    expect(useTrialStore().basalDismissedOn).toBe('2026-01-05')
+  })
+
+  it('a dismissal saved earlier today is loaded on mount', async () => {
+    const t0 = new Date(2026, 0, 5, 12, 0).getTime()
+    const { wrapper, pinia } = await setup({ setupAt: t0 - 5 * DAY })
+    await useRepository().saveMeta({ key: 'meta', schemaVersion: 1, lastBackupAt: t0, basalReminderDismissedOn: '2026-01-05' })
+    wrapper.unmount()
+    const again = mount(TrialPage, { global: { plugins: [pinia, Vant], stubs: { BgChart: true, InsulinChart: true } } })
+    await flushPromises()
+    await fillBg(again, '7')
+    expect(again.text()).toContain('长效作用比平时少，未来')
+  })
+
+  it('no deviation hint for an on-time logged basal', async () => {
     const t0 = new Date(2026, 0, 5, 12, 0).getTime()
     const ok = await setup({ setupAt: t0 - 5 * DAY })
     const records = useRecordsStore()

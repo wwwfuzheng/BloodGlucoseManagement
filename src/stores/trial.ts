@@ -22,6 +22,8 @@ export const useTrialStore = defineStore('trial', {
     form: { trend: 'flat', insulinId: 'aspart', units: 0, mealOffsetMin: 0, absorptionMin: 180 } as TrialForm,
     mealItems: [] as MealItemInput[],
     confirming: false,
+    /** meta.basalReminderDismissedOn：今天点了「还没打」时，预测按漏打计算 */
+    basalDismissedOn: undefined as string | undefined,
   }),
   getters: {
     /** 选了食物时，碳水和吸收时间由食物算出；否则用手填克数 */
@@ -36,8 +38,9 @@ export const useTrialStore = defineStore('trial', {
       if (!profile.profile || !profile.params) return undefined
       return {
         now: s.now, params: { icr: profile.params.icr, isf: profile.params.isf }, catalog: profile.catalog,
-        targets: profile.targets, basalHabit: profile.profile.basalHabit, setupAt: profile.profile.setupAt,
+        targets: profile.targets, basalHabit: profile.profile.basalHabit,
         penStep: profile.profile.penStep, maxBolus: profile.profile.maxBolus, history: records.history,
+        ...(s.basalDismissedOn !== undefined ? { basalDismissedOn: s.basalDismissedOn } : {}),
       }
     },
     result(): TrialResult {
@@ -63,6 +66,14 @@ export const useTrialStore = defineStore('trial', {
   },
   actions: {
     tick(now: EpochMs) { this.now = now },
+    /** 读取「还没打」标记；读取失败时按未标记处理（未记录的长效视为已打，偏向少打胰岛素） */
+    async loadMeta() {
+      try {
+        this.basalDismissedOn = (await useRepository().getMeta()).basalReminderDismissedOn
+      } catch {
+        this.basalDismissedOn = undefined
+      }
+    },
     resetForm(now: EpochMs) {
       const profile = useProfileStore()
       this.now = now
