@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { freshRepo, dose, emptyData } from '../helpers'
 import { useRepository, setRepository } from '../../src/data/repo'
 import { DEFAULT_TARGETS } from '../../src/engine/params'
-import type { TrialRecord } from '../../src/data/schema'
+import type { BackupData, Food, MealRecord, Profile, TrialRecord } from '../../src/data/schema'
 
 function trial(id: string, createdAt: number, review?: TrialRecord['review']): TrialRecord {
   return {
@@ -71,5 +71,64 @@ describe('DexieRepository', () => {
     const repo = freshRepo()
     setRepository(repo)
     expect(useRepository()).toBe(repo)
+  })
+
+  it('replace import keeps meta', async () => {
+    const repo = freshRepo()
+    await repo.saveMeta({ key: 'meta', schemaVersion: 1, lastBackupAt: 123 })
+    await repo.importAll({ ...emptyData, doses: [dose('x')] }, 'replace')
+    expect((await repo.getMeta()).lastBackupAt).toBe(123)
+  })
+
+  const targets = { target: 6.5, bandLow: 5.5, bandHigh: 7.8, hypo: 3.9, safeLow: 5, high: 10 }
+  const profile: Profile = {
+    id: 'me', setupAt: 1, disclaimerAcceptedAt: 2, bolusInsulinId: 'aspart',
+    basalHabit: { insulinId: 'glargineU100', times: ['22:00'], unitsPerDose: 10 },
+    bolusHabit: { breakfast: 4, lunch: 4, dinner: 4 }, penStep: 1, maxBolus: 15, targets,
+    calibrationMode: false, stapleFoodIds: ['rice'], reviewDelayMin: 180, backupIntervalDays: 7,
+    curveOverrides: {}, currentParamVersionId: 'pv',
+  }
+  const meal: MealRecord = {
+    id: 'm', time: 1, items: [{ name: 'rice', portions: 1, carbs: 25 }], totalCarbs: 25, absorptionMin: 180,
+  }
+  const food: Food = {
+    id: 'f', name: 'x', unit: 'g', carbsPerPortion: 10, portionDesc: '1', absorptionMin: 120, builtin: false,
+  }
+  const goodTrial: TrialRecord = {
+    ...trial('t', 5, { dueAt: 9 }),
+    form: { trend: 'flat', insulinId: 'aspart', units: 2, mealOffsetMin: 0, absorptionMin: 180 },
+    prediction: [{ t: 1, bg: 6 }],
+  }
+  const full: BackupData = {
+    profile,
+    paramVersions: [{ id: 'pv', createdAt: 1, icr: 10, isf: 2, source: 'manual' }],
+    doses: [dose('d')], meals: [meal],
+    bgReadings: [{ id: 'b', time: 1, value: 6, trend: 'up', source: 'manual' }],
+    trials: [goodTrial], foods: [food],
+  }
+
+  it('valid full backup round-trips', async () => {
+    const repo = freshRepo()
+    await repo.importAll(full, 'replace')
+    expect(await repo.exportAll()).toEqual(full)
+  })
+
+  const bad: [string, BackupData][] = [
+    ['dose unknown insulin', { ...full, doses: [{ ...dose('d'), insulinId: 'nope' as any }] }],
+    ['meal bad item', { ...full, meals: [{ ...meal, items: [{ name: 'r', portions: NaN, carbs: 1 }] }] }],
+    ['bg bad trend', { ...full, bgReadings: [{ ...full.bgReadings[0], trend: 'sideways' as any }] }],
+    ['trial bad prediction', { ...full, trials: [{ ...goodTrial, prediction: [{ t: 1, bg: NaN }] }] }],
+    ['trial unknown insulin', { ...full, trials: [{ ...goodTrial, form: { ...goodTrial.form, insulinId: 'x' as any } }] }],
+    ['food builtin', { ...full, foods: [{ ...food, builtin: true }] }],
+    ['food bad absorption', { ...full, foods: [{ ...food, absorptionMin: 100 as any }] }],
+    ['profile bad penStep', { ...full, profile: { ...profile, penStep: 2 as any } }],
+    ['profile bad targets', { ...full, profile: { ...profile, targets: { ...targets, high: undefined as any } } }],
+    ['profile bad basal insulin', { ...full, profile: { ...profile, basalHabit: { ...profile.basalHabit, insulinId: 'z' as any } } }],
+  ]
+  it.each(bad)('rejects %s and keeps existing data', async (_n, data) => {
+    const repo = freshRepo()
+    await repo.saveDose(dose('keep'))
+    await expect(repo.importAll(data, 'replace')).rejects.toThrow()
+    expect((await repo.listDoses(0, Infinity)).map(d => d.id)).toEqual(['keep'])
   })
 })

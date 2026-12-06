@@ -1,5 +1,6 @@
 import type { EpochMs } from '../engine/types'
 import type { AppDB } from './db'
+import { INSULINS } from '../engine/insulins'
 import {
   SCHEMA_VERSION,
   type BackupData, type BgReading, type DoseRecord, type Food, type MealRecord,
@@ -23,32 +24,54 @@ export interface Repository {
 
 export const newId = (): string => crypto.randomUUID()
 
-const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null
+const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x)
 const isStr = (x: unknown) => typeof x === 'string' && x.length > 0
 const isNum = (x: unknown) => typeof x === 'number' && Number.isFinite(x)
-const isOneOf = (x: unknown, xs: readonly string[]) => typeof x === 'string' && xs.includes(x)
+const isOneOf = (x: unknown, xs: readonly unknown[]) => xs.includes(x)
+const isInsulinId = (x: unknown) => typeof x === 'string' && Object.prototype.hasOwnProperty.call(INSULINS, x)
+const TRENDS = ['upFast', 'up', 'flat', 'down', 'downFast']
+const isTrend = (x: unknown) => isOneOf(x, TRENDS)
+const isOptNum = (x: unknown) => x === undefined || isNum(x)
+const isStrArray = (x: unknown) => Array.isArray(x) && x.every(s => typeof s === 'string')
+const isTargets = (x: unknown) =>
+  isObj(x) && ['target', 'bandLow', 'bandHigh', 'hypo', 'safeLow', 'high'].every(k => isNum(x[k]))
 
 const isDoseRecord = (x: unknown): x is DoseRecord =>
-  isObj(x) && isStr(x.id) && isNum(x.time) && isStr(x.insulinId) && isNum(x.units)
+  isObj(x) && isStr(x.id) && isNum(x.time) && isInsulinId(x.insulinId) && isNum(x.units)
   && isOneOf(x.role, ['bolus', 'basal']) && isOneOf(x.source, ['trial', 'manual'])
+const isMealItem = (x: unknown) =>
+  isObj(x) && typeof x.name === 'string' && isNum(x.portions) && isNum(x.carbs)
+  && (x.foodId === undefined || typeof x.foodId === 'string')
 const isMealRecord = (x: unknown): x is MealRecord =>
-  isObj(x) && isStr(x.id) && isNum(x.time) && Array.isArray(x.items) && isNum(x.totalCarbs) && isNum(x.absorptionMin)
+  isObj(x) && isStr(x.id) && isNum(x.time) && Array.isArray(x.items) && x.items.every(isMealItem)
+  && isNum(x.totalCarbs) && isNum(x.absorptionMin)
 const isBgReading = (x: unknown): x is BgReading =>
   isObj(x) && isStr(x.id) && isNum(x.time) && isNum(x.value) && isOneOf(x.source, ['trial', 'review', 'manual'])
+  && (x.trend === undefined || isTrend(x.trend))
 const isParamVersion = (x: unknown): x is ParamVersion =>
   isObj(x) && isStr(x.id) && isNum(x.createdAt) && isNum(x.icr) && isNum(x.isf)
   && isOneOf(x.source, ['estimated', 'manual', 'calibrated'])
+const isPredPoint = (x: unknown) => isObj(x) && isNum(x.t) && isNum(x.bg)
 const isTrialRecord = (x: unknown): x is TrialRecord =>
-  isObj(x) && isStr(x.id) && isNum(x.createdAt) && isObj(x.form) && isStr(x.paramVersionId)
-  && isObj(x.targets) && Array.isArray(x.prediction) && Array.isArray(x.warnings)
+  isObj(x) && isStr(x.id) && isNum(x.createdAt) && isStr(x.paramVersionId)
+  && isObj(x.form) && isInsulinId(x.form.insulinId) && isTrend(x.form.trend)
+  && isTargets(x.targets) && Array.isArray(x.prediction) && x.prediction.every(isPredPoint)
+  && Array.isArray(x.warnings)
   && (x.review === undefined || (isObj(x.review) && isNum(x.review.dueAt)))
 const isFood = (x: unknown): x is Food =>
-  isObj(x) && isStr(x.id) && isStr(x.name) && isNum(x.carbsPerPortion) && isNum(x.absorptionMin)
-  && typeof x.builtin === 'boolean'
+  isObj(x) && isStr(x.id) && isStr(x.name) && typeof x.unit === 'string' && typeof x.portionDesc === 'string'
+  && isOneOf(x.absorptionMin, [120, 180, 270]) && isNum(x.carbsPerPortion) && (x.carbsPerPortion as number) > 0
+  && x.builtin === false
 const isProfile = (x: unknown): x is Profile =>
-  isObj(x) && x.id === 'me' && isNum(x.setupAt) && isStr(x.bolusInsulinId) && isObj(x.basalHabit)
-  && isObj(x.bolusHabit) && isObj(x.targets) && isNum(x.maxBolus) && isNum(x.penStep)
-  && Array.isArray(x.stapleFoodIds) && isStr(x.currentParamVersionId)
+  isObj(x) && x.id === 'me' && isNum(x.setupAt) && isNum(x.disclaimerAcceptedAt)
+  && isInsulinId(x.bolusInsulinId)
+  && isObj(x.basalHabit) && isInsulinId(x.basalHabit.insulinId) && isStrArray(x.basalHabit.times)
+  && isNum(x.basalHabit.unitsPerDose)
+  && isObj(x.bolusHabit) && ['breakfast', 'lunch', 'dinner'].every(k => isNum((x.bolusHabit as Record<string, unknown>)[k]))
+  && isOptNum(x.weightKg) && isOneOf(x.penStep, [1, 0.5]) && isNum(x.maxBolus) && isTargets(x.targets)
+  && typeof x.calibrationMode === 'boolean' && isStrArray(x.stapleFoodIds)
+  && isNum(x.reviewDelayMin) && isNum(x.backupIntervalDays)
+  && isObj(x.curveOverrides) && isStr(x.currentParamVersionId)
 
 function checkAll<T>(rows: unknown, guard: (x: unknown) => x is T, label: string): T[] {
   if (!Array.isArray(rows)) throw new Error(`备份数据无效：${label} 不是数组`)
@@ -124,7 +147,7 @@ export class DexieRepository implements Repository {
       const trials = checkAll(d.trials, isTrialRecord, 'trials')
       const foods = checkAll(d.foods, isFood, 'foods')
       if (d.profile !== undefined && !isProfile(d.profile)) throw new Error('备份数据无效：profile')
-      if (mode === 'replace') await Promise.all(db.tables.map(t => t.clear()))
+      if (mode === 'replace') await Promise.all([db.profile, db.paramVersions, db.doses, db.meals, db.bgReadings, db.trials, db.foods].map(t => t.clear()))
       if (d.profile) await db.profile.put(d.profile)
       await db.paramVersions.bulkPut(paramVersions)
       await db.doses.bulkPut(doses)
