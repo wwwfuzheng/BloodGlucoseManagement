@@ -14,9 +14,19 @@ export class BackupError extends Error {
 const DAY_MS = 86_400_000
 const DATA_ARRAYS = ['paramVersions', 'doses', 'meals', 'bgReadings', 'trials', 'foods'] as const
 
-export async function exportBackup(repo: Repository, now: EpochMs): Promise<BackupFile> {
-  const file: BackupFile = { app: 'bg-trial', schemaVersion: SCHEMA_VERSION, exportedAt: now, data: await repo.exportAll() }
+/** Build the backup file without touching meta (lastBackupAt is only marked after delivery). */
+export async function buildBackup(repo: Repository, now: EpochMs): Promise<BackupFile> {
+  return { app: 'bg-trial', schemaVersion: SCHEMA_VERSION, exportedAt: now, data: await repo.exportAll() }
+}
+
+export async function markBackedUp(repo: Repository, now: EpochMs): Promise<void> {
   await repo.saveMeta({ ...(await repo.getMeta()), lastBackupAt: now })
+}
+
+/** build + mark in one step (kept for compatibility; UI flows deliver the file before marking). */
+export async function exportBackup(repo: Repository, now: EpochMs): Promise<BackupFile> {
+  const file = await buildBackup(repo, now)
+  await markBackedUp(repo, now)
   return file
 }
 
@@ -55,14 +65,15 @@ export function backupFileName(exportedAt: EpochMs): string {
   return `血糖试算备份-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}.json`
 }
 
-export async function downloadBackup(file: BackupFile): Promise<void> {
+/** false only when the user cancelled the share sheet (AbortError); true otherwise. */
+export async function downloadBackup(file: BackupFile): Promise<boolean> {
   const f = new File([JSON.stringify(file, null, 2)], backupFileName(file.exportedAt), { type: 'application/json' })
   if (navigator.canShare?.({ files: [f] })) {
     try {
       await navigator.share({ files: [f], title: '血糖试算备份' })
-      return
+      return true
     } catch (e) {
-      if (e instanceof DOMException && e.name === 'AbortError') return
+      if (e instanceof DOMException && e.name === 'AbortError') return false
       // any other failure (e.g. NotAllowedError): fall back to <a download>
     }
   }
@@ -75,6 +86,7 @@ export async function downloadBackup(file: BackupFile): Promise<void> {
   a.remove()
   // revoke later: some mobile browsers/WebViews need the URL alive after click
   setTimeout(() => URL.revokeObjectURL(url), 30_000)
+  return true
 }
 
 export async function requestPersistentStorage(): Promise<boolean> {

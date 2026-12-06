@@ -55,3 +55,30 @@ describe('SetupWizard', () => {
     expect(router.currentRoute.value.path).toBe('/trial')
   })
 })
+
+describe('SetupWizard rulings', () => {
+  async function toHabits() {
+    const ctx = setup()
+    await ctx.wrapper.find('.van-checkbox').trigger('click')
+    await btn(ctx.wrapper, '下一步')!.trigger('click')
+    await btn(ctx.wrapper, '下一步')!.trigger('click')
+    return ctx
+  }
+  it('basal units of 0 blocks step 3', async () => {
+    const { wrapper } = await toHabits()
+    const inputs = wrapper.findAll('input')
+    await inputs[1]!.setValue('0')
+    await inputs[2]!.setValue('6')
+    expect(btn(wrapper, '下一步')!.attributes('disabled')).toBeDefined()
+    await inputs[1]!.setValue('10')
+    expect(btn(wrapper, '下一步')!.attributes('disabled')).toBeUndefined()
+  })
+  it('step 5 states the default targets', async () => {
+    const { wrapper } = await toHabits()
+    const inputs = wrapper.findAll('input')
+    await inputs[1]!.setValue('20'); await inputs[2]!.setValue('6')
+    await btn(wrapper, '下一步')!.trigger('click')
+    await btn(wrapper, '下一步')!.trigger('click')
+    expect(wrapper.text()).toContain('默认目标血糖 6.5，餐后理想区间 5.5–7.8；校准期整体高 0.5')
+  })
+})

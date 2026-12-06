@@ -60,14 +60,21 @@ export const useProfileStore = defineStore('profile', {
         icr = est.icr; isf = est.isf; source = 'estimated'
       }
       const pv = await repo.addParamVersion({ createdAt: now, icr, isf, source })
+      const existing = this.profile ?? await repo.getProfile()
+      const prev = existing ? plain(existing) : undefined
       const profile: Profile = {
-        id: 'me', setupAt: now, disclaimerAcceptedAt: now,
+        // re-running the wizard keeps everything the user already tuned
+        ...(prev ?? {
+          id: 'me' as const, setupAt: now, disclaimerAcceptedAt: now,
+          maxBolus: 15, targets: { ...DEFAULT_TARGETS, safeLow: 5.0 },
+          calibrationMode: true, stapleFoodIds: ['rice', 'mantou'], reviewDelayMin: 180, backupIntervalDays: 7,
+          curveOverrides: {},
+        }),
         bolusInsulinId: input.bolusInsulinId, basalHabit: plain(input.basalHabit), bolusHabit: plain(input.bolusHabit),
-        ...(input.weightKg !== undefined ? { weightKg: input.weightKg } : {}),
-        penStep: input.penStep, maxBolus: 15, targets: { ...DEFAULT_TARGETS, safeLow: 5.0 },
-        calibrationMode: true, stapleFoodIds: ['rice', 'mantou'], reviewDelayMin: 180, backupIntervalDays: 7,
-        curveOverrides: {}, currentParamVersionId: pv.id,
-      }
+        penStep: input.penStep, currentParamVersionId: pv.id,
+      } as Profile
+      if (input.weightKg !== undefined) profile.weightKg = input.weightKg
+      else delete profile.weightKg
       await repo.saveProfile(profile)
       this.profile = profile
       this.params = pv

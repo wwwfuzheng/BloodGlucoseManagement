@@ -66,3 +66,15 @@ describe('backup', () => {
     expect(typeof (await requestPersistentStorage())).toBe('boolean')
   })
 })
+
+describe('buildBackup / markBackedUp', () => {
+  it('buildBackup does not write meta; markBackedUp does', async () => {
+    const { buildBackup, markBackedUp } = await import('../../src/data/backup')
+    const repo = freshRepo()
+    const f = await buildBackup(repo, 77)
+    expect(f.exportedAt).toBe(77)
+    expect((await repo.getMeta()).lastBackupAt).toBeUndefined()
+    await markBackedUp(repo, 77)
+    expect((await repo.getMeta()).lastBackupAt).toBe(77)
+  })
+})

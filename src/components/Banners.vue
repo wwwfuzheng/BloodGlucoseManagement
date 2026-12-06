@@ -4,7 +4,7 @@ import { showFailToast } from 'vant'
 import type { EpochMs } from '../engine/types'
 import { basalReminderDue } from '../engine/basal'
 import { localDateKey, localTimeOn } from '../engine/time'
-import { downloadBackup, exportBackup, needsBackupReminder } from '../data/backup'
+import { buildBackup, downloadBackup, markBackedUp, needsBackupReminder } from '../data/backup'
 import { useRepository } from '../data/repo'
 import type { Meta } from '../data/schema'
 import { useProfileStore } from '../stores/profile'
@@ -57,8 +57,9 @@ async function backupNow() {
   busy.value = true
   try {
     const repo = useRepository()
-    const file = await exportBackup(repo, props.now)
-    await downloadBackup(file)
+    const file = await buildBackup(repo, props.now)
+    const ok = await downloadBackup(file)
+    if (ok) await markBackedUp(repo, props.now)
     meta.value = await repo.getMeta()
   } catch (e) {
     showFailToast(e instanceof Error ? e.message : '备份失败')

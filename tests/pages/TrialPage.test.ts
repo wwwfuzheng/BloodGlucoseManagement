@@ -144,6 +144,21 @@ describe('TrialPage', () => {
     expect(again.findAll('button').some(b => b.text().includes('立即备份'))).toBe(true)
   })
 
+  it('cancelled share does not mark lastBackupAt', async () => {
+    const NOW0 = new Date(2026, 0, 5, 12, 0).getTime()
+    const { wrapper } = await setup({ setupAt: NOW0 - 9 * DAY })
+    await useRepository().saveMeta({ key: 'meta', schemaVersion: 1 })
+    wrapper.unmount()
+    const again = mount(TrialPage, { global: { plugins: [useProfileStore().$pinia, Vant], stubs: { BgChart: true, InsulinChart: true } } })
+    await flushPromises()
+    vi.stubGlobal('navigator', { canShare: () => true, share: vi.fn().mockRejectedValue(new DOMException('x', 'AbortError')) })
+    await btn(again, '立即备份')!.trigger('click')
+    await new Promise(r => setTimeout(r, 50))
+    await flushPromises()
+    expect((await useRepository().getMeta()).lastBackupAt).toBeUndefined()
+    vi.unstubAllGlobals()
+  })
+
   it('records store is shared (history feeds the result)', async () => {
     await setup()
     expect(useRecordsStore().lastNow).toBe(NOW)

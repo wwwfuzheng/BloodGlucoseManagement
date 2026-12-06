@@ -1,0 +1,244 @@
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import Vant from 'vant'
+import { setRepository, useRepository } from '../../src/data/repo'
+import { buildBackup } from '../../src/data/backup'
+import { createAppRouter } from '../../src/router'
+import { useProfileStore } from '../../src/stores/profile'
+import SettingsPage from '../../src/pages/SettingsPage.vue'
+import { DISCLAIMER } from '../../src/copy'
+import { dose, freshRepo } from '../helpers'
+
+const ui = vi.hoisted(() => ({ confirm: vi.fn(), fail: vi.fn(), success: vi.fn(), dialog: vi.fn() }))
+vi.mock('vant', async (orig) => ({
+  ...(await orig<typeof import('vant')>()),
+  showConfirmDialog: ui.confirm, showFailToast: ui.fail, showSuccessToast: ui.success, showDialog: ui.dialog,
+}))
+
+async function setup() {
+  setRepository(freshRepo())
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  const router = createAppRouter()
+  const profile = useProfileStore()
+  await profile.completeSetup({
+    bolusInsulinId: 'aspart', basalHabit: { insulinId: 'glargineU300', times: ['08:00'], unitsPerDose: 20 },
+    bolusHabit: { breakfast: 6, lunch: 6, dinner: 8 }, penStep: 1,
+  }, 1000)
+  const w = mount(SettingsPage, { global: { plugins: [pinia, router, Vant] } })
+  await settle()
+  return { w, profile, router }
+}
+type W = Awaited<ReturnType<typeof setup>>['w']
+const settle = () => new Promise(r => setTimeout(r, 40)).then(() => flushPromises())
+const field = (w: W, name: string) => w.find(`input[name="${name}"]`)
+const btn = (w: W, text: string) => w.findAll('button').find(b => b.text().trim() === text)!
+const click = async (w: W, text: string) => { await btn(w, text).trigger('click'); await settle() }
+async function feedFile(w: W, text: string) {
+  const input = w.find('input[type="file"]')
+  Object.defineProperty(input.element, 'files', { value: [new File([text], 'b.json')], configurable: true })
+  await input.trigger('change')
+  await settle()
+}
+
+beforeEach(() => {
+  vi.unstubAllGlobals()
+  for (const m of Object.values(ui)) m.mockReset()
+  ui.confirm.mockResolvedValue('confirm')
+})
+
+describe('SettingsPage', () => {
+  it('editing ICR creates a manual param version', async () => {
+    const { w, profile } = await setup()
+    expect(w.text()).toContain('按习惯估算：ICR 12.5 / ISF 2.5')
+    await field(w, 'icr').setValue('11')
+    await click(w, '保存系数')
+    const list = await useRepository().listParamVersions()
+    expect(list[0]).toMatchObject({ icr: 11, source: 'manual' })
+    expect(profile.params).toMatchObject({ icr: 11, source: 'manual' })
+    expect(w.findAll('.history li').length).toBe(2)
+    expect(w.text()).toContain('手动设置')
+  })
+
+  it('rejects non-positive ICR', async () => {
+    const { w } = await setup()
+    await field(w, 'icr').setValue('0')
+    await click(w, '保存系数')
+    expect(ui.fail).toHaveBeenCalled()
+    expect((await useRepository().listParamVersions()).length).toBe(1)
+  })
+
+  it('invalid curve tweak is rejected with the validator message', async () => {
+    const { w, profile } = await setup()
+    await field(w, 'curve-aspart-tp').setValue('160')
+    await w.find('[name="save-curve-aspart"]').trigger('click')
+    await settle()
+    expect(w.find('[data-test="curve-err-aspart"]').text()).toContain('峰值时间必须大于 0 且小于作用总时长的一半')
+    expect(profile.profile!.curveOverrides).toEqual({})
+    expect((await useRepository().getProfile())!.curveOverrides).toEqual({})
+  })
+
+  it('valid curve tweak saves, reset deletes the override; trapezoid keeps p=1440', async () => {
+    const { w, profile } = await setup()
+    await field(w, 'curve-aspart-tp').setValue('70')
+    await w.find('[name="save-curve-aspart"]').trigger('click')
+    await settle()
+    await field(w, 'curve-glargineU300-r').setValue('400')
+    await w.find('[name="save-curve-glargineU300"]').trigger('click')
+    await settle()
+    expect(profile.profile!.curveOverrides).toEqual({
+      aspart: { type: 'exponential', tp: 70, td: 300 },
+      glargineU300: { type: 'trapezoid', r: 400, p: 1440, e: 1840 },
+    })
+    await w.find('[name="reset-curve-aspart"]').trigger('click')
+    await settle()
+    expect(Object.keys(profile.profile!.curveOverrides)).toEqual(['glargineU300'])
+  })
+
+  it('target values: invalid ordering is rejected, valid saved', async () => {
+    const { w, profile } = await setup()
+    await field(w, 't-hypo').setValue('5.5')
+    await click(w, '保存目标值')
+    expect(ui.fail).toHaveBeenCalledWith('目标值不合理')
+    expect(profile.profile!.targets.hypo).toBe(3.9)
+    await field(w, 't-hypo').setValue('4')
+    await field(w, 't-high').setValue('11')
+    await click(w, '保存目标值')
+    expect(profile.profile!.targets).toMatchObject({ hypo: 4, high: 11 })
+  })
+
+  it('turning calibration off asks for confirmation', async () => {
+    const { w, profile } = await setup()
+    ui.confirm.mockRejectedValueOnce('cancel')
+    await w.find('.van-switch').trigger('click')
+    await settle()
+    expect(profile.profile!.calibrationMode).toBe(true)
+    await w.find('.van-switch').trigger('click')
+    await settle()
+    expect(ui.confirm).toHaveBeenCalledTimes(2)
+    expect(profile.profile!.calibrationMode).toBe(false)
+  })
+
+  it('habits: basal units must be > 0; saving updates profile', async () => {
+    const { w, profile } = await setup()
+    await field(w, 'basalUnits').setValue('0')
+    await click(w, '保存用药与习惯')
+    expect(ui.fail).toHaveBeenCalledWith('长效单位必须大于 0')
+    expect(profile.profile!.basalHabit.unitsPerDose).toBe(20)
+    await field(w, 'basalUnits').setValue('18')
+    await field(w, 'maxBolus').setValue('12')
+    await click(w, '保存用药与习惯')
+    expect(profile.profile).toMatchObject({ maxBolus: 12 })
+    expect(profile.profile!.basalHabit.unitsPerDose).toBe(18)
+  })
+
+  it('custom foods: add, edit, delete; staples toggle', async () => {
+    const { w, profile } = await setup()
+    await field(w, 'food-name').setValue('燕麦')
+    await field(w, 'food-unit').setValue('碗')
+    await field(w, 'food-carbs').setValue('0')
+    await click(w, '添加食物')
+    expect(profile.customFoods.length).toBe(0)
+    await field(w, 'food-carbs').setValue('27')
+    await click(w, '添加食物')
+    expect(profile.customFoods).toHaveLength(1)
+    expect(profile.customFoods[0]).toMatchObject({ name: '燕麦', carbsPerPortion: 27, absorptionMin: 180, builtin: false })
+    await click(w, '编辑')
+    await field(w, 'food-carbs').setValue('30')
+    await click(w, '保存修改')
+    expect(profile.customFoods).toHaveLength(1)
+    expect(profile.customFoods[0]!.carbsPerPortion).toBe(30)
+    expect(await useRepository().listCustomFoods()).toHaveLength(1)
+    await click(w, '删除')
+    expect(await useRepository().listCustomFoods()).toHaveLength(0)
+    expect(profile.customFoods).toHaveLength(0)
+  })
+
+  it('backup interval must be an integer >= 1; review delay saves', async () => {
+    const { w, profile } = await setup()
+    await field(w, 'backupInterval').setValue('0.5')
+    await click(w, '保存提醒间隔')
+    expect(ui.fail).toHaveBeenCalled()
+    expect(profile.profile!.backupIntervalDays).toBe(7)
+    await field(w, 'backupInterval').setValue('3')
+    await click(w, '保存提醒间隔')
+    expect(profile.profile!.backupIntervalDays).toBe(3)
+    await w.findAll('.van-radio').find(r => r.text() === '210 分钟')!.trigger('click')
+    await settle()
+    expect(profile.profile!.reviewDelayMin).toBe(210)
+  })
+
+  it('importing a bad file shows the error and keeps data', async () => {
+    const { w } = await setup()
+    await useRepository().saveDose(dose('keep'))
+    await feedFile(w, '{oops')
+    expect(ui.fail).toHaveBeenCalledWith('不是有效的备份文件')
+    expect((await useRepository().listDoses(0, Infinity)).map(d => d.id)).toEqual(['keep'])
+  })
+
+  it('importing a newer-version backup is rejected and keeps data', async () => {
+    const { w } = await setup()
+    await useRepository().saveDose(dose('keep'))
+    await feedFile(w, JSON.stringify({ app: 'bg-trial', schemaVersion: 99, exportedAt: 1, data: {} }))
+    expect(ui.fail).toHaveBeenCalledWith('备份来自更新版本的应用，请先升级')
+    expect((await useRepository().listDoses(0, Infinity)).map(d => d.id)).toEqual(['keep'])
+  })
+
+  it('import: replace needs both confirmations, then reloads', async () => {
+    const { w } = await setup()
+    const repo = useRepository()
+    await repo.saveDose(dose('inBackup'))
+    const file = await buildBackup(repo, 5)
+    await repo.deleteDose('inBackup')
+    await repo.saveDose(dose('local'))
+    ui.confirm.mockResolvedValueOnce('confirm') // 覆盖
+    await feedFile(w, JSON.stringify(file))
+    expect(ui.confirm.mock.calls[0]![0]).toMatchObject({ confirmButtonText: '覆盖', cancelButtonText: '合并' })
+    expect(ui.confirm.mock.calls[1]![0].message).toBe('导入会覆盖当前数据，确定吗？')
+    expect(ui.success).toHaveBeenCalledWith('导入成功')
+    expect((await repo.listDoses(0, Infinity)).map(d => d.id)).toEqual(['inBackup'])
+  })
+
+  it('import: merge keeps local data; declining the final confirm imports nothing', async () => {
+    const { w } = await setup()
+    const repo = useRepository()
+    await repo.saveDose(dose('inBackup'))
+    const file = await buildBackup(repo, 5)
+    await repo.deleteDose('inBackup')
+    await repo.saveDose(dose('local'))
+    ui.confirm.mockRejectedValueOnce('cancel') // 合并
+    ui.confirm.mockRejectedValueOnce('cancel') // final: no
+    await feedFile(w, JSON.stringify(file))
+    expect(ui.confirm.mock.calls[1]![0].message).toBe('导入会合并当前数据，确定吗？')
+    expect((await repo.listDoses(0, Infinity)).map(d => d.id)).toEqual(['local'])
+    ui.confirm.mockRejectedValueOnce('cancel')
+    ui.confirm.mockResolvedValueOnce('confirm')
+    await feedFile(w, JSON.stringify(file))
+    expect((await repo.listDoses(0, Infinity)).map(d => d.id).sort()).toEqual(['inBackup', 'local'])
+  })
+
+  it('export marks lastBackupAt only after delivery', async () => {
+    const { w } = await setup()
+    const share = vi.fn().mockRejectedValueOnce(new DOMException('x', 'AbortError')).mockResolvedValueOnce(undefined)
+    vi.stubGlobal('navigator', { canShare: () => true, share, storage: undefined })
+    await click(w, '导出备份')
+    expect((await useRepository().getMeta()).lastBackupAt).toBeUndefined()
+    await click(w, '导出备份')
+    expect((await useRepository().getMeta()).lastBackupAt).toBeTypeOf('number')
+    vi.unstubAllGlobals()
+  })
+
+  it('disclaimer view shows the shared text; rerun wizard confirms then navigates', async () => {
+    const { w, router } = await setup()
+    await w.findAll('.van-cell').find(c => c.text().includes('查看免责声明'))!.trigger('click')
+    expect(ui.dialog.mock.calls[0]![0].message).toBe(DISCLAIMER)
+    ui.confirm.mockRejectedValueOnce('cancel')
+    const rerun = () => w.findAll('.van-cell').find(c => c.text().includes('重新运行设置向导'))!.trigger('click')
+    await rerun(); await settle()
+    expect(router.currentRoute.value.path).not.toBe('/setup')
+    await rerun(); await settle()
+    expect(router.currentRoute.value.path).toBe('/setup')
+  })
+})

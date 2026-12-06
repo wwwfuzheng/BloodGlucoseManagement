@@ -22,7 +22,14 @@ export interface Repository {
   transaction<T>(fn: () => Promise<T>): Promise<T>
 }
 
-export const newId = (): string => crypto.randomUUID()
+export const newId = (): string => {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID()
+  // insecure contexts (http LAN testing) have no randomUUID: RFC4122 v4 via Math.random
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = Math.floor(Math.random() * 16)
+    return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16)
+  })
+}
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x)
 const isStr = (x: unknown) => typeof x === 'string' && x.length > 0

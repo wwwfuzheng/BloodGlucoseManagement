@@ -3,11 +3,10 @@ import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { showFailToast } from 'vant'
 import { INSULINS } from '../engine/insulins'
-import { estimateParams } from '../engine/params'
+import { DEFAULT_TARGETS, estimateParams } from '../engine/params'
+import { DISCLAIMER } from '../copy'
 import type { InsulinId } from '../engine/types'
 import { useProfileStore } from '../stores/profile'
-
-const DISCLAIMER = '本应用是个人参考工具，不是医疗器械。所有预测和建议都来自估算模型，可能与实际有较大差异，不能替代医生的诊断和治疗建议。调整胰岛素剂量（尤其是长效）请遵医嘱。出现低血糖症状时请立即按低血糖处理，不要等待应用提示。'
 
 const router = useRouter()
 const store = useProfileStore()
@@ -42,6 +41,8 @@ const num = (s: string): number | undefined => {
   return Number.isFinite(n) && n >= 0 ? n : NaN
 }
 const numOr0 = (s: string) => { const n = num(s); return n === undefined ? 0 : n }
+const SAFE_LOW = 5.0
+const targetsLine = `默认目标血糖 ${DEFAULT_TARGETS.target}，餐后理想区间 ${DEFAULT_TARGETS.bandLow}–${DEFAULT_TARGETS.bandHigh}；校准期整体高 0.5（目标 ${DEFAULT_TARGETS.target + 0.5}）。`
 const timeOk = computed(() => /^([01]\d|2[0-3]):[0-5]\d$/.test(basalTime.value.trim()))
 
 const habits = computed(() => ({
@@ -52,7 +53,7 @@ const habits = computed(() => ({
 const inputsValid = computed(() => {
   const h = habits.value
   const nums = [h.basal.unitsPerDose, h.bolus.breakfast, h.bolus.lunch, h.bolus.dinner]
-  return timeOk.value && nums.every(n => Number.isFinite(n)) && (h.weightKg === undefined || Number.isFinite(h.weightKg))
+  return timeOk.value && h.basal.unitsPerDose > 0 && nums.every(n => Number.isFinite(n)) && (h.weightKg === undefined || Number.isFinite(h.weightKg))
 })
 const estimate = computed(() => {
   if (!inputsValid.value) return null
@@ -148,7 +149,8 @@ async function finish() {
         <van-radio :name="1" class="opt">1 单位</van-radio>
         <van-radio :name="0.5" class="opt">0.5 单位</van-radio>
       </van-radio-group>
-      <p v-if="!estimate && inputsValid" class="warn">请至少填写一项胰岛素用量，或填写体重。</p>
+      <p v-if="timeOk && !(habits.basal.unitsPerDose > 0)" class="warn">长效单位必须大于 0。</p>
+      <p v-else-if="!estimate && inputsValid" class="warn">请至少填写一项胰岛素用量，或填写体重。</p>
     </section>
 
     <section v-else-if="step === 3" class="card">
@@ -168,7 +170,8 @@ async function finish() {
 
     <section v-else class="card">
       <h2>目标值</h2>
-      <p class="big">血糖安全下限默认 5.0 mmol/L，低于它时应用会提醒你先处理低血糖。</p>
+      <p class="big">{{ targetsLine }}</p>
+      <p class="big">血糖安全下限默认 {{ SAFE_LOW.toFixed(1) }} mmol/L，低于它时应用会提醒你先处理低血糖。</p>
       <p>刚开始使用的校准期里，目标值会比常规稍高一点（目标 +0.5），更保守。积累几次复盘数据后，可以在设置里关闭校准期并调整目标值。</p>
       <div v-if="showInstallGuide" class="install">
         <h2>添加到主屏幕</h2>

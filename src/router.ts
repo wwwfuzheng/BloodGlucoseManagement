@@ -10,7 +10,7 @@ export function createAppRouter(): Router {
       { path: '/trial', component: () => import('./pages/TrialPage.vue'), meta: { title: '试算' } },
       { path: '/records', component: () => import('./pages/RecordsPage.vue'), meta: { title: '记录' } },
       { path: '/review', component: () => import('./pages/ReviewPage.vue'), meta: { title: '复盘' } },
-      { path: '/settings', component: () => import('./pages/PlaceholderPage.vue'), meta: { title: '设置' } },
+      { path: '/settings', component: () => import('./pages/SettingsPage.vue'), meta: { title: '设置' } },
     ],
   })
   router.beforeEach(async (to) => {

@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { freshRepo, dose, emptyData } from '../helpers'
 import { useRepository, setRepository } from '../../src/data/repo'
 import { DEFAULT_TARGETS } from '../../src/engine/params'
@@ -130,5 +130,17 @@ describe('DexieRepository', () => {
     await repo.saveDose(dose('keep'))
     await expect(repo.importAll(data, 'replace')).rejects.toThrow()
     expect((await repo.listDoses(0, Infinity)).map(d => d.id)).toEqual(['keep'])
+  })
+})
+
+describe('newId fallback', () => {
+  it('returns a v4 uuid without crypto.randomUUID', async () => {
+    const { newId } = await import('../../src/data/repo')
+    vi.stubGlobal('crypto', {})
+    try {
+      const a = newId(), b = newId()
+      expect(a).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+      expect(a).not.toBe(b)
+    } finally { vi.unstubAllGlobals() }
   })
 })

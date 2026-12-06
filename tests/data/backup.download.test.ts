@@ -27,7 +27,7 @@ describe('downloadBackup', () => {
   it('shares when possible', async () => {
     const share = vi.fn().mockResolvedValue(undefined)
     vi.stubGlobal('navigator', { canShare: () => true, share })
-    await downloadBackup(file)
+    await expect(downloadBackup(file)).resolves.toBe(true)
     expect(share).toHaveBeenCalledTimes(1)
     const arg = share.mock.calls[0][0]
     expect(arg.files[0].name).toBe(name)
@@ -43,7 +43,7 @@ describe('downloadBackup', () => {
 
   it('AbortError is silent with no fallback', async () => {
     vi.stubGlobal('navigator', { canShare: () => true, share: vi.fn().mockRejectedValue(new DOMException('x', 'AbortError')) })
-    await expect(downloadBackup(file)).resolves.toBeUndefined()
+    await expect(downloadBackup(file)).resolves.toBe(false)
     expect(click).not.toHaveBeenCalled()
   })
 

@@ -61,3 +61,25 @@ describe('profile store', () => {
     expect((await useRepository().getProfile())!.maxBolus).toBe(12)
   })
 })
+
+describe('profile store re-run setup', () => {
+  it('preserves tuned settings and adds a param version', async () => {
+    await store.completeSetup(input, 1000)
+    await store.updateProfile({
+      calibrationMode: false, targets: { target: 6, bandLow: 5, bandHigh: 7, hypo: 3.5, safeLow: 4.5, high: 11 },
+      curveOverrides: { aspart: { type: 'exponential', tp: 70, td: 300 } }, stapleFoodIds: ['rice'],
+      reviewDelayMin: 210, backupIntervalDays: 3, maxBolus: 12,
+    })
+    const before = { ...store.profile! }
+    await store.completeSetup({ ...input, bolusInsulinId: 'lispro', penStep: 0.5, weightKg: 60 }, 5000)
+    const p = store.profile!
+    expect(p).toMatchObject({
+      setupAt: 1000, disclaimerAcceptedAt: 1000, calibrationMode: false, targets: before.targets,
+      curveOverrides: before.curveOverrides, stapleFoodIds: ['rice'], reviewDelayMin: 210, backupIntervalDays: 3,
+      bolusInsulinId: 'lispro', penStep: 0.5, weightKg: 60,
+    })
+    expect((await useRepository().listParamVersions()).length).toBe(2)
+    expect(p.currentParamVersionId).toBe(store.params!.id)
+    expect(await useRepository().getProfile()).toMatchObject({ setupAt: 1000, stapleFoodIds: ['rice'] })
+  })
+})
