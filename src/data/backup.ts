@@ -5,8 +5,8 @@ import type { Repository } from './repo'
 export interface BackupFile { app: 'bg-trial'; schemaVersion: number; exportedAt: EpochMs; data: BackupData }
 
 export class BackupError extends Error {
-  constructor(message: string) {
-    super(message)
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options)
     this.name = 'BackupError'
   }
 }
@@ -38,8 +38,8 @@ export function parseBackup(text: string): BackupFile {
 export async function importBackup(repo: Repository, file: BackupFile, mode: 'replace' | 'merge'): Promise<void> {
   try {
     await repo.importAll(file.data, mode)
-  } catch {
-    throw new BackupError('备份内容有误，未导入任何数据')
+  } catch (e) {
+    throw new BackupError('备份内容有误，未导入任何数据', { cause: e })
   }
 }
 
@@ -60,22 +60,21 @@ export async function downloadBackup(file: BackupFile): Promise<void> {
   if (navigator.canShare?.({ files: [f] })) {
     try {
       await navigator.share({ files: [f], title: '血糖试算备份' })
+      return
     } catch (e) {
-      if (!(e instanceof DOMException && e.name === 'AbortError')) throw e
+      if (e instanceof DOMException && e.name === 'AbortError') return
+      // any other failure (e.g. NotAllowedError): fall back to <a download>
     }
-    return
   }
   const url = URL.createObjectURL(f)
-  try {
-    const a = document.createElement('a')
-    a.href = url
-    a.download = f.name
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
-  } finally {
-    URL.revokeObjectURL(url)
-  }
+  const a = document.createElement('a')
+  a.href = url
+  a.download = f.name
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  // revoke later: some mobile browsers/WebViews need the URL alive after click
+  setTimeout(() => URL.revokeObjectURL(url), 30_000)
 }
 
 export async function requestPersistentStorage(): Promise<boolean> {
