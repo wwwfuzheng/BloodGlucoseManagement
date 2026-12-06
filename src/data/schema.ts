@@ -1,0 +1,34 @@
+import type {
+  BasalHabit, BolusHabit, CurveModel, DoseEvent, EpochMs, FoodPortion, InsulinId,
+  PredictionPoint, Targets, Trend,
+} from '../engine/types'
+import type { TrialForm } from '../engine/trial'
+import type { CarbAdvice, DoseAdvice } from '../engine/advise'
+import type { WarningCode } from '../engine/safety'
+
+export const SCHEMA_VERSION = 1
+
+export interface Profile {
+  id: 'me'; setupAt: EpochMs; disclaimerAcceptedAt: EpochMs
+  bolusInsulinId: InsulinId; basalHabit: BasalHabit; bolusHabit: BolusHabit; weightKg?: number
+  penStep: 1 | 0.5; maxBolus: number; targets: Targets; calibrationMode: boolean
+  stapleFoodIds: string[]; reviewDelayMin: number; backupIntervalDays: number
+  curveOverrides: Partial<Record<InsulinId, CurveModel>>; currentParamVersionId: string
+}
+export interface ParamVersion { id: string; createdAt: EpochMs; icr: number; isf: number; source: 'estimated' | 'manual' | 'calibrated' }
+export interface DoseRecord extends DoseEvent { id: string; role: 'bolus' | 'basal'; source: 'trial' | 'manual'; note?: string }
+export interface MealItem { foodId?: string; name: string; portions: number; carbs: number }
+export interface MealRecord { id: string; time: EpochMs; items: MealItem[]; totalCarbs: number; absorptionMin: number; note?: string }
+export interface BgReading { id: string; time: EpochMs; value: number; trend?: Trend; source: 'trial' | 'review' | 'manual' }
+export interface TrialRecord {
+  id: string; createdAt: EpochMs; form: TrialForm; paramVersionId: string; targets: Targets
+  prediction: PredictionPoint[]; carbAdvice?: CarbAdvice; doseAdvice?: DoseAdvice; warnings: WarningCode[]
+  doseId?: string; mealId?: string; bgId?: string
+  review?: { dueAt: EpochMs; actualBg?: number; interfered?: boolean; filledAt?: EpochMs }
+}
+export interface Food extends FoodPortion { id: string; portionDesc: string; absorptionMin: 120 | 180 | 270; builtin: boolean; source?: string }
+export interface Meta { key: 'meta'; schemaVersion: number; lastBackupAt?: EpochMs; basalReminderDismissedOn?: string }
+export interface BackupData {
+  profile?: Profile; paramVersions: ParamVersion[]; doses: DoseRecord[]; meals: MealRecord[]
+  bgReadings: BgReading[]; trials: TrialRecord[]; foods: Food[]
+}
