@@ -41,12 +41,14 @@ export function runTrial(form: TrialForm, ctx: TrialContext): TrialResult {
   const errors = validateInputs({ bg, carbs, units })
   if (errors.length > 0) return { status: 'invalid', errors }
 
-  const histBolus = ctx.history.doses.filter(d => catalog[d.insulinId].role === 'bolus')
-  const histBasal = ctx.history.doses.filter(d => catalog[d.insulinId].role === 'basal')
+  const known = ctx.history.doses.filter(d => catalog[d.insulinId] !== undefined)
+  const histBolus = known.filter(d => catalog[d.insulinId].role === 'bolus')
+  const histBasal = known.filter(d => catalog[d.insulinId].role === 'basal')
   const isBasal = catalog[form.insulinId].role === 'basal'
   const plannedDose: DoseEvent | undefined = units > 0 ? { time: now, insulinId: form.insulinId, units } : undefined
   const plannedBolus = plannedDose && !isBasal ? plannedDose : undefined
-  const mealTime = now + form.mealOffsetMin * MIN
+  const offset = Number.isFinite(form.mealOffsetMin) ? form.mealOffsetMin : 0
+  const mealTime = now + offset * MIN
   const plannedMeal: MealEvent | undefined = carbs !== undefined && carbs > 0
     ? { time: mealTime, carbs, absorptionMin } : undefined
 

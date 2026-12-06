@@ -2,6 +2,9 @@ import { describe, it, expect } from 'vitest'
 import { runTrial } from '../../src/engine/trial'
 import type { TrialForm, TrialContext } from '../../src/engine/trial'
 import { INSULINS } from '../../src/engine/insulins'
+import { activitySeries, bolusIob } from '../../src/engine/insulinCurve'
+import { withVirtualBasal } from '../../src/engine/basal'
+import { adviseCarbs, adviseDose } from '../../src/engine/advise'
 import { DEFAULT_TARGETS } from '../../src/engine/params'
 
 const NOW = new Date(2026, 11, 10, 12).getTime()
@@ -60,5 +63,79 @@ describe('runTrial', () => {
     runTrial({ ...form, bg: 7, units: 3, carbs: 40 }, c)
     expect(c.history.doses).toHaveLength(1)
     expect(doses[0]).toEqual({ time: NOW - 60000, insulinId: 'aspart', units: 2 })
+  })
+
+  const allFinite = (v: unknown): boolean => {
+    if (typeof v === 'number') return Number.isFinite(v)
+    if (Array.isArray(v)) return v.every(allFinite)
+    if (v && typeof v === 'object') return Object.values(v).every(allFinite)
+    return true
+  }
+  it('NaN / undefined mealOffsetMin behaves like 0 and stays finite', () => {
+    const f = { ...form, bg: 7, units: 4, carbs: 60 }
+    const ref = runTrial({ ...f, mealOffsetMin: 0 }, ctx)
+    for (const bad of [NaN, undefined as unknown as 0]) {
+      const r = runTrial({ ...f, mealOffsetMin: bad }, ctx)
+      expect(r.status).toBe('ok')
+      expect(allFinite(r)).toBe(true)
+      expect(r).toEqual(ref)
+    }
+  })
+  it('meal offset shifts prediction and carb advice', () => {
+    const f = { ...form, bg: 7, units: 4, carbs: 60 }
+    const a = runTrial({ ...f, mealOffsetMin: 0 }, ctx)
+    const b = runTrial({ ...f, mealOffsetMin: 30 }, ctx)
+    if (a.status !== 'ok' || b.status !== 'ok') throw new Error('expected ok')
+    const at = (r: typeof a) => r.prediction.points.find(p => p.t === NOW + 30 * 60000)!.bg
+    expect(at(b)).toBeLessThan(at(a))
+    const base = {
+      now: NOW, bg: 7, trend: 'flat' as const, params: ctx.params, catalog: INSULINS, doses: [], meals: [],
+      basal: { habit: ctx.basalHabit, doses: withVirtualBasal([], ctx.basalHabit, ctx.setupAt) },
+    }
+    const dose = { time: NOW, insulinId: 'aspart' as const, units: 4 }
+    expect(b.carbAdvice).toEqual(adviseCarbs(base, dose, { time: NOW + 30 * 60000, absorptionMin: 180 }, ctx.targets))
+    expect(a.carbAdvice).toEqual(adviseCarbs(base, dose, { time: NOW, absorptionMin: 180 }, ctx.targets))
+  })
+  it('planned basal dose is counted exactly once', () => {
+    const r = runTrial({ ...form, bg: 7, insulinId: 'glargineU300', units: 20 }, ctx)
+    if (r.status !== 'ok') throw new Error('expected ok')
+    const expected = activitySeries(
+      [...withVirtualBasal([], ctx.basalHabit, ctx.setupAt), { time: NOW, insulinId: 'glargineU300', units: 20 }],
+      INSULINS, NOW - 12 * 3_600_000, NOW + 12 * 3_600_000, 15)
+    expect(r.insulinSeries).toEqual(expected)
+    const without = runTrial({ ...form, bg: 7 }, ctx)
+    if (without.status !== 'ok') throw new Error('expected ok')
+    expect(r.basalDeviation).not.toBeCloseTo(without.basalDeviation, 3)
+  })
+  it('history roles are split: basal does not affect iob, bolus does', () => {
+    const f = { ...form, bg: 7 }
+    const mk = (id: 'aspart' | 'glargineU300') => ({ ...ctx, history: { doses: [{ time: NOW - 60 * 60000, insulinId: id, units: 5 }], meals: [] } })
+    const none = runTrial(f, ctx)
+    const basal = runTrial(f, mk('glargineU300'))
+    const bolus = runTrial(f, mk('aspart'))
+    if (none.status !== 'ok' || basal.status !== 'ok' || bolus.status !== 'ok') throw new Error('expected ok')
+    expect(basal.iob).toBe(none.iob)
+    expect(bolus.iob).toBeGreaterThan(0)
+    expect(bolus.iob).toBeCloseTo(bolusIob(mk('aspart').history.doses, INSULINS, NOW), 6)
+    expect(basal.basalDeviation).not.toBeCloseTo(none.basalDeviation, 3)
+  })
+  it('advisers do not see planned items; history is untouched', () => {
+    const meals = [{ time: NOW - 3 * 3_600_000, carbs: 30, absorptionMin: 180 }]
+    const c = { ...ctx, history: { doses: [], meals } }
+    const r = runTrial({ ...form, bg: 7, units: 6, carbs: 60 }, c)
+    if (r.status !== 'ok') throw new Error('expected ok')
+    const base = {
+      now: NOW, bg: 7, trend: 'flat' as const, params: c.params, catalog: INSULINS, doses: [], meals,
+      basal: { habit: c.basalHabit, doses: withVirtualBasal([], c.basalHabit, c.setupAt) },
+    }
+    const dose = { time: NOW, insulinId: 'aspart' as const, units: 6 }
+    const meal = { time: NOW, carbs: 60, absorptionMin: 180 }
+    expect(r.carbAdvice).toEqual(adviseCarbs(base, dose, { time: NOW, absorptionMin: 180 }, c.targets))
+    expect(r.doseAdvice).toEqual(adviseDose(base, meal, { time: NOW, insulinId: 'aspart' }, c.targets, 1, 15))
+    expect(c.history.meals).toHaveLength(1)
+  })
+  it('skips history doses with unknown insulin ids', () => {
+    const c = { ...ctx, history: { doses: [{ time: NOW - 60000, insulinId: 'bogus' as never, units: 3 }], meals: [] } }
+    expect(runTrial({ ...form, bg: 7 }, c).status).toBe('ok')
   })
 })
