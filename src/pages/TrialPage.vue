@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { showConfirmDialog, showFailToast, showSuccessToast } from 'vant'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { showConfirmDialog, showFailToast, showSuccessToast, showToast } from 'vant'
 import { INSULINS } from '../engine/insulins'
 import { useProfileStore } from '../stores/profile'
 import { useRecordsStore } from '../stores/records'
@@ -21,16 +21,29 @@ const bgText = ref('')
 const carbsText = ref('')
 const mealMode = ref<'food' | 'grams'>('grams')
 const chartTab = ref<'bg' | 'insulin'>('bg')
+const loadFailed = ref(false) // 历史读取失败：不给建议、不能记录
+const busy = ref(false) // 确认流程（选择/对话框）进行中
 let timer: ReturnType<typeof setInterval> | undefined
-const onVisible = () => { if (document.visibilityState === 'visible') trial.tick(Date.now()) }
+/** 更新时间；血糖过时（填了超过 15 分钟）时表单已被清空，提示重新输入 */
+function tickNow(): boolean {
+  if (!trial.tick(Date.now())) return false
+  showToast('血糖已过时，请重新输入')
+  return true
+}
+const onVisible = () => { if (document.visibilityState === 'visible') tickNow() }
 
 onMounted(async () => {
   const now = Date.now()
-  timer = setInterval(() => trial.tick(Date.now()), 60_000)
+  timer = setInterval(tickNow, 60_000)
   document.addEventListener('visibilitychange', onVisible)
   trial.resetForm(now) // 每次打开页面都是一次全新的试算
   const meta = trial.loadMeta()
-  try { await records.loadRecent(now) } catch { /* 读取失败时保持空历史 */ }
+  try {
+    await records.loadRecent(now)
+    trial.refreshPrefill(now) // 历史到了才知道刚打过短效没有
+  } catch {
+    loadFailed.value = true
+  }
   await meta
 })
 onUnmounted(() => {
@@ -47,7 +60,7 @@ const toNum = (s: string | number): number | undefined => {
   const n = typeof s === 'number' ? s : Number(s)
   return n
 }
-function onBg(v: string) { bgText.value = v; trial.form = { ...trial.form, bg: toNum(v) } }
+function onBg(v: string) { bgText.value = v; trial.setBg(toNum(v), Date.now()) }
 function onCarbs(v: string) { carbsText.value = v; trial.form = { ...trial.form, carbs: toNum(v) } }
 function onUnits(v: string | number) {
   trial.form = { ...trial.form, units: v === '' ? NaN : Number(v) }
@@ -72,20 +85,71 @@ const effCarbs = computed(() => trial.effectiveForm.carbs)
 const carbsKnown = computed(() => effCarbs.value !== undefined && Number.isFinite(effCarbs.value) && effCarbs.value > 0)
 const warnings = computed(() => (result.value.status === 'ok' ? result.value.warnings : []))
 const blockMessages = computed(() => (result.value.status === 'blocked' ? result.value.warnings : []))
-const canConfirm = computed(() => result.value.status === 'ok' && !trial.confirming)
+const canConfirm = computed(() => !loadFailed.value && result.value.status === 'ok' && !trial.confirming && !busy.value)
+const iobLine = computed(() => {
+  const iob = trial.iobNow
+  if (iob === undefined) return ''
+  const h = trial.lastBolusHoursAgo
+  return `短效剩余 ${iob.toFixed(1)} 单位${h !== undefined ? ` · ${h.toFixed(1)} 小时前` : ''}`
+})
+
+// 打了短效却没填食物：先问是按建议记一餐、只记打针，还是返回填写
+type NoFoodChoice = 'meal' | 'dose' | 'cancel'
+const sheet = reactive({ show: false, actions: [] as { name: string; value: NoFoodChoice }[] })
+let sheetResolve: ((c: NoFoodChoice) => void) | undefined
+function askNoFood(grams: number): Promise<NoFoodChoice> {
+  return new Promise(resolve => {
+    sheetResolve = resolve
+    sheet.actions = [{ name: `按建议记录 ${grams} 克`, value: 'meal' }, { name: '只记录打针', value: 'dose' }]
+    sheet.show = true
+  })
+}
+function settleSheet(c: NoFoodChoice) {
+  const resolve = sheetResolve
+  sheetResolve = undefined
+  sheet.show = false
+  resolve?.(c)
+}
+const round5 = (x: number) => Math.round(x / 5) * 5
 
 async function onConfirm() {
-  if (trial.confirming || result.value.status !== 'ok') return
-  if (warnings.value.some(w => w.code === 'OVER_MAX')) {
-    try {
-      await showConfirmDialog({ title: '剂量超过单次上限', message: '计划剂量超过了单次短效上限，确定要记录吗？' })
-    } catch { return }
-  }
+  if (!canConfirm.value) return
+  if (tickNow()) return // 血糖已过时
+  busy.value = true
   try {
-    const id = await trial.confirm(Date.now())
-    if (id) showSuccessToast('已记录')
-  } catch {
-    showFailToast('保存失败，请重试')
+    let r = result.value
+    if (r.status !== 'ok') return
+    const units = trial.form.units
+    const advice = r.carbAdvice
+    if (!isBasal.value && Number.isFinite(units) && units > 0 && !carbsKnown.value
+      && advice?.kind === 'range' && advice.low > 0) {
+      const grams = round5((advice.low + advice.high) / 2)
+      const choice = await askNoFood(grams)
+      if (choice === 'cancel') return
+      if (choice === 'meal') {
+        mealMode.value = 'grams'
+        carbsText.value = String(grams)
+        trial.applySuggestedCarbs(grams)
+      }
+      r = result.value // 按新的一餐（或选择期间更新的时间）重新计算
+      if (r.status !== 'ok') return
+    }
+    if (r.warnings.some(w => w.code === 'PRED_HYPO')) {
+      try { await showConfirmDialog({ message: '预测会出现低血糖，确定记录吗？' }) } catch { return }
+    }
+    if (r.warnings.some(w => w.code === 'OVER_MAX')) {
+      try {
+        await showConfirmDialog({ title: '剂量超过单次上限', message: '计划剂量超过了单次短效上限，确定要记录吗？' })
+      } catch { return }
+    }
+    try {
+      const id = await trial.confirm(Date.now())
+      if (id) showSuccessToast('已记录')
+    } catch {
+      showFailToast('保存失败，请重试')
+    }
+  } finally {
+    busy.value = false
   }
 }
 const fmtHours = (min: number) => String(Math.round(min / 60 * 2) / 2)
@@ -116,12 +180,12 @@ const deviation = computed(() => {
       <div class="row"><span class="lbl">趋势</span>
         <TrendPicker :model-value="trial.form.trend" @update:model-value="t => (trial.form = { ...trial.form, trend: t })" />
       </div>
-      <div v-if="trial.iobNow !== undefined" class="iob">短效剩余 {{ trial.iobNow.toFixed(1) }} 单位</div>
+      <div v-if="iobLine && !loadFailed" class="iob">{{ iobLine }}</div>
       <div v-if="result.status === 'needBg'" class="hint">先填当前血糖</div>
     </section>
 
     <section class="card">
-      <div class="row">
+      <div class="row dose-row">
         <span class="lbl">准备打</span>
         <select
           class="select" :value="trial.form.insulinId" aria-label="胰岛素"
@@ -161,7 +225,11 @@ const deviation = computed(() => {
       </template>
     </section>
 
-    <section v-if="result.status === 'blocked'" class="card">
+    <section v-if="loadFailed" class="card">
+      <div class="error">记录加载失败，请刷新</div>
+    </section>
+
+    <section v-else-if="result.status === 'blocked'" class="card">
       <WarningList :warnings="blockMessages" />
       <div class="foot">预测仅供参考，不能替代医生建议</div>
     </section>
@@ -195,6 +263,12 @@ const deviation = computed(() => {
         block type="primary" size="large" :loading="trial.confirming" :disabled="!canConfirm" @click="onConfirm"
       >确认并记录</van-button>
     </div>
+
+    <van-action-sheet
+      :show="sheet.show" :actions="sheet.actions" description="还没填准备吃的食物" cancel-text="返回填写"
+      :close-on-click-action="false" @select="(a: { value: NoFoodChoice }) => settleSheet(a.value)"
+      @cancel="settleSheet('cancel')" @update:show="(v: boolean) => { if (!v) settleSheet('cancel') }"
+    />
   </main>
 </template>
 
@@ -204,8 +278,11 @@ h1 { font-size: 20px; margin: 0 0 8px; }
 .card { background: #fff; border-radius: 12px; padding: 8px 12px; margin-bottom: 12px; }
 .row { display: flex; align-items: center; gap: 8px; padding: 8px 0; flex-wrap: wrap; }
 .lbl { min-width: 64px; color: #646566; font-size: 15px; }
-.select { flex: 1; min-width: 120px; min-height: 36px; border: 1px solid #dcdee0; border-radius: 6px; background: #fff; font-size: 15px; padding: 0 6px; }
-.unit { color: #646566; }
+.dose-row { flex-wrap: nowrap; } /* 375px 宽时剂量和「单位」保持一行 */
+.dose-row .lbl { white-space: nowrap; }
+.dose-row .van-stepper { flex: none; }
+.select { flex: 1 1 0; min-width: 0; min-height: 36px; border: 1px solid #dcdee0; border-radius: 6px; background: #fff; font-size: 15px; padding: 0 6px; }
+.unit { color: #646566; white-space: nowrap; }
 .iob { padding: 4px 0 8px; color: #1989fa; }
 .hint { padding: 4px 0 8px; color: #646566; }
 .foot { font-size: 12px; color: #969799; padding-bottom: 8px; }

@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { toRaw } from 'vue'
-import type { EpochMs, InsulinId } from '../engine/types'
+import type { DoseEvent, EpochMs, InsulinId } from '../engine/types'
 import { bolusIob } from '../engine/insulinCurve'
 import { runTrial, type TrialContext, type TrialForm, type TrialResult } from '../engine/trial'
 import { habitDoseFor } from '../engine/params'
@@ -12,9 +12,28 @@ import { useProfileStore } from './profile'
 import { useRecordsStore } from './records'
 
 const MIN = 60_000
+const HOUR = 3_600_000
+/** 血糖输入超过 15 分钟就过时，需要重新输入 */
+export const BG_STALE_MS = 15 * MIN
 const plain = <T>(x: T): T => JSON.parse(JSON.stringify(toRaw(x))) as T
 
 export interface MealItemInput { food: Food; portions: number }
+
+/** 历史里 role=bolus 的剂量（按当前胰岛素目录判断） */
+function historyBolus(): DoseEvent[] {
+  const cat = useProfileStore().catalog
+  return useRecordsStore().history.doses.filter(d => cat[d.insulinId]?.role === 'bolus')
+}
+
+/** 短效预填：3 小时内打过短效或短效剩余 > 1 单位时为 0，否则按时段的习惯剂量 */
+function bolusPrefill(now: EpochMs): number {
+  const profile = useProfileStore()
+  const p = profile.profile
+  if (!p) return 0
+  const bolus = historyBolus()
+  if (bolus.some(d => d.time >= now - 3 * HOUR) || bolusIob(bolus, profile.catalog, now) > 1) return 0
+  return habitDoseFor(now, p.bolusHabit)
+}
 
 export const useTrialStore = defineStore('trial', {
   state: () => ({
@@ -24,6 +43,12 @@ export const useTrialStore = defineStore('trial', {
     confirming: false,
     /** meta.basalReminderDismissedOn：今天点了「还没打」时，预测按漏打计算 */
     basalDismissedOn: undefined as string | undefined,
+    /** 当前血糖是什么时候填的（过时检查用） */
+    bgEnteredAt: undefined as EpochMs | undefined,
+    /** resetForm 预填的短效剂量；用户没改过时，历史加载后可重新预填 */
+    prefilledUnits: 0,
+    /** 按建议记录的碳水克数（记录时餐名写「按建议」） */
+    suggestedCarbs: undefined as number | undefined,
   }),
   getters: {
     /** 选了食物时，碳水和吸收时间由食物算出；否则用手填克数 */
@@ -52,9 +77,14 @@ export const useTrialStore = defineStore('trial', {
     iobNow(s): number | undefined {
       const profile = useProfileStore()
       if (!profile.profile) return undefined
-      const cat = profile.catalog
-      const doses = useRecordsStore().history.doses.filter(d => cat[d.insulinId]?.role === 'bolus')
-      return bolusIob(doses, cat, s.now)
+      return bolusIob(historyBolus(), profile.catalog, s.now)
+    },
+    /** 距最近一次（已发生的）短效多少小时；历史里没有短效时为 undefined */
+    lastBolusHoursAgo(s): number | undefined {
+      if (!useProfileStore().profile) return undefined
+      const past = historyBolus().filter(d => d.time <= s.now)
+      if (past.length === 0) return undefined
+      return (s.now - Math.max(...past.map(d => d.time))) / HOUR
     },
     /** 不含计划这一针的胰岛素作用曲线（用来和含计划的曲线做差，画虚线） */
     insulinSeriesWithoutPlan(): { t: EpochMs; basalUph: number; bolusUph: number }[] | undefined {
@@ -65,7 +95,19 @@ export const useTrialStore = defineStore('trial', {
     },
   },
   actions: {
-    tick(now: EpochMs) { this.now = now },
+    /** 更新时间；血糖填了超过 15 分钟时清空整张表并返回 true（页面提示重新输入） */
+    tick(now: EpochMs): boolean {
+      this.now = now
+      if (this.form.bg === undefined) return false
+      if (this.bgEnteredAt === undefined) { this.bgEnteredAt = now; return false }
+      if (now - this.bgEnteredAt <= BG_STALE_MS) return false
+      this.resetForm(now)
+      return true
+    },
+    setBg(bg: number | undefined, now: EpochMs) {
+      this.form = { ...this.form, bg }
+      this.bgEnteredAt = bg === undefined ? undefined : now
+    },
     /** 读取「还没打」标记；读取失败时按未标记处理（未记录的长效视为已打，偏向少打胰岛素） */
     async loadMeta() {
       try {
@@ -78,12 +120,28 @@ export const useTrialStore = defineStore('trial', {
       const profile = useProfileStore()
       this.now = now
       this.mealItems = []
+      this.bgEnteredAt = undefined
+      this.suggestedCarbs = undefined
       const p = profile.profile
+      this.prefilledUnits = bolusPrefill(now)
       this.form = {
         trend: 'flat', insulinId: p?.bolusInsulinId ?? 'aspart',
-        units: p ? habitDoseFor(now, p.bolusHabit) : 0,
+        units: this.prefilledUnits,
         mealOffsetMin: p && INSULINS[p.bolusInsulinId].family === 'regular' ? 30 : 0, absorptionMin: 180,
       }
+    },
+    /** 历史加载完后重新预填短效剂量；只改用户还没动过的剂量 */
+    refreshPrefill(now: EpochMs) {
+      const p = useProfileStore().profile
+      if (!p || this.form.insulinId !== p.bolusInsulinId || this.form.units !== this.prefilledUnits) return
+      this.prefilledUnits = bolusPrefill(now)
+      this.form = { ...this.form, units: this.prefilledUnits }
+    },
+    /** 计划打短效但没填食物时，按建议的克数记一餐（单项「按建议」，吸收 180 分钟） */
+    applySuggestedCarbs(carbs: number) {
+      this.mealItems = []
+      this.form = { ...this.form, carbs, absorptionMin: 180 }
+      this.suggestedCarbs = carbs
     },
     setInsulin(id: InsulinId) {
       const p = useProfileStore().profile
@@ -93,7 +151,7 @@ export const useTrialStore = defineStore('trial', {
         const { carbs: _c, ...rest } = this.form
         this.form = { ...rest, insulinId: id, mealOffsetMin: 0, units: p ? p.basalHabit.unitsPerDose : 0 }
       } else {
-        this.form = { ...this.form, insulinId: id, mealOffsetMin: offset, units: p ? habitDoseFor(this.now, p.bolusHabit) : 0 }
+        this.form = { ...this.form, insulinId: id, mealOffsetMin: offset, units: p ? bolusPrefill(this.now) : 0 }
       }
     },
     async confirm(now: EpochMs): Promise<string | undefined> {
@@ -134,7 +192,9 @@ export const useTrialStore = defineStore('trial', {
             ? mealFromItems(this.mealItems.map(i => ({ food: toRaw(i.food), portions: i.portions }))) : undefined
           meal = {
             id: newId(), time: now + form.mealOffsetMin * MIN,
-            items: fromItems ? fromItems.items : [{ name: '手动输入', portions: 1, carbs }],
+            items: fromItems
+              ? fromItems.items
+              : [{ name: this.suggestedCarbs === carbs ? '按建议' : '手动输入', portions: 1, carbs }],
             totalCarbs: fromItems ? fromItems.totalCarbs : carbs,
             absorptionMin: form.absorptionMin,
           }
@@ -149,7 +209,9 @@ export const useTrialStore = defineStore('trial', {
           await repo.saveBg(plain(reading))
           await repo.saveTrial(plain(trial))
         })
-        // 已提交：先重置表单，防止再次点击重复记录
+        // 已提交：先把这次的记录放进本地历史（重新读取失败时预填和短效剩余也不会漏掉这一针），
+        // 再重置表单，防止再次点击重复记录
+        records.remember({ dose, meal, bg: reading })
         this.resetForm(now)
         try { await records.loadRecent(now) } catch { /* 刷新失败不影响已保存的记录 */ }
         return trialId

@@ -58,6 +58,14 @@ export const useRecordsStore = defineStore('records', {
       this.bg = bg.sort((a, b) => a.time - b.time)
       this.lastNow = now
     },
+    /** 刚提交的记录先放进本地状态（按 id 去重、按时间排序）；随后的 loadRecent 会整体替换 */
+    remember(r: { dose?: DoseRecord; meal?: MealRecord; bg?: BgReading }) {
+      const put = <T extends { id: string; time: EpochMs }>(xs: T[], x: T | undefined): T[] =>
+        x ? [...xs.filter(o => o.id !== x.id), plain(x)].sort((a, b) => a.time - b.time) : xs
+      this.doses = put(this.doses, r.dose)
+      this.meals = put(this.meals, r.meal)
+      this.bg = put(this.bg, r.bg)
+    },
     async addDose(d: Omit<DoseRecord, 'id'>, now: EpochMs) {
       assertNotFuture(d.time, now); assertFinite(d.units); assertDose(d.units)
       await useRepository().saveDose({ ...plain(d), id: crypto.randomUUID() })

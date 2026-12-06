@@ -5,10 +5,14 @@ import { useProfileStore } from '../../src/stores/profile'
 import { useRecordsStore } from '../../src/stores/records'
 import { useTrialStore } from '../../src/stores/trial'
 import { BUILTIN_FOODS } from '../../src/data/foods'
+import { bolusIob } from '../../src/engine/insulinCurve'
+import { INSULINS } from '../../src/engine/insulins'
 import { freshRepo } from '../helpers'
 
 // 2026-01-05 12:00 local (lunch slot -> habit lunch dose 6)
 const NOW = new Date(2026, 0, 5, 12, 0).getTime()
+const MIN = 60_000
+const HOUR = 3_600_000
 let trial: ReturnType<typeof useTrialStore>
 let records: ReturnType<typeof useRecordsStore>
 
@@ -181,5 +185,110 @@ describe('trial store', () => {
     const t = (await useRepository().getTrial(id))!
     expect(t.form.carbs).toBeUndefined()
     expect(t.form.absorptionMin).toBe(180)
+  })
+
+  describe('FR-I4 prefill after a recent bolus', () => {
+    const bolus = (time: number, units = 4) => ({ time, insulinId: 'aspart' as const, units, role: 'bolus' as const, source: 'manual' as const })
+    it('prefills 0 when a bolus was recorded within the last 3 h', async () => {
+      await records.addDose(bolus(NOW - 2.9 * HOUR, 1), NOW)
+      trial.resetForm(NOW)
+      expect(trial.form.units).toBe(0)
+    })
+    it('prefills 0 when bolus IOB > 1 even if the dose is older than 3 h', async () => {
+      await records.addDose(bolus(NOW - 3.5 * HOUR, 15), NOW)
+      expect(bolusIob(records.history.doses, INSULINS, NOW)).toBeGreaterThan(1)
+      trial.resetForm(NOW)
+      expect(trial.form.units).toBe(0)
+    })
+    it('habit dose when the last bolus is older than 3 h with IOB <= 1, or only basal was recorded', async () => {
+      await records.addDose(bolus(NOW - 3.1 * HOUR, 2), NOW)
+      await records.addDose({ ...bolus(NOW - HOUR, 20), insulinId: 'glargineU300', role: 'basal' }, NOW)
+      expect(bolusIob(records.history.doses.filter(d => d.insulinId === 'aspart'), INSULINS, NOW)).toBeLessThanOrEqual(1)
+      trial.resetForm(NOW)
+      expect(trial.form.units).toBe(6)
+    })
+    it('switching back from basal uses the same rule', async () => {
+      await records.addDose(bolus(NOW - HOUR), NOW)
+      trial.setInsulin('glargineU300')
+      trial.setInsulin('aspart')
+      expect(trial.form.units).toBe(0)
+    })
+    it('after confirming a bolus the next form starts at 0 units, even if the reload fails', async () => {
+      trial.form = { ...trial.form, bg: 7, units: 6, carbs: 60 }
+      vi.spyOn(records, 'loadRecent').mockRejectedValueOnce(new Error('reload'))
+      await trial.confirm(NOW)
+      expect(trial.form.units).toBe(0)
+      expect(records.doses.map(d => d.units)).toEqual([6])
+    })
+    it('refreshPrefill updates an untouched form after history loads, never a touched one', async () => {
+      trial.resetForm(NOW)
+      expect(trial.form.units).toBe(6)
+      await useRepository().saveDose({ ...bolus(NOW - HOUR), id: 'x' })
+      await records.loadRecent(NOW)
+      trial.refreshPrefill(NOW)
+      expect(trial.form.units).toBe(0)
+      await useRepository().deleteDose('x')
+      await records.loadRecent(NOW)
+      trial.form = { ...trial.form, units: 3 }
+      trial.refreshPrefill(NOW)
+      expect(trial.form.units).toBe(3)
+    })
+  })
+
+  describe('FR-I2 stale glucose', () => {
+    it('tick resets a glucose entered more than 15 min ago', () => {
+      trial.setBg(7, NOW)
+      trial.form = { ...trial.form, carbs: 40 }
+      expect(trial.tick(NOW + 15 * MIN)).toBe(false)
+      expect(trial.form.bg).toBe(7)
+      expect(trial.tick(NOW + 15 * MIN + 1000)).toBe(true)
+      expect(trial.form.bg).toBeUndefined()
+      expect(trial.form.carbs).toBeUndefined()
+      expect(trial.now).toBe(NOW + 15 * MIN + 1000)
+      expect(trial.tick(NOW + 40 * MIN)).toBe(false)
+    })
+    it('editing the glucose restarts the clock; clearing it stops it', () => {
+      trial.setBg(7, NOW)
+      trial.setBg(7.4, NOW + 10 * MIN)
+      expect(trial.tick(NOW + 20 * MIN)).toBe(false)
+      expect(trial.form.bg).toBe(7.4)
+      trial.setBg(undefined, NOW + 21 * MIN)
+      expect(trial.tick(NOW + 60 * MIN)).toBe(false)
+    })
+    it('a glucose set without setBg starts its clock at the next tick', () => {
+      trial.form = { ...trial.form, bg: 7 }
+      expect(trial.tick(NOW + MIN)).toBe(false)
+      expect(trial.tick(NOW + 16 * MIN)).toBe(false)
+      expect(trial.tick(NOW + 16 * MIN + 1000)).toBe(true)
+    })
+  })
+
+  describe('FR-I3 suggested meal and M10 last bolus', () => {
+    it('applySuggestedCarbs records a single 按建议 item with 180 min absorption', async () => {
+      const rice = BUILTIN_FOODS.find(f => f.id === 'rice')!
+      trial.mealItems = [{ food: rice, portions: 0 }]
+      trial.form = { ...trial.form, bg: 7, units: 6, absorptionMin: 120 }
+      trial.applySuggestedCarbs(45)
+      expect(trial.mealItems).toHaveLength(0)
+      expect(trial.effectiveForm).toMatchObject({ carbs: 45, absorptionMin: 180 })
+      await trial.confirm(NOW)
+      const meal = (await useRepository().listMeals(0, Infinity))[0]!
+      expect(meal).toMatchObject({ totalCarbs: 45, absorptionMin: 180, items: [{ name: '按建议', portions: 1, carbs: 45 }] })
+    })
+    it('a manually edited amount is recorded as 手动输入', async () => {
+      trial.form = { ...trial.form, bg: 7, units: 6 }
+      trial.applySuggestedCarbs(45)
+      trial.form = { ...trial.form, carbs: 50 }
+      await trial.confirm(NOW)
+      expect((await useRepository().listMeals(0, Infinity))[0]!.items).toEqual([{ name: '手动输入', portions: 1, carbs: 50 }])
+    })
+    it('lastBolusHoursAgo: hours since the latest past bolus, undefined without one', async () => {
+      expect(trial.lastBolusHoursAgo).toBeUndefined()
+      await records.addDose({ time: NOW - 10 * HOUR, insulinId: 'glargineU300', units: 20, role: 'basal', source: 'manual' }, NOW)
+      expect(trial.lastBolusHoursAgo).toBeUndefined()
+      await records.addDose({ time: NOW - 5 * HOUR, insulinId: 'aspart', units: 4, role: 'bolus', source: 'manual' }, NOW)
+      await records.addDose({ time: NOW - 2 * HOUR, insulinId: 'aspart', units: 4, role: 'bolus', source: 'manual' }, NOW)
+      expect(trial.lastBolusHoursAgo).toBeCloseTo(2, 6)
+    })
   })
 })

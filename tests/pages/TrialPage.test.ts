@@ -10,15 +10,15 @@ import { useTrialStore } from '../../src/stores/trial'
 import TrialPage from '../../src/pages/TrialPage.vue'
 import { freshRepo } from '../helpers'
 
-const dialog = vi.hoisted(() => ({ show: vi.fn(), fail: vi.fn(), success: vi.fn() }))
+const dialog = vi.hoisted(() => ({ show: vi.fn(), fail: vi.fn(), success: vi.fn(), toast: vi.fn() }))
 vi.mock('vant', async (orig) => ({
   ...(await orig<typeof import('vant')>()), showConfirmDialog: dialog.show,
-  showFailToast: dialog.fail, showSuccessToast: dialog.success,
+  showFailToast: dialog.fail, showSuccessToast: dialog.success, showToast: dialog.toast,
 }))
 
 const DAY = 86_400_000
 let NOW = 0
-async function setup(opts: { calibration?: boolean; now?: number; setupAt?: number } = {}) {
+async function setup(opts: { calibration?: boolean; now?: number; setupAt?: number; beforeMount?: () => void | Promise<void> } = {}) {
   NOW = opts.now ?? new Date(2026, 0, 5, 12, 0).getTime()
   vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
   vi.setSystemTime(NOW)
@@ -32,6 +32,7 @@ async function setup(opts: { calibration?: boolean; now?: number; setupAt?: numb
   }, opts.setupAt ?? NOW - 2 * DAY)
   if (opts.calibration === false) await profile.updateProfile({ calibrationMode: false })
   await useRepository().saveMeta({ key: 'meta', schemaVersion: 1, lastBackupAt: NOW })
+  await opts.beforeMount?.()
   const wrapper = mount(TrialPage, {
     global: { plugins: [pinia, Vant], stubs: { BgChart: true, InsulinChart: true } },
   })
@@ -44,8 +45,16 @@ async function fillBg(w: Awaited<ReturnType<typeof setup>>['wrapper'], v: string
   await w.find('input').setValue(v)
   await flushPromises()
 }
+async function fillCarbs(w: Awaited<ReturnType<typeof setup>>['wrapper'], v: string) {
+  const input = w.findAll('input').find(i => i.attributes('placeholder') === '克，可不填')!
+  await input.setValue(v)
+  await flushPromises()
+}
 
-beforeEach(() => { vi.useRealTimers(); dialog.show.mockReset(); dialog.fail.mockReset(); dialog.success.mockReset() })
+beforeEach(() => {
+  vi.useRealTimers()
+  for (const m of Object.values(dialog)) m.mockReset()
+})
 
 describe('TrialPage', () => {
   it('prompts for glucose first', async () => {
@@ -78,18 +87,22 @@ describe('TrialPage', () => {
     expect(btn(wrapper, '确认并记录')!.attributes('disabled')).toBeDefined()
   })
 
-  it('asks before recording when over the max single dose', async () => {
+  it('over the max single dose: low-glucose confirm first, then the over-max confirm', async () => {
     const { wrapper } = await setup()
     await fillBg(wrapper, '7')
     const trial = useTrialStore()
-    trial.form = { ...trial.form, units: 20 }
+    trial.form = { ...trial.form, units: 20, carbs: 60 }
     await flushPromises()
-    dialog.show.mockRejectedValueOnce(new Error('cancel'))
+    const r = trial.result
+    expect(r.status === 'ok' && r.warnings.map(w => w.code)).toEqual(expect.arrayContaining(['PRED_HYPO', 'OVER_MAX']))
+    dialog.show.mockResolvedValueOnce('confirm').mockRejectedValueOnce(new Error('cancel'))
     await btn(wrapper, '确认并记录')!.trigger('click')
     await flushPromises()
-    expect(dialog.show).toHaveBeenCalledTimes(1)
+    expect(dialog.show).toHaveBeenCalledTimes(2)
+    expect(dialog.show.mock.calls[0]![0]).toEqual({ message: '预测会出现低血糖，确定记录吗？' })
+    expect(dialog.show.mock.calls[1]![0].title).toBe('剂量超过单次上限')
     expect(await useRepository().listDoses(0, Infinity)).toHaveLength(0)
-    dialog.show.mockResolvedValueOnce('confirm')
+    dialog.show.mockResolvedValue('confirm')
     await btn(wrapper, '确认并记录')!.trigger('click')
     await vi.waitFor(async () => expect(await useRepository().listDoses(0, Infinity)).toHaveLength(1))
   })
@@ -107,6 +120,7 @@ describe('TrialPage', () => {
   it('confirm records once even on a double click', async () => {
     const { wrapper } = await setup()
     await fillBg(wrapper, '7')
+    await fillCarbs(wrapper, '60')
     const b = btn(wrapper, '确认并记录')!
     await b.trigger('click'); await b.trigger('click')
     await flushPromises()
@@ -192,6 +206,7 @@ describe('TrialPage', () => {
   it('shows the fail toast when saving throws', async () => {
     const { wrapper } = await setup()
     await fillBg(wrapper, '7')
+    await fillCarbs(wrapper, '60')
     vi.spyOn(useRepository(), 'transaction').mockRejectedValueOnce(new Error('boom'))
     await btn(wrapper, '确认并记录')!.trigger('click')
     await vi.waitFor(() => expect(dialog.fail).toHaveBeenCalledWith('保存失败，请重试'))
@@ -229,5 +244,157 @@ describe('TrialPage', () => {
     }
     await fillBg(ok.wrapper, '7')
     expect(ok.wrapper.text()).not.toContain('长效作用比平时')
+  })
+
+  describe('FR-I3 bolus planned without food', () => {
+    async function noFood() {
+      const ctx = await setup()
+      await fillBg(ctx.wrapper, '7')
+      const trial = useTrialStore()
+      expect(trial.form.units).toBe(6)
+      const r = trial.result
+      if (r.status !== 'ok' || r.carbAdvice?.kind !== 'range') throw new Error('expected a carb range')
+      expect(r.carbAdvice.low).toBeGreaterThan(0)
+      const grams = Math.round((r.carbAdvice.low + r.carbAdvice.high) / 2 / 5) * 5
+      await btn(ctx.wrapper, '确认并记录')!.trigger('click')
+      await flushPromises()
+      return { ...ctx, trial, grams }
+    }
+
+    it('offers 按建议记录 X 克 / 只记录打针 / 返回填写', async () => {
+      const { wrapper, grams } = await noFood()
+      expect(btn(wrapper, `按建议记录 ${grams} 克`)).toBeDefined()
+      expect(btn(wrapper, '只记录打针')).toBeDefined()
+      expect(btn(wrapper, '返回填写')).toBeDefined()
+      expect(dialog.show).not.toHaveBeenCalled()
+    })
+
+    it('按建议 records the dose and a single 按建议 meal of X grams', async () => {
+      const { wrapper, grams, trial } = await noFood()
+      dialog.show.mockResolvedValue('confirm')
+      await btn(wrapper, `按建议记录 ${grams} 克`)!.trigger('click')
+      await vi.waitFor(async () => expect(await useRepository().listMeals(0, Infinity)).toHaveLength(1))
+      const meal = (await useRepository().listMeals(0, Infinity))[0]!
+      expect(meal).toMatchObject({ totalCarbs: grams, absorptionMin: 180, items: [{ name: '按建议', portions: 1, carbs: grams }] })
+      expect((await useRepository().listDoses(0, Infinity)).map(d => d.units)).toEqual([6])
+      expect((await useRepository().listTrials())[0]!.form.carbs).toBe(grams)
+      expect(trial.form.bg).toBeUndefined()
+    })
+
+    it('只记录打针 asks the low-glucose confirm, then records only the dose', async () => {
+      const { wrapper, trial } = await noFood()
+      const r = trial.result
+      expect(r.status === 'ok' && r.warnings.map(w => w.code)).toContain('PRED_HYPO')
+      dialog.show.mockResolvedValueOnce('confirm')
+      await btn(wrapper, '只记录打针')!.trigger('click')
+      await vi.waitFor(async () => expect(await useRepository().listDoses(0, Infinity)).toHaveLength(1))
+      expect(dialog.show).toHaveBeenCalledWith({ message: '预测会出现低血糖，确定记录吗？' })
+      expect(await useRepository().listMeals(0, Infinity)).toHaveLength(0)
+    })
+
+    it('cancelling the low-glucose confirm records nothing', async () => {
+      const { wrapper } = await noFood()
+      dialog.show.mockRejectedValueOnce(new Error('cancel'))
+      await btn(wrapper, '只记录打针')!.trigger('click')
+      await flushPromises()
+      expect(dialog.show).toHaveBeenCalledTimes(1)
+      expect(await useRepository().listDoses(0, Infinity)).toHaveLength(0)
+      expect(btn(wrapper, '确认并记录')!.attributes('disabled')).toBeUndefined()
+    })
+
+    it('返回填写 aborts without recording or changing the form', async () => {
+      const { wrapper, trial } = await noFood()
+      await btn(wrapper, '返回填写')!.trigger('click')
+      await flushPromises()
+      expect(dialog.show).not.toHaveBeenCalled()
+      expect(await useRepository().listDoses(0, Infinity)).toHaveLength(0)
+      expect(trial.form).toMatchObject({ bg: 7, units: 6 })
+      expect(trial.form.carbs).toBeUndefined()
+      expect(btn(wrapper, '确认并记录')!.attributes('disabled')).toBeUndefined()
+    })
+
+    it('no choice when food is entered or the dose is 0', async () => {
+      const { wrapper } = await setup()
+      await fillBg(wrapper, '7')
+      const trial = useTrialStore()
+      trial.form = { ...trial.form, units: 0 }
+      await flushPromises()
+      await btn(wrapper, '确认并记录')!.trigger('click')
+      await vi.waitFor(async () => expect(await useRepository().listTrials()).toHaveLength(1))
+      expect(btn(wrapper, '只记录打针')).toBeUndefined()
+    })
+  })
+
+  describe('FR-I2 stale glucose', () => {
+    it('clears a glucose older than 15 minutes on the minute tick', async () => {
+      const { wrapper } = await setup()
+      await fillBg(wrapper, '7')
+      const trial = useTrialStore()
+      vi.advanceTimersByTime(15 * 60_000)
+      await flushPromises()
+      expect(trial.form.bg).toBe(7)
+      expect(dialog.toast).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(60_000)
+      await flushPromises()
+      expect(trial.form.bg).toBeUndefined()
+      expect(dialog.toast).toHaveBeenCalledWith('血糖已过时，请重新输入')
+      expect((wrapper.find('input').element as HTMLInputElement).value).toBe('')
+      expect(wrapper.text()).toContain('先填当前血糖')
+    })
+
+    it('clears it when the app comes back after more than 15 minutes', async () => {
+      const { wrapper } = await setup()
+      await fillBg(wrapper, '7')
+      vi.setSystemTime(NOW + 20 * 60_000) // the interval never fired (app suspended)
+      document.dispatchEvent(new Event('visibilitychange'))
+      await flushPromises()
+      expect(useTrialStore().form.bg).toBeUndefined()
+      expect(dialog.toast).toHaveBeenCalledWith('血糖已过时，请重新输入')
+      expect(btn(wrapper, '确认并记录')!.attributes('disabled')).toBeDefined()
+    })
+
+    it('a resume within 15 minutes keeps the glucose', async () => {
+      const { wrapper } = await setup()
+      await fillBg(wrapper, '7')
+      vi.setSystemTime(NOW + 10 * 60_000)
+      document.dispatchEvent(new Event('visibilitychange'))
+      await flushPromises()
+      expect(useTrialStore().form.bg).toBe(7)
+      expect(dialog.toast).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('FR-I4 / M10 / M11', () => {
+    it('opening the page right after a bolus prefills 0 units and shows hours since it', async () => {
+      const t0 = new Date(2026, 0, 5, 12, 0).getTime()
+      const { wrapper } = await setup({
+        beforeMount: () => useRepository().saveDose({ id: 'b', time: t0 - 2 * 3600_000, insulinId: 'aspart', units: 4, role: 'bolus', source: 'manual' }),
+      })
+      expect(useTrialStore().form.units).toBe(0)
+      expect(wrapper.text()).toMatch(/短效剩余 \d+\.\d 单位 · 2\.0 小时前/)
+    })
+
+    it('no bolus in history: no time suffix', async () => {
+      const { wrapper } = await setup()
+      expect(wrapper.text()).toContain('短效剩余 0.0 单位')
+      expect(wrapper.text()).not.toContain('小时前')
+    })
+
+    it('history load failure: error, no advice, confirm disabled', async () => {
+      const { wrapper } = await setup({
+        beforeMount: () => { vi.spyOn(useRecordsStore(), 'loadRecent').mockRejectedValueOnce(new Error('idb')) },
+      })
+      expect(wrapper.text()).toContain('记录加载失败，请刷新')
+      await fillBg(wrapper, '7')
+      await fillCarbs(wrapper, '60')
+      expect(useTrialStore().result.status).toBe('ok')
+      expect(wrapper.text()).not.toContain('建议吃')
+      expect(wrapper.text()).not.toContain('参考')
+      expect(wrapper.text()).not.toContain('短效剩余')
+      expect(btn(wrapper, '确认并记录')!.attributes('disabled')).toBeDefined()
+      await btn(wrapper, '确认并记录')!.trigger('click')
+      await flushPromises()
+      expect(await useRepository().listTrials()).toHaveLength(0)
+    })
   })
 })
