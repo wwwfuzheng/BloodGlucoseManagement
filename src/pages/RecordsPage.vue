@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { showConfirmDialog, showFailToast } from 'vant'
+import { showConfirmDialog, showFailToast, showToast } from 'vant'
 import { INSULINS } from '../engine/insulins'
 import { formatHHmm, groupByLocalDay, localDateKey } from '../engine/time'
 import type { EpochMs, InsulinId } from '../engine/types'
@@ -43,7 +43,15 @@ async function loadVisible() {
 }
 
 onMounted(() => { loadVisible().catch(() => { rows.value = [] }) })
-async function loadMore() { days.value += PAGE_DAYS; await loadVisible() }
+async function loadMore() {
+  days.value += PAGE_DAYS
+  try { await loadVisible() } catch (err) { showFailToast(err instanceof Error ? err.message : '加载失败') }
+}
+const readOnly = (r: Row) => r.kind === 'bg' && r.rec.source === 'review'
+function onRow(r: Row) {
+  if (readOnly(r)) { showToast('复盘记录请在复盘页查看'); return }
+  openEdit(r)
+}
 
 const groups = computed(() => groupByLocalDay(rows.value))
 const todayKey = computed(() => localDateKey(Date.now()))
@@ -109,6 +117,11 @@ async function save() {
   const time = new Date(timeText.value).getTime()
   if (!Number.isFinite(time)) { showFailToast('请选择时间'); return }
   const now = Date.now()
+  const maxBolus = profile.profile?.maxBolus
+  if (kind.value === 'dose' && maxBolus !== undefined && (INSULINS[insulinId.value]?.role ?? 'bolus') === 'bolus'
+    && num(unitsText.value) > maxBolus) {
+    try { await showConfirmDialog({ message: '剂量超过单次上限 ' + maxBolus + ' 单位，请再确认' }) } catch { return }
+  }
   saving.value = true
   try {
     const e = editing.value
@@ -127,7 +140,6 @@ async function save() {
       }
     } else {
       const value = num(bgText.value)
-      if (Number.isFinite(value) && (value < 1.1 || value > 33.3)) { showFailToast('血糖应在 1.1–33.3 之间'); return }
       if (e?.kind === 'bg') await records.updateBg({ ...e.rec, time, value }, now)
       else await records.addBg({ time, value, source: 'manual' }, now)
     }
@@ -165,8 +177,10 @@ async function remove(r: Row) {
     <section v-for="g in groups" :key="g.date" class="day">
       <h3 class="day-title">{{ g.date }}<span v-if="g.date === todayKey">（今天）</span></h3>
       <van-swipe-cell v-for="r in g.items" :key="r.kind + r.id">
-        <van-cell class="record-row" :title="label(r)" is-link @click="openEdit(r)" />
-        <template #right>
+        <van-cell class="record-row" :title="label(r)" :is-link="!readOnly(r)" @click="onRow(r)">
+          <template v-if="readOnly(r)" #right-icon><van-tag plain type="primary">复盘</van-tag></template>
+        </van-cell>
+        <template v-if="!readOnly(r)" #right>
           <van-button square type="danger" class="delete-btn" text="删除" @click="remove(r)" />
         </template>
       </van-swipe-cell>

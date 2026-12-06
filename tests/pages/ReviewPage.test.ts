@@ -122,4 +122,12 @@ describe('ReviewPage', () => {
     const { w } = await setup(Array.from({ length: 9 }, (_, i) => filled('f' + i, 6.5)))
     expect(w.text()).not.toContain('可以切换到正常目标值')
   })
+
+  it('never prints -0.0 and shows — for an empty prediction', async () => {
+    const { w } = await setup([trial('e', { prediction: [] })])
+    expect(w.text()).toContain('预测 12:00 约 —')
+    const w2 = (await setup([filled('f0', 6.5 - 0.01)])).w
+    expect(w2.text()).toContain('平均误差 0.0')
+    expect(w2.text()).not.toContain('-0.0')
+  })
 })

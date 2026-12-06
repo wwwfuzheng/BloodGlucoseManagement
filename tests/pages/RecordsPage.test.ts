@@ -8,9 +8,9 @@ import { useProfileStore } from '../../src/stores/profile'
 import RecordsPage from '../../src/pages/RecordsPage.vue'
 import { freshRepo } from '../helpers'
 
-const dialog = vi.hoisted(() => ({ show: vi.fn(), fail: vi.fn() }))
+const dialog = vi.hoisted(() => ({ show: vi.fn(), fail: vi.fn(), toast: vi.fn() }))
 vi.mock('vant', async (orig) => ({
-  ...(await orig<typeof import('vant')>()), showConfirmDialog: dialog.show, showFailToast: dialog.fail,
+  ...(await orig<typeof import('vant')>()), showConfirmDialog: dialog.show, showFailToast: dialog.fail, showToast: dialog.toast,
 }))
 
 const NOW = new Date(2026, 0, 5, 12, 0).getTime()
@@ -36,7 +36,7 @@ async function mountPage(pinia: ReturnType<typeof createPinia>) {
 const settle = () => new Promise(r => setTimeout(r, 40)).then(() => flushPromises())
 const btn = (w: ReturnType<typeof mount>, text: string) => w.findAll('button, a').find(b => b.text().trim() === text)
 
-beforeEach(() => { dialog.show.mockReset(); dialog.fail.mockReset(); dialog.show.mockResolvedValue('confirm'); document.body.innerHTML = '' })
+beforeEach(() => { dialog.show.mockReset(); dialog.fail.mockReset(); dialog.toast.mockReset(); dialog.show.mockResolvedValue('confirm'); document.body.innerHTML = '' })
 
 describe('RecordsPage', () => {
   it('lists the three kinds with exact row copy', async () => {
@@ -147,5 +147,42 @@ describe('RecordsPage', () => {
     expect(dialog.show).toHaveBeenLastCalledWith({ message: '确定删除这条记录吗？' })
     expect(w.text()).not.toContain('7.2 mmol/L')
     expect(await useRepository().listBg(0, NOW + 1e9)).toHaveLength(0)
+  })
+
+  it('asks to confirm a bolus above maxBolus; cancel saves nothing, confirm saves', async () => {
+    const pinia = await setup()
+    const w = await mountPage(pinia)
+    const max = useProfileStore().profile!.maxBolus
+    dialog.show.mockRejectedValueOnce('cancel')
+    await btn(w, '补记')!.trigger('click')
+    await w.find('.f-units').setValue('20')
+    await btn(w, '保存')!.trigger('click')
+    await settle()
+    expect(dialog.show).toHaveBeenCalledWith({ message: '剂量超过单次上限 ' + max + ' 单位，请再确认' })
+    expect(await useRepository().listDoses(0, NOW + 1e9)).toHaveLength(0)
+    await btn(w, '保存')!.trigger('click')
+    await settle()
+    expect(await useRepository().listDoses(0, NOW + 1e9)).toHaveLength(1)
+  })
+
+  it('review-source glucose rows are read-only', async () => {
+    const pinia = await setup()
+    await useRepository().saveBg({ id: 'r1', time: at(5, 9, 0), value: 7.2, source: 'review' })
+    const w = await mountPage(pinia)
+    expect(w.find('.record-row').text()).toContain('复盘')
+    expect(btn(w, '删除')).toBeUndefined()
+    await w.find('.record-row').trigger('click')
+    await settle()
+    expect(dialog.toast).toHaveBeenCalledWith('复盘记录请在复盘页查看')
+    expect(w.find('.f-bg').exists()).toBe(false)
+  })
+
+  it('loadMore failures toast', async () => {
+    const pinia = await setup()
+    const w = await mountPage(pinia)
+    vi.spyOn(useRepository(), 'listBg').mockRejectedValueOnce(new Error('读取失败'))
+    await btn(w, '加载更早')!.trigger('click')
+    await settle()
+    expect(dialog.fail).toHaveBeenCalledWith('读取失败')
   })
 })

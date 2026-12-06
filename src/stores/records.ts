@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import type { DoseEvent, EpochMs, MealEvent } from '../engine/types'
 import { useRepository } from '../data/repo'
+import { validateInputs } from '../engine/safety'
 import type { BgReading, DoseRecord, MealRecord } from '../data/schema'
 
 const HOUR = 3600_000
@@ -16,9 +17,19 @@ function assertNotFuture(time: EpochMs, now: EpochMs, tolerance = FUTURE_TOLERAN
 function assertFinite(...xs: number[]) {
   if (!xs.every(Number.isFinite)) throw new Error('数值无效')
 }
+function assertRange(i: { bg?: number; carbs?: number; units?: number }) {
+  const errs = validateInputs(i)
+  if (errs.length) throw new Error(errs[0])
+}
+function assertDose(units: number) {
+  if (units <= 0) throw new Error('剂量应在 0–50 单位之间')
+  assertRange({ units })
+}
 function assertMeal(m: Omit<MealRecord, 'id'>, now: EpochMs) {
   assertNotFuture(m.time, now, LOAD_AHEAD)
   assertFinite(m.totalCarbs, m.absorptionMin, ...m.items.flatMap(i => [i.portions, i.carbs]))
+  if (m.items.some(i => i.portions < 0 || i.carbs < 0)) throw new Error('数值无效')
+  assertRange({ carbs: m.totalCarbs })
 }
 let loadSeq = 0
 
@@ -48,12 +59,12 @@ export const useRecordsStore = defineStore('records', {
       this.lastNow = now
     },
     async addDose(d: Omit<DoseRecord, 'id'>, now: EpochMs) {
-      assertNotFuture(d.time, now); assertFinite(d.units)
+      assertNotFuture(d.time, now); assertFinite(d.units); assertDose(d.units)
       await useRepository().saveDose({ ...plain(d), id: crypto.randomUUID() })
       await this.loadRecent(now)
     },
     async updateDose(d: DoseRecord, now: EpochMs) {
-      assertNotFuture(d.time, now); assertFinite(d.units)
+      assertNotFuture(d.time, now); assertFinite(d.units); assertDose(d.units)
       await useRepository().saveDose(plain(d))
       await this.loadRecent(now)
     },
@@ -76,12 +87,12 @@ export const useRecordsStore = defineStore('records', {
       await this.loadRecent(Date.now())
     },
     async addBg(b: Omit<BgReading, 'id'>, now: EpochMs) {
-      assertNotFuture(b.time, now); assertFinite(b.value)
+      assertNotFuture(b.time, now); assertFinite(b.value); assertRange({ bg: b.value })
       await useRepository().saveBg({ ...plain(b), id: crypto.randomUUID() })
       await this.loadRecent(now)
     },
     async updateBg(b: BgReading, now: EpochMs) {
-      assertNotFuture(b.time, now); assertFinite(b.value)
+      assertNotFuture(b.time, now); assertFinite(b.value); assertRange({ bg: b.value })
       await useRepository().saveBg(plain(b))
       await this.loadRecent(now)
     },

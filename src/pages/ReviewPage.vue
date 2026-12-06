@@ -31,7 +31,10 @@ function title(t: TrialRecord): string {
   const carbs = f.carbs ? `，碳水 ${f.carbs} 克` : ''
   return `${mmdd(t.createdAt)} 试算：血糖 ${bg}，${f.units} 单位${carbs}`
 }
-const predicted = (t: TrialRecord) => `预测 ${formatHHmm(t.review!.dueAt)} 约 ${predictedAt(t.prediction, t.review!.dueAt).toFixed(1)}`
+const predicted = (t: TrialRecord) => {
+  const v = predictedAt(t.prediction, t.review!.dueAt)
+  return `预测 ${formatHHmm(t.review!.dueAt)} 约 ${Number.isFinite(v) ? v.toFixed(1) : '—'}`
+}
 
 async function save(t: TrialRecord) {
   const id = t.id
@@ -68,7 +71,7 @@ async function exitCalibration() {
     showFailToast(err instanceof Error ? err.message : '切换失败')
   }
 }
-const signed = (x: number) => (x >= 0 ? '+' : '') + x.toFixed(1)
+const signed = (x: number) => (Math.abs(x) < 0.05 ? '0.0' : (x > 0 ? '+' : '') + x.toFixed(1))
 </script>
 
 <template>
