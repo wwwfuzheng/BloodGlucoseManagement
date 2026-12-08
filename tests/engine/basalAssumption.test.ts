@@ -4,6 +4,7 @@ import type { TrialContext, TrialForm, TrialResult } from '../../src/engine/tria
 import { INSULINS } from '../../src/engine/insulins'
 import { DEFAULT_TARGETS, effectiveTargets } from '../../src/engine/params'
 import { localDateKey } from '../../src/engine/time'
+import { basalDeviationEffect, withAssumedBasal } from '../../src/engine/basal'
 import type { DoseEvent } from '../../src/engine/types'
 
 // FR-C1/I7: an unlogged habit basal dose is assumed taken unless the user tapped 还没打 today
@@ -71,5 +72,27 @@ describe('basal assumption in runTrial', () => {
       expect(r.doseAdvice).toEqual(logged.doseAdvice)
       expect(r.warnings.map(w => w.code)).toContain('PRED_LOW')
     }
+  })
+
+  it('a 还没打 from yesterday does not make yesterday\'s dose missed the next morning', () => {
+    const now = at(0, 7)
+    const logged = ok(runTrial(form, ctx(now, [...pastDays.slice(0, 3), basal(at(-1, 8))])))
+    const r = ok(runTrial(form, ctx(now, pastDays.slice(0, 3), { basalDismissedOn: localDateKey(at(-1, 12)) })))
+    expect(Math.abs(r.basalDeviation)).toBeLessThan(0.2)
+    expect(advice(r)).toEqual(advice(logged))
+  })
+
+  it('a dose logged 5 h late (13:00) is not double-counted with an assumed 08:00', () => {
+    const now = at(0, 14)
+    const late = basal(at(0, 13))
+    const doses = [...pastDays, late]
+    const list = withAssumedBasal(doses, habit, now)
+    expect(list.map(d => d.time)).not.toContain(at(0, 8))
+    const r = ok(runTrial(form, ctx(now, doses)))
+    // exactly the effect of the recorded doses, no extra assumed dose
+    expect(r.basalDeviation).toBeCloseTo(
+      basalDeviationEffect(doses, habit, INSULINS, 2.5, now, now + r.prediction.horizonMin * 60000), 9)
+    expect(r.basalDeviation).toBeGreaterThan(-0.2) // late dose: a little less insulin, never a phantom extra dose
+    expect(r.warnings.map(w => w.code)).not.toContain('PRED_HYPO')
   })
 })

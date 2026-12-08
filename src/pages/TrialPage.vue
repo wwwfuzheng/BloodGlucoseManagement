@@ -128,6 +128,8 @@ async function onConfirm() {
       const grams = round5((advice.low + advice.high) / 2)
       const choice = await askNoFood(grams)
       if (choice === 'cancel') return
+      // 选择期间结果可能已失效（例如血糖过时被清空）：什么都不改、不记录
+      if (result.value.status !== 'ok') return
       if (choice === 'meal') {
         mealMode.value = 'grams'
         carbsText.value = String(grams)
@@ -232,16 +234,17 @@ const deviation = computed(() => {
       <div class="error">记录加载失败，请刷新</div>
     </section>
 
-    <section v-else-if="result.status === 'blocked'" class="card">
+    <!-- 当前低血糖的拦截不依赖历史记录：读取失败时也要显示 -->
+    <section v-if="result.status === 'blocked'" class="card">
       <WarningList :warnings="blockMessages" />
       <div class="foot">预测仅供参考，不能替代医生建议</div>
     </section>
 
-    <section v-else-if="result.status === 'invalid'" class="card">
+    <section v-else-if="!loadFailed && result.status === 'invalid'" class="card">
       <div v-for="e in result.errors" :key="e" class="error">{{ e }}</div>
     </section>
 
-    <template v-else-if="ok">
+    <template v-else-if="!loadFailed && ok">
       <section class="card">
         <div class="seg wide">
           <button type="button" :class="{ on: chartTab === 'bg' }" @click="chartTab = 'bg'">预测血糖</button>

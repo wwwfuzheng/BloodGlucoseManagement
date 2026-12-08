@@ -7,14 +7,18 @@ const MIN = 60000
 
 /**
  * 已记录长效 + 假定剂量，按时间升序。
- * 未记录的长效默认按时打了：[now − 72h, now + 8h] 内的每个习惯时间 T，若 T 前后 4 小时内没有长效记录，
- * 就在 T 补一针习惯剂量。唯一例外：T ≤ now 且 T 的本地日期等于 dismissedDateKey（用户点了「还没打」），按漏打计算。
+ * 未记录的长效默认按时打了：[now − 72h, now + 8h] 内的每个习惯时间 T，若 T 前后半个给药间隔
+ * （1440 / 每天次数 / 2 分钟，每天一次即 ±12 小时）内没有长效记录，就在 T 补一针习惯剂量。
+ * 唯一例外：用户今天点了「还没打」（dismissedDateKey 等于今天），今天已过的习惯时间按漏打计算；
+ * 过了午夜，昨天的「还没打」不再生效。
  */
 export function withAssumedBasal(
   recorded: DoseEvent[], habit: BasalHabit, now: EpochMs, dismissedDateKey?: string,
 ): DoseEvent[] {
   const from = now - 72 * HOUR
   const to = now + 8 * HOUR
+  const cover = (1440 / Math.max(1, habit.times.length) / 2) * MIN
+  const dismissedToday = dismissedDateKey !== undefined && dismissedDateKey === localDateKey(now)
   const assumed: DoseEvent[] = []
   const day = new Date(from)
   day.setHours(12, 0, 0, 0) // 正午避开夏令时边界
@@ -22,8 +26,8 @@ export function withAssumedBasal(
     for (const hhmm of habit.times) {
       const T = localTimeOn(day.getTime(), hhmm)
       if (!Number.isFinite(T) || T < from || T > to) continue
-      if (T <= now && dismissedDateKey !== undefined && localDateKey(T) === dismissedDateKey) continue
-      if (recorded.some(d => d.time >= T - 4 * HOUR && d.time <= T + 4 * HOUR)) continue
+      if (dismissedToday && T <= now && localDateKey(T) === dismissedDateKey) continue
+      if (recorded.some(d => Math.abs(d.time - T) <= cover)) continue
       assumed.push({ time: T, insulinId: habit.insulinId, units: habit.unitsPerDose })
     }
     day.setDate(day.getDate() + 1)

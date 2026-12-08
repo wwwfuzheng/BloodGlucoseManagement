@@ -59,7 +59,8 @@ describe('SetupWizard', () => {
     await btn(wrapper, '下一步')!.trigger('click') // -> step 5
     expect(wrapper.text()).toContain('5.0')
     await btn(wrapper, '完成')!.trigger('click')
-    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/trial'))
+    // /trial is a lazily imported page; under full-suite load its first transform can exceed the 1 s default
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/trial'), { timeout: 5000 })
     const profile = await useRepository().getProfile()
     expect(profile).toMatchObject({ bolusInsulinId: 'aspart', penStep: 1 })
     expect(profile!.basalHabit).toMatchObject({ insulinId: 'glargineU300', times: ['08:00'], unitsPerDose: 20 })

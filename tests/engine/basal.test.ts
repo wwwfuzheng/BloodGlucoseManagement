@@ -18,14 +18,24 @@ describe('basal', () => {
     expect(withAssumedBasal([], habit, at(0, 0)).map(d => d.time)).toEqual([at(-3, 8), at(-2, 8), at(-1, 8), at(0, 8)])
     expect(withAssumedBasal([], habit, at(-1, 23, 59)).map(d => d.time)).not.toContain(at(0, 8))
   })
-  it('a recorded dose within ±4 h replaces the assumption; one further away does not', () => {
+  it('a recorded dose within half the dosing interval (±12 h once daily) replaces the assumption', () => {
     const now = at(0, 14)
     const late = withAssumedBasal([dose(at(0, 9))], habit, now).map(d => d.time)
     expect(late).toEqual([at(-2, 8), at(-1, 8), at(0, 9)])
-    expect(withAssumedBasal([dose(at(0, 12))], habit, now).map(d => d.time)).toEqual([at(-2, 8), at(-1, 8), at(0, 12)])
-    expect(withAssumedBasal([dose(at(0, 12, 1))], habit, now).map(d => d.time))
-      .toEqual([at(-2, 8), at(-1, 8), at(0, 8), at(0, 12, 1)])
+    // logged 5 h late (13:00): no assumed 08:00 next to it
+    expect(withAssumedBasal([dose(at(0, 13))], habit, now).map(d => d.time)).toEqual([at(-2, 8), at(-1, 8), at(0, 13)])
     expect(withAssumedBasal([dose(at(0, 4))], habit, now).map(d => d.time)).toEqual([at(-2, 8), at(-1, 8), at(0, 4)])
+    // edges: exactly 12 h covers, 12 h + 1 min does not
+    expect(withAssumedBasal([dose(at(0, 20))], habit, at(0, 21)).map(d => d.time)).toEqual([at(-2, 8), at(-1, 8), at(0, 20)])
+    expect(withAssumedBasal([dose(at(0, 20, 1))], habit, at(0, 21)).map(d => d.time))
+      .toEqual([at(-2, 8), at(-1, 8), at(0, 8), at(0, 20, 1)])
+  })
+  it('twice daily: the coverage window is ±6 h', () => {
+    const twice = { ...habit, times: ['08:00', '20:00'], unitsPerDose: 10 }
+    const out = withAssumedBasal([{ ...dose(at(0, 13)), units: 10 }], twice, at(0, 15)).map(d => d.time)
+    expect(out).toContain(at(0, 13))
+    expect(out).not.toContain(at(0, 8)) // 5 h away: covered
+    expect(out).toContain(at(0, 20)) // 7 h away: still assumed
   })
   it('还没打 today: today\'s past habit times count as missed, upcoming and other days are still assumed', () => {
     const today = localDateKey(at(0, 12))
@@ -33,6 +43,9 @@ describe('basal', () => {
     expect(withAssumedBasal([], habit, at(0, 7), today).map(d => d.time)).toEqual([at(-3, 8), at(-2, 8), at(-1, 8), at(0, 8)])
     expect(withAssumedBasal([], habit, at(0, 10, 30), localDateKey(at(-5, 12))).map(d => d.time))
       .toEqual([at(-2, 8), at(-1, 8), at(0, 8)])
+    // a dismissal only counts on the day it was made: after midnight yesterday's dose is assumed again
+    expect(withAssumedBasal([], habit, at(0, 7), localDateKey(at(-1, 12))).map(d => d.time))
+      .toEqual([at(-3, 8), at(-2, 8), at(-1, 8), at(0, 8)])
     const twice = { ...habit, times: ['08:00', '20:00'] }
     expect(withAssumedBasal([], twice, at(0, 13), today).map(d => d.time))
       .toEqual([at(-3, 20), at(-2, 8), at(-2, 20), at(-1, 8), at(-1, 20), at(0, 20)])

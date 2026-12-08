@@ -314,6 +314,20 @@ describe('TrialPage', () => {
       expect(btn(wrapper, '确认并记录')!.attributes('disabled')).toBeUndefined()
     })
 
+    it('按建议 after the glucose went stale meanwhile applies and records nothing', async () => {
+      const { wrapper, grams, trial } = await noFood()
+      vi.advanceTimersByTime(16 * 60_000) // sheet still open; minute tick clears the stale glucose
+      await flushPromises()
+      expect(trial.form.bg).toBeUndefined()
+      await btn(wrapper, `按建议记录 ${grams} 克`)!.trigger('click')
+      await flushPromises()
+      expect(trial.form.carbs).toBeUndefined()
+      expect(trial.suggestedCarbs).toBeUndefined()
+      expect(wrapper.findAll('input').find(i => i.attributes('placeholder') === '克，可不填')!.element.value).toBe('')
+      expect(dialog.show).not.toHaveBeenCalled()
+      expect(await useRepository().listTrials()).toHaveLength(0)
+    })
+
     it('no choice when food is entered or the dose is 0', async () => {
       const { wrapper } = await setup()
       await fillBg(wrapper, '7')
@@ -379,6 +393,18 @@ describe('TrialPage', () => {
       const { wrapper } = await setup()
       expect(wrapper.text()).toContain('短效剩余 0.0 单位')
       expect(wrapper.text()).not.toContain('小时前')
+    })
+
+    it('history load failure still shows the low-glucose block (it does not depend on history)', async () => {
+      const { wrapper } = await setup({
+        beforeMount: () => { vi.spyOn(useRecordsStore(), 'loadRecent').mockRejectedValueOnce(new Error('idb')) },
+      })
+      await fillBg(wrapper, '3.5')
+      expect(wrapper.text()).toContain('记录加载失败，请刷新')
+      expect(wrapper.text()).toContain('当前低血糖：先吃 15 克快糖，15 分钟后复测')
+      expect(wrapper.text()).toContain('预测仅供参考，不能替代医生建议')
+      expect(wrapper.text()).not.toContain('建议吃')
+      expect(btn(wrapper, '确认并记录')!.attributes('disabled')).toBeDefined()
     })
 
     it('history load failure: error, no advice, confirm disabled', async () => {
