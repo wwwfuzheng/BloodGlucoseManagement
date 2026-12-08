@@ -139,4 +139,16 @@ describe('records store', () => {
     await records.addBg({ time: NOW, value: 1.1, source: 'manual' }, NOW)
     await expect(records.updateBg({ ...records.bg[0]!, value: 33.4 }, NOW)).rejects.toThrow('血糖应在 1.1–33.3 之间')
   })
+
+  it('M2 new records get ids without crypto.randomUUID (insecure contexts)', async () => {
+    vi.stubGlobal('crypto', {})
+    try {
+      await records.addDose({ time: NOW - HOUR, insulinId: 'aspart', units: 4, role: 'bolus', source: 'manual' }, NOW)
+      await records.addMeal({ time: NOW - HOUR, items: [{ name: 'x', portions: 1, carbs: 30 }], totalCarbs: 30, absorptionMin: 180 }, NOW)
+      await records.addBg({ time: NOW - HOUR, value: 6, source: 'manual' }, NOW)
+    } finally { vi.unstubAllGlobals() }
+    for (const id of [records.doses[0]!.id, records.meals[0]!.id, records.bg[0]!.id]) {
+      expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+    }
+  })
 })

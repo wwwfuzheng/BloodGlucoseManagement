@@ -118,6 +118,12 @@ describe('ReviewPage', () => {
     expect(w.text()).not.toContain('可以切换到正常目标值')
   })
 
+  it('M7 the calibration-exit prompt shows the error statistics', async () => {
+    const trials = Array.from({ length: 10 }, (_, i) => filled('f' + i, i < 6 ? 7.5 : 6.0))
+    const { w } = await setup(trials) // errors vs 6.5: six +1.0, four -0.5
+    expect(w.find('.exit').text()).toContain('平均绝对误差 0.8，平均误差 +0.4')
+  })
+
   it('does not offer with fewer than 10 clean reviews', async () => {
     const { w } = await setup(Array.from({ length: 9 }, (_, i) => filled('f' + i, 6.5)))
     expect(w.text()).not.toContain('可以切换到正常目标值')

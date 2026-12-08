@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import type { DoseEvent, EpochMs, MealEvent } from '../engine/types'
-import { useRepository } from '../data/repo'
+import { newId, useRepository } from '../data/repo'
 import { validateInputs } from '../engine/safety'
 import type { BgReading, DoseRecord, MealRecord } from '../data/schema'
 
@@ -68,7 +68,7 @@ export const useRecordsStore = defineStore('records', {
     },
     async addDose(d: Omit<DoseRecord, 'id'>, now: EpochMs) {
       assertNotFuture(d.time, now); assertFinite(d.units); assertDose(d.units)
-      await useRepository().saveDose({ ...plain(d), id: crypto.randomUUID() })
+      await useRepository().saveDose({ ...plain(d), id: newId() })
       await this.loadRecent(now)
     },
     async updateDose(d: DoseRecord, now: EpochMs) {
@@ -82,7 +82,7 @@ export const useRecordsStore = defineStore('records', {
     },
     async addMeal(m: Omit<MealRecord, 'id'>, now: EpochMs) {
       assertMeal(m, now)
-      await useRepository().saveMeal({ ...plain(m), id: crypto.randomUUID() })
+      await useRepository().saveMeal({ ...plain(m), id: newId() })
       await this.loadRecent(now)
     },
     async updateMeal(m: MealRecord, now: EpochMs) {
@@ -96,7 +96,7 @@ export const useRecordsStore = defineStore('records', {
     },
     async addBg(b: Omit<BgReading, 'id'>, now: EpochMs) {
       assertNotFuture(b.time, now); assertFinite(b.value); assertRange({ bg: b.value })
-      await useRepository().saveBg({ ...plain(b), id: crypto.randomUUID() })
+      await useRepository().saveBg({ ...plain(b), id: newId() })
       await this.loadRecent(now)
     },
     async updateBg(b: BgReading, now: EpochMs) {

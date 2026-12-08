@@ -173,4 +173,10 @@ describe('SetupWizard FR-I6 iOS install guide', () => {
     vi.stubGlobal('matchMedia', () => ({ matches: false }))
     expect(setup().wrapper.text()).toContain('先添加到主屏幕，再从主屏幕打开完成设置')
   })
+
+  it('an Android UA on a Mac-backed touch emulator is not iOS', () => {
+    vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/156 Mobile Safari/537.36', platform: 'MacIntel', maxTouchPoints: 5 })
+    vi.stubGlobal('matchMedia', () => ({ matches: false }))
+    expect(setup().wrapper.text()).not.toContain('先添加到主屏幕')
+  })
 })

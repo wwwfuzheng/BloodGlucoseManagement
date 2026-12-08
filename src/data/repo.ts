@@ -1,6 +1,8 @@
 import type { EpochMs } from '../engine/types'
 import type { AppDB } from './db'
 import { INSULINS } from '../engine/insulins'
+import { validateCurve } from '../engine/insulinCurve'
+import type { CurveModel } from '../engine/types'
 import {
   SCHEMA_VERSION,
   type BackupData, type BgReading, type DoseRecord, type Food, type MealRecord,
@@ -69,16 +71,27 @@ const isFood = (x: unknown): x is Food =>
   isObj(x) && isStr(x.id) && isStr(x.name) && typeof x.unit === 'string' && typeof x.portionDesc === 'string'
   && isOneOf(x.absorptionMin, [120, 180, 270]) && isNum(x.carbsPerPortion) && (x.carbsPerPortion as number) > 0
   && x.builtin === false
+// 'HH:mm'，00:00–23:59
+const isHabitTime = (x: unknown) => typeof x === 'string' && /^\d{2}:\d{2}$/.test(x)
+  && Number(x.slice(0, 2)) <= 23 && Number(x.slice(3)) <= 59
+const isHabitTimes = (x: unknown) => Array.isArray(x) && x.length > 0 && x.every(isHabitTime)
+// 每条曲线微调：已知胰岛素、与该胰岛素默认模型同类型、数值合法并通过 validateCurve
+const isCurveModel = (x: unknown): x is CurveModel =>
+  isObj(x) && ((x.type === 'exponential' && isNum(x.tp) && isNum(x.td))
+    || (x.type === 'trapezoid' && isNum(x.r) && isNum(x.p) && isNum(x.e)))
+const isCurveOverrides = (x: unknown) => isObj(x) && Object.entries(x).every(([id, m]) =>
+  isInsulinId(id) && isCurveModel(m) && m.type === INSULINS[id as keyof typeof INSULINS].model.type
+  && validateCurve(m) === null)
 const isProfile = (x: unknown): x is Profile =>
   isObj(x) && x.id === 'me' && isNum(x.setupAt) && isNum(x.disclaimerAcceptedAt)
   && isInsulinId(x.bolusInsulinId)
-  && isObj(x.basalHabit) && isInsulinId(x.basalHabit.insulinId) && isStrArray(x.basalHabit.times)
+  && isObj(x.basalHabit) && isInsulinId(x.basalHabit.insulinId) && isHabitTimes(x.basalHabit.times)
   && isNum(x.basalHabit.unitsPerDose)
   && isObj(x.bolusHabit) && ['breakfast', 'lunch', 'dinner'].every(k => isNum((x.bolusHabit as Record<string, unknown>)[k]))
   && isOptNum(x.weightKg) && isOneOf(x.penStep, [1, 0.5]) && isNum(x.maxBolus) && isTargets(x.targets)
   && typeof x.calibrationMode === 'boolean' && isStrArray(x.stapleFoodIds)
   && isNum(x.reviewDelayMin) && isNum(x.backupIntervalDays)
-  && isObj(x.curveOverrides) && isStr(x.currentParamVersionId)
+  && isCurveOverrides(x.curveOverrides) && isStr(x.currentParamVersionId)
 
 function checkAll<T>(rows: unknown, guard: (x: unknown) => x is T, label: string): T[] {
   if (!Array.isArray(rows)) throw new Error(`备份数据无效：${label} 不是数组`)
@@ -154,8 +167,16 @@ export class DexieRepository implements Repository {
       const trials = checkAll(d.trials, isTrialRecord, 'trials')
       const foods = checkAll(d.foods, isFood, 'foods')
       if (d.profile !== undefined && !isProfile(d.profile)) throw new Error('备份数据无效：profile')
+      if (d.profile) {
+        // 当前系数版本必须存在：覆盖时在备份里，合并时在备份或本地已有的版本里
+        const ids = new Set(paramVersions.map(v => v.id))
+        if (mode === 'merge') for (const id of await db.paramVersions.toCollection().primaryKeys()) ids.add(id)
+        if (!ids.has(d.profile.currentParamVersionId)) throw new Error('备份数据无效：profile.currentParamVersionId')
+      }
+      // 合并时保留本地已有的个人设置，只在本地没有时用备份里的
+      const keepLocalProfile = mode === 'merge' && (await db.profile.get('me')) !== undefined
       if (mode === 'replace') await Promise.all([db.profile, db.paramVersions, db.doses, db.meals, db.bgReadings, db.trials, db.foods].map(t => t.clear()))
-      if (d.profile) await db.profile.put(d.profile)
+      if (d.profile && !keepLocalProfile) await db.profile.put(d.profile)
       await db.paramVersions.bulkPut(paramVersions)
       await db.doses.bulkPut(doses)
       await db.meals.bulkPut(meals)

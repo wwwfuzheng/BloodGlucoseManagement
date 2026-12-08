@@ -102,7 +102,7 @@ const signed = (x: number) => (Math.abs(x) < 0.05 ? '0.0' : (x > 0 ? '+' : '') +
       </template>
       <p v-else class="none">还没有有效复盘</p>
       <div v-if="offerExit" class="exit">
-        <span>已有 {{ stats.clean }} 次有效复盘，可以切换到正常目标值</span>
+        <span>已有 {{ stats.clean }} 次有效复盘，可以切换到正常目标值<br><span class="exit-stats">平均绝对误差 {{ stats.mae.toFixed(1) }}，平均误差 {{ signed(stats.meanError) }}</span></span>
         <van-button size="small" type="primary" class="exit-btn" @click="exitCalibration">切换</van-button>
       </div>
     </section>
@@ -117,5 +117,6 @@ const signed = (x: number) => (Math.abs(x) < 0.05 ? '0.0' : (x > 0 ? '+' : '') +
 .line input:not([type='checkbox']) { display: block; width: 100%; margin-top: 6px; padding: 6px; border: 1px solid #ebedf0; border-radius: 4px; box-sizing: border-box; }
 .check input { margin-right: 6px; }
 .stats { padding: 16px; }
+.exit-stats { color: #646566; font-size: 14px; }
 .exit { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 12px; }
 </style>

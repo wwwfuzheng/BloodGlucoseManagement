@@ -1,7 +1,32 @@
 import { createRouter, createWebHashHistory, type Router } from 'vue-router'
 import { useProfileStore } from './stores/profile'
 
-export function createAppRouter(): Router {
+// 新版本部署后，旧页面引用的分包已不存在：动态 import 失败
+const CHUNK_ERROR = /Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed|Unable to preload CSS|Loading (CSS )?chunk [\w-]+ failed/i
+const RELOAD_KEY = 'bg-trial:chunk-reload'
+
+export function isChunkLoadError(e: unknown): boolean {
+  const msg = e instanceof Error ? e.message : typeof e === 'string' ? e : ''
+  return CHUNK_ERROR.test(msg)
+}
+
+/**
+ * 分包加载失败时刷新一次页面（拿到新版本）。用 sessionStorage 标记防止反复刷新：
+ * 标记在下一次导航成功后清除；存储不可用时不刷新。返回是否触发了刷新。
+ */
+export function reloadOnceForChunkError(e: unknown, reload: () => void = () => location.reload()): boolean {
+  if (!isChunkLoadError(e)) return false
+  try {
+    if (sessionStorage.getItem(RELOAD_KEY) !== null) return false
+    sessionStorage.setItem(RELOAD_KEY, String(Date.now()))
+  } catch {
+    return false
+  }
+  reload()
+  return true
+}
+
+export function createAppRouter(opts: { reload?: () => void } = {}): Router {
   const router = createRouter({
     history: createWebHashHistory(),
     routes: [
@@ -18,6 +43,11 @@ export function createAppRouter(): Router {
     if (!profile.loaded) await profile.load()
     if (to.path !== '/setup' && !profile.isSetup) return '/setup'
     return true
+  })
+  router.onError(e => { reloadOnceForChunkError(e, opts.reload) })
+  router.afterEach((_to, _from, failure) => {
+    if (failure) return
+    try { sessionStorage.removeItem(RELOAD_KEY) } catch { /* 存储不可用 */ }
   })
   return router
 }

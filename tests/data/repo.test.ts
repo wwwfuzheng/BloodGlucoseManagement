@@ -124,6 +124,17 @@ describe('DexieRepository', () => {
     ['profile bad penStep', { ...full, profile: { ...profile, penStep: 2 as any } }],
     ['profile bad targets', { ...full, profile: { ...profile, targets: { ...targets, high: undefined as any } } }],
     ['profile bad basal insulin', { ...full, profile: { ...profile, basalHabit: { ...profile.basalHabit, insulinId: 'z' as any } } }],
+    // M4
+    ['profile curve fails validateCurve', { ...full, profile: { ...profile, curveOverrides: { aspart: { type: 'exponential', tp: 200, td: 300 } } } }],
+    ['profile curve unknown insulin', { ...full, profile: { ...profile, curveOverrides: { nope: { type: 'exponential', tp: 70, td: 300 } } as any } }],
+    ['profile curve string numbers', { ...full, profile: { ...profile, curveOverrides: { aspart: { type: 'exponential', tp: '70', td: '300' } } as any } }],
+    ['profile curve wrong model type', { ...full, profile: { ...profile, curveOverrides: { glargineU300: { type: 'exponential', tp: 70, td: 300 } } } }],
+    ['profile curve not an object', { ...full, profile: { ...profile, curveOverrides: { aspart: null } as any } }],
+    ['profile basal time 8:00', { ...full, profile: { ...profile, basalHabit: { ...profile.basalHabit, times: ['8:00'] } } }],
+    ['profile basal time 24:00', { ...full, profile: { ...profile, basalHabit: { ...profile.basalHabit, times: ['24:00'] } } }],
+    ['profile basal time 07:60', { ...full, profile: { ...profile, basalHabit: { ...profile.basalHabit, times: ['22:00', '07:60'] } } }],
+    ['profile basal times empty', { ...full, profile: { ...profile, basalHabit: { ...profile.basalHabit, times: [] } } }],
+    ['profile current param version missing', { ...full, profile: { ...profile, currentParamVersionId: 'gone' } }],
   ]
   it.each(bad)('rejects %s and keeps existing data', async (_n, data) => {
     const repo = freshRepo()
@@ -131,7 +142,45 @@ describe('DexieRepository', () => {
     await expect(repo.importAll(data, 'replace')).rejects.toThrow()
     expect((await repo.listDoses(0, Infinity)).map(d => d.id)).toEqual(['keep'])
   })
+  it('M4 accepts valid curve overrides and HH:mm basal times', async () => {
+    const repo = freshRepo()
+    const p: Profile = {
+      ...profile, basalHabit: { ...profile.basalHabit, times: ['00:00', '23:59'] },
+      curveOverrides: { aspart: { type: 'exponential', tp: 70, td: 300 }, glargineU100: { type: 'trapezoid', r: 200, p: 1440, e: 1640 } },
+    }
+    await repo.importAll({ ...full, profile: p }, 'replace')
+    expect(await repo.getProfile()).toEqual(p)
+  })
+
+  it('M4 merge: the current param version may come from the existing data', async () => {
+    const repo = freshRepo()
+    await repo.importAll({ ...full, profile: undefined }, 'replace')
+    const other = { ...emptyData, profile: { ...profile, currentParamVersionId: 'pv' } }
+    await repo.importAll(other, 'merge') // 'pv' only exists locally
+    await expect(repo.importAll({ ...emptyData, profile: { ...profile, currentParamVersionId: 'none' } }, 'merge')).rejects.toThrow()
+    await expect(repo.importAll({ ...emptyData, profile }, 'replace')).rejects.toThrow() // replace: must be in the backup
+  })
+
+  it('M5 merge keeps an existing local profile, still merges param versions', async () => {
+    const repo = freshRepo()
+    await repo.importAll(full, 'replace')
+    const incoming: BackupData = {
+      ...emptyData,
+      profile: { ...profile, maxBolus: 30, currentParamVersionId: 'pv2' },
+      paramVersions: [{ id: 'pv2', createdAt: 2, icr: 8, isf: 3, source: 'manual' }],
+    }
+    await repo.importAll(incoming, 'merge')
+    expect(await repo.getProfile()).toEqual(profile)
+    expect((await repo.listParamVersions()).map(v => v.id).sort()).toEqual(['pv', 'pv2'])
+  })
+
+  it('M5 merge fills the profile when there is none locally', async () => {
+    const repo = freshRepo()
+    await repo.importAll(full, 'merge')
+    expect(await repo.getProfile()).toEqual(profile)
+  })
 })
+
 
 describe('newId fallback', () => {
   it('returns a v4 uuid without crypto.randomUUID', async () => {
