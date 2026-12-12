@@ -40,11 +40,13 @@ onMounted(() => {
       <van-field v-for="f in TARGET_FIELDS" :key="f.key" v-model="targetText[f.key]" :name="'t-' + f.key" :label="f.label" type="number" />
     </van-cell-group>
     <van-button class="save" type="primary" block @click="saveTargets">保存目标值</van-button>
-    <van-cell center title="校准期（目标整体上浮，更保守）">
-      <template #right-icon>
-        <van-switch :model-value="store.profile.calibrationMode" size="24px" @update:model-value="setCalibration" />
-      </template>
-    </van-cell>
+    <van-cell-group inset>
+      <van-cell center title="校准期（目标整体上浮，更保守）">
+        <template #right-icon>
+          <van-switch :model-value="store.profile.calibrationMode" size="24px" @update:model-value="setCalibration" />
+        </template>
+      </van-cell>
+    </van-cell-group>
   </div>
 </template>
 

@@ -13,7 +13,9 @@ async function rerunWizard() {
 
 <template>
   <div class="sec">
-    <van-cell title="查看免责声明" is-link @click="showDisclaimer" />
-    <van-cell title="重新运行设置向导" is-link @click="rerunWizard" />
+    <van-cell-group inset>
+      <van-cell title="查看免责声明" is-link @click="showDisclaimer" />
+      <van-cell title="重新运行设置向导" is-link @click="rerunWizard" />
+    </van-cell-group>
   </div>
 </template>

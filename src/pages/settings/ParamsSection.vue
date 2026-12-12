@@ -65,6 +65,6 @@ onMounted(async () => {
 
 <style scoped>
 .save { margin-top: 12px; }
-.history { padding-left: 18px; font-size: 14px; color: var(--c-text-2); }
+.history { padding-left: 0; list-style: none; font-size: 14px; color: var(--c-text-2); }
 h3 { margin: 12px 0 4px; font-size: 15px; }
 </style>

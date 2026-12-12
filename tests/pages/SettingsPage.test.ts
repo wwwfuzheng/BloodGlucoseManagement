@@ -409,4 +409,21 @@ describe('SettingsPage', () => {
     expect(selectors.length).toBeGreaterThan(0)
     for (const sel of selectors.filter(x => x.includes('.van-cell'))) expect(sel).toContain('.van-collapse-item__title')
   })
+
+  it('only one group is open at a time', async () => {
+    const { w } = await setup()
+    const expanded = () => w.findAll('.van-collapse-item__title--expanded').map(t => t.find('.van-cell__title').text())
+    await open(w, '计算系数')
+    expect(expanded()).toEqual(['计算系数'])
+    await open(w, '目标值')
+    expect(expanded()).toEqual(['目标值'])
+    await open(w, '目标值')
+    expect(expanded()).toEqual([])
+  })
+
+  it('an open group header is visually distinct from its content', () => {
+    const css = readFileSync('src/pages/SettingsPage.vue', 'utf8')
+    expect(css).toMatch(/\.van-collapse-item__title--expanded\)\s*\{[^}]*background/)
+    expect(css).toMatch(/\.van-collapse-item__content\)\s*\{[^}]*background/)
+  })
 })
