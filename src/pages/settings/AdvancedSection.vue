@@ -48,7 +48,7 @@ async function resetCurve(id: InsulinId) {
 }
 onMounted(initCurves)
 // 在「用药与习惯」里换了胰岛素后，重新载入对应曲线
-watch(curveIds, initCurves)
+watch(() => curveIds.value.join('|'), initCurves)
 </script>
 
 <template>
@@ -58,11 +58,11 @@ watch(curveIds, initCurves)
       <h3>{{ insLabel(id) }}<span v-if="store.profile.curveOverrides[id]">（已调整）</span></h3>
       <template v-if="curveText[id]">
         <van-cell-group v-if="modelType(id) === 'exponential'" inset>
-          <van-field v-model="curveText[id].tp" :name="`curve-${id}-tp`" label="起效到最强（分钟）" label-width="11em" type="number" />
-          <van-field v-model="curveText[id].td" :name="`curve-${id}-td`" label="作用总时长（分钟）" label-width="11em" type="number" />
+          <van-field v-model="curveText[id].tp" :name="`curve-${id}-tp`" label="起效到最强（分钟）" label-align="top" type="number" />
+          <van-field v-model="curveText[id].td" :name="`curve-${id}-td`" label="作用总时长（分钟）" label-align="top" type="number" />
         </van-cell-group>
         <van-cell-group v-else inset>
-          <van-field v-model="curveText[id].r" :name="`curve-${id}-r`" label="上升到平稳（分钟）" label-width="11em" type="number" />
+          <van-field v-model="curveText[id].r" :name="`curve-${id}-r`" label="上升到平稳（分钟）" label-align="top" type="number" />
           <van-cell title="平台持续到 24 小时（固定）" />
         </van-cell-group>
         <p v-if="curveErr[id]" class="warn" :data-test="`curve-err-${id}`">{{ curveErr[id] }}</p>

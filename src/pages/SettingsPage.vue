@@ -48,8 +48,8 @@ const backupSummary = computed(() => {
       <van-collapse-item name="habits" title="用药与习惯" :value="habitsSummary"><HabitsSection :key="rev" /></van-collapse-item>
       <van-collapse-item name="foods" title="食物" :value="foodsSummary"><FoodsSection :key="rev" /></van-collapse-item>
       <van-collapse-item name="backup" title="复盘与备份" :value="backupSummary"><BackupSection :key="rev" @imported="rev++" /></van-collapse-item>
-      <van-collapse-item name="advanced" title="高级：胰岛素曲线"><AdvancedSection :key="rev" /></van-collapse-item>
-      <van-collapse-item name="other" title="其他"><OtherSection /></van-collapse-item>
+      <van-collapse-item name="advanced" title="高级：胰岛素曲线" value=""><AdvancedSection :key="rev" /></van-collapse-item>
+      <van-collapse-item name="other" title="其他" value=""><OtherSection /></van-collapse-item>
     </van-collapse>
   </main>
 </template>

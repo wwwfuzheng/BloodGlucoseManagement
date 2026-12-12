@@ -83,7 +83,7 @@ onMounted(() => {
       <van-radio v-for="d in DELAYS" :key="d" :name="d" class="opt">{{ d }} 分钟</van-radio>
     </van-radio-group>
     <van-cell-group inset>
-      <van-field v-model="intervalText" name="backupInterval" label="备份提醒（天）" type="number" />
+      <van-field v-model="intervalText" name="backupInterval" label="备份提醒（天）" label-align="top" type="number" />
     </van-cell-group>
     <van-button class="save" block @click="saveInterval">保存提醒间隔</van-button>
     <div class="row">

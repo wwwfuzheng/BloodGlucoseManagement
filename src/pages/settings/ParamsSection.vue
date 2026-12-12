@@ -49,16 +49,16 @@ onMounted(async () => {
 <template>
   <div class="sec">
     <p>当前来源：{{ store.params ? SOURCE_LABEL[store.params.source] : '—' }}</p>
-    <p v-if="estimate">按习惯估算：ICR {{ estimate.icr }} / ISF {{ estimate.isf }}</p>
+    <p v-if="estimate">按习惯估算：碳水系数 {{ estimate.icr }} · 敏感系数 {{ estimate.isf }}</p>
     <p v-else>按习惯估算：暂无法估算</p>
     <van-cell-group inset>
-      <van-field v-model="icrText" name="icr" label="碳水系数：1 单位胰岛素抵多少克碳水" label-width="11em" type="number" />
-      <van-field v-model="isfText" name="isf" label="敏感系数：1 单位胰岛素降多少 mmol/L" label-width="11em" type="number" />
+      <van-field v-model="icrText" name="icr" label="碳水系数：1 单位胰岛素抵多少克碳水" label-align="top" type="number" />
+      <van-field v-model="isfText" name="isf" label="敏感系数：1 单位胰岛素降多少 mmol/L" label-align="top" type="number" />
     </van-cell-group>
     <van-button class="save" type="primary" block @click="saveParams">保存系数</van-button>
     <h3>版本历史</h3>
     <ul class="history">
-      <li v-for="v in versions" :key="v.id">{{ fmtTime(v.createdAt) }}　ICR {{ v.icr }} / ISF {{ v.isf }}　{{ SOURCE_LABEL[v.source] }}</li>
+      <li v-for="v in versions" :key="v.id">{{ fmtTime(v.createdAt) }}　碳水系数 {{ v.icr }} · 敏感系数 {{ v.isf }}　{{ SOURCE_LABEL[v.source] }}</li>
     </ul>
   </div>
 </template>

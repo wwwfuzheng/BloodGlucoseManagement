@@ -19,10 +19,10 @@ const shown = computed(() => {
   return q === '' ? store.allFoods : store.allFoods.filter(f => f.name.includes(q))
 })
 function openPopup() { draft.value = [...staples.value]; search.value = ''; popup.value = true }
-async function saveStaples(ids: string[]) {
-  try { await store.updateProfile({ stapleFoodIds: ids }) } catch (e) { showFailToast(msg(e, '保存失败')) }
+async function saveStaples(ids: string[]): Promise<boolean> {
+  try { await store.updateProfile({ stapleFoodIds: ids }); return true } catch (e) { showFailToast(msg(e, '保存失败')); return false }
 }
-async function done() { await saveStaples(draft.value); popup.value = false }
+async function done() { if (await saveStaples(draft.value)) popup.value = false }
 
 // ---- 自定义食物 ----
 const TIERS: { v: 120 | 180 | 270; label: string }[] = [{ v: 120, label: '快（约 2 小时）' }, { v: 180, label: '中（约 3 小时）' }, { v: 270, label: '慢（约 4.5 小时）' }]
@@ -90,7 +90,7 @@ async function deleteFood(f: Food) {
     <van-cell-group inset>
       <van-field v-model="food.name" name="food-name" label="名称" />
       <van-field v-model="food.unit" name="food-unit" label="份量单位" placeholder="如 个、碗" />
-      <van-field v-model="food.carbs" name="food-carbs" label="每份碳水（克）" type="number" />
+      <van-field v-model="food.carbs" name="food-carbs" label="每份碳水（克）" label-align="top" type="number" />
     </van-cell-group>
     <van-radio-group v-model="food.tier" direction="horizontal">
       <van-radio v-for="t in TIERS" :key="t.v" :name="t.v" class="opt">{{ t.label }}</van-radio>
