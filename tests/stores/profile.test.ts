@@ -19,6 +19,15 @@ beforeEach(() => {
 })
 
 describe('profile store', () => {
+  it('exerciseScale defaults to 1 and follows the setting', async () => {
+    expect(store.exerciseScale).toBe(1)
+    await store.completeSetup(input, 1000)
+    expect(store.exerciseScale).toBe(1)
+    await store.updateProfile({ exerciseLevel: 'high' })
+    expect(store.exerciseScale).toBe(1.5)
+    await store.updateProfile({ exerciseLevel: 'low' })
+    expect(store.exerciseScale).toBe(0.5)
+  })
   it('completeSetup estimates params and applies defaults', async () => {
     await store.completeSetup(input, 1000)
     expect(store.params).toMatchObject({ icr: 12.5, isf: 2.5, source: 'estimated' })

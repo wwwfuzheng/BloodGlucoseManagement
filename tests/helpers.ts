@@ -11,5 +11,5 @@ export function dose(id: string, time = 1000): DoseRecord {
 }
 
 export const emptyData: BackupData = {
-  paramVersions: [], doses: [], meals: [], bgReadings: [], trials: [], foods: [],
+  paramVersions: [], doses: [], meals: [], bgReadings: [], trials: [], foods: [], exercises: [],
 }

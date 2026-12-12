@@ -42,6 +42,8 @@ export function parseBackup(text: string): BackupFile {
   const d = o.data
   if (typeof d !== 'object' || d === null || Array.isArray(d)) throw invalid()
   for (const k of DATA_ARRAYS) if (!Array.isArray((d as Record<string, unknown>)[k])) throw invalid()
+  const ex = (d as Record<string, unknown>).exercises
+  if (ex !== undefined && !Array.isArray(ex)) throw invalid() // 第 1 版备份没有运动
   return raw as BackupFile
 }
 

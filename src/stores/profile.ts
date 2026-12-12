@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import type { BasalHabit, BolusHabit, EpochMs, InsulinId } from '../engine/types'
 import { DEFAULT_TARGETS, effectiveTargets, estimateParams } from '../engine/params'
+import { EXERCISE_SCALE } from '../engine/exercise'
 import { resolveCatalog } from '../engine/insulinCurve'
 import { INSULINS } from '../engine/insulins'
 import { BUILTIN_FOODS } from '../data/foods'
@@ -26,6 +27,7 @@ export const useProfileStore = defineStore('profile', {
     isSetup: (s): boolean => s.profile !== undefined && s.params !== undefined,
     catalog: (s) => resolveCatalog(s.profile?.curveOverrides),
     targets: (s) => effectiveTargets(s.profile?.targets ?? { ...DEFAULT_TARGETS, safeLow: 5.0 }, s.profile?.calibrationMode ?? true),
+    exerciseScale: (s): number => EXERCISE_SCALE[s.profile?.exerciseLevel ?? 'normal'],
     allFoods: (s): Food[] => [...BUILTIN_FOODS, ...s.customFoods],
     staples(): Food[] {
       const all = this.allFoods

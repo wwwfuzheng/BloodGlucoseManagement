@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { freshRepo, dose, emptyData } from '../helpers'
 import { useRepository, setRepository } from '../../src/data/repo'
 import { DEFAULT_TARGETS } from '../../src/engine/params'
-import type { BackupData, Food, MealRecord, Profile, TrialRecord } from '../../src/data/schema'
+import type { BackupData, ExerciseRecord, Food, MealRecord, Profile, TrialRecord } from '../../src/data/schema'
 
 function trial(id: string, createdAt: number, review?: TrialRecord['review']): TrialRecord {
   return {
@@ -36,7 +36,7 @@ describe('DexieRepository', () => {
   })
   it('getMeta defaults and persists', async () => {
     const repo = freshRepo()
-    expect(await repo.getMeta()).toEqual({ key: 'meta', schemaVersion: 1 })
+    expect(await repo.getMeta()).toEqual({ key: 'meta', schemaVersion: 2 })
     await repo.saveMeta({ key: 'meta', schemaVersion: 1, lastBackupAt: 7 })
     expect((await repo.getMeta()).lastBackupAt).toBe(7)
   })
@@ -104,7 +104,7 @@ describe('DexieRepository', () => {
     paramVersions: [{ id: 'pv', createdAt: 1, icr: 10, isf: 2, source: 'manual' }],
     doses: [dose('d')], meals: [meal],
     bgReadings: [{ id: 'b', time: 1, value: 6, trend: 'up', source: 'manual' }],
-    trials: [goodTrial], foods: [food],
+    trials: [goodTrial], foods: [food], exercises: [],
   }
 
   it('valid full backup round-trips', async () => {
@@ -201,6 +201,58 @@ describe('DexieRepository', () => {
     await repo.importAll(full, 'merge')
     expect(await repo.getProfile()).toEqual(profile)
   })
+  describe('exercises', () => {
+    const ex = (id: string, time = 1000): ExerciseRecord => ({ id, time, kind: 'walk', durationMin: 30, source: 'manual' })
+    it('saves, lists by time range and deletes exercises', async () => {
+      const repo = freshRepo()
+      await repo.saveExercise(ex('c', 3000)); await repo.saveExercise(ex('a', 1000)); await repo.saveExercise(ex('b', 2000))
+      expect((await repo.listExercises(1500, 3000)).map(e => e.id)).toEqual(['b', 'c'])
+      await repo.deleteExercise('b')
+      expect((await repo.listExercises(0, Infinity)).map(e => e.id)).toEqual(['a', 'c'])
+    })
+    it('exportAll includes exercises; importAll validates them', async () => {
+      const repo = freshRepo()
+      await repo.saveExercise(ex('e1'))
+      expect((await repo.exportAll()).exercises!.map(e => e.id)).toEqual(['e1'])
+      for (const badEx of [{ ...ex('x'), durationMin: 0 }, { ...ex('x'), kind: 'run' as any }, { ...ex('x'), durationMin: 181 }, { ...ex('x'), source: 'auto' as any }, { ...ex('x'), note: 1 as any }]) {
+        await expect(repo.importAll({ ...full, exercises: [badEx] }, 'replace')).rejects.toThrow()
+      }
+      expect(await repo.getProfile()).toBeUndefined()
+      expect((await repo.listExercises(0, Infinity)).map(e => e.id)).toEqual(['e1'])
+    })
+    it('a schemaVersion-1 backup without exercises imports in both modes', async () => {
+      const { exercises: _e, ...v1 } = full
+      const repo = freshRepo()
+      await repo.saveExercise(ex('local'))
+      await repo.importAll(v1 as BackupData, 'merge')
+      expect((await repo.listExercises(0, Infinity)).map(e => e.id)).toEqual(['local'])
+      await repo.importAll(v1 as BackupData, 'replace')
+      expect(await repo.listExercises(0, Infinity)).toEqual([])
+    })
+    it('replace import clears exercises', async () => {
+      const repo = freshRepo()
+      await repo.saveExercise(ex('old'))
+      await repo.importAll({ ...full, exercises: [ex('new')] }, 'replace')
+      expect((await repo.listExercises(0, Infinity)).map(e => e.id)).toEqual(['new'])
+    })
+    it('trial exerciseId / form.exercise and profile.exerciseLevel round-trip; bad values rejected', async () => {
+      const repo = freshRepo()
+      const t: TrialRecord = { ...goodTrial, exerciseId: 'e1', form: { ...goodTrial.form, exercise: { kind: 'jog', durationMin: 30, offsetMin: 30 } } }
+      const p: Profile = { ...profile, exerciseLevel: 'high' }
+      await repo.importAll({ ...full, trials: [t], profile: p }, 'replace')
+      const got = await repo.exportAll()
+      expect(got.trials[0]).toMatchObject({ exerciseId: 'e1', form: { exercise: { kind: 'jog', durationMin: 30, offsetMin: 30 } } })
+      expect(got.profile!.exerciseLevel).toBe('high')
+      const badOnes: BackupData[] = [
+        { ...full, trials: [{ ...goodTrial, exerciseId: 5 as any }] },
+        { ...full, trials: [{ ...goodTrial, form: { ...goodTrial.form, exercise: { kind: 'run', durationMin: 30, offsetMin: 0 } as any } }] },
+        { ...full, trials: [{ ...goodTrial, form: { ...goodTrial.form, exercise: { kind: 'walk', durationMin: 30, offsetMin: 15 } as any } }] },
+        { ...full, trials: [{ ...goodTrial, form: { ...goodTrial.form, exercise: { kind: 'walk', durationMin: 'x', offsetMin: 0 } as any } }] },
+        { ...full, profile: { ...profile, exerciseLevel: 'extreme' as any } },
+      ]
+      for (const b of badOnes) await expect(repo.importAll(b, 'replace')).rejects.toThrow()
+    })
+  })
 })
 
 
@@ -214,4 +266,5 @@ describe('newId fallback', () => {
       expect(a).not.toBe(b)
     } finally { vi.unstubAllGlobals() }
   })
+
 })

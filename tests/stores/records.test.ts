@@ -16,6 +16,32 @@ beforeEach(async () => {
 })
 
 describe('records store', () => {
+  it('exercises: add, update, delete, and history', async () => {
+    await records.addExercise({ time: NOW - HOUR, kind: 'walk', durationMin: 30, source: 'manual' }, NOW)
+    expect(records.exercises).toHaveLength(1)
+    expect(records.history.exercises).toEqual([{ time: NOW - HOUR, kind: 'walk', durationMin: 30 }])
+    await records.updateExercise({ ...records.exercises[0]!, kind: 'jog', durationMin: 45 }, NOW)
+    expect(records.history.exercises).toEqual([{ time: NOW - HOUR, kind: 'jog', durationMin: 45 }])
+    await records.deleteExercise(records.exercises[0]!.id)
+    expect(records.history.exercises).toEqual([])
+  })
+  it('exercise may start up to now + 60 min; duration 5–180', async () => {
+    const e = { time: NOW, kind: 'walk' as const, durationMin: 30, source: 'manual' as const }
+    await records.addExercise({ ...e, time: NOW + 60 * 60000 }, NOW)
+    await expect(records.addExercise({ ...e, time: NOW + 61 * 60000 }, NOW)).rejects.toThrow('时间不能晚于现在')
+    await expect(records.addExercise({ ...e, durationMin: 200 }, NOW)).rejects.toThrow('运动时长应在 5–180 分钟之间')
+    await expect(records.addExercise({ ...e, durationMin: 4 }, NOW)).rejects.toThrow('运动时长应在 5–180 分钟之间')
+    await expect(records.addExercise({ ...e, durationMin: NaN }, NOW)).rejects.toThrow()
+    await expect(records.updateExercise({ ...records.exercises[0]!, durationMin: 4 }, NOW)).rejects.toThrow('运动时长应在 5–180 分钟之间')
+    expect(records.exercises).toHaveLength(1)
+  })
+  it('loadRecent loads exercises in the same window', async () => {
+    const repo = useRepository()
+    const mk = (id: string, time: number) => ({ id, time, kind: 'walk' as const, durationMin: 30, source: 'manual' as const })
+    await repo.saveExercise(mk('old', NOW - 73 * HOUR)); await repo.saveExercise(mk('in', NOW - HOUR)); await repo.saveExercise(mk('soon', NOW + 60 * 60000)); await repo.saveExercise(mk('late', NOW + 61 * 60000))
+    await records.loadRecent(NOW)
+    expect(records.exercises.map(e => e.id)).toEqual(['in', 'soon'])
+  })
   it('rejects future times', async () => {
     await expect(records.addDose({ time: 10 * 60000, insulinId: 'aspart', units: 4, role: 'bolus', source: 'manual' }, 0)).rejects.toThrow('时间不能晚于现在')
     await expect(records.addMeal({ time: NOW + 61 * 60000, items: [], totalCarbs: 0, absorptionMin: 180 }, NOW)).rejects.toThrow('时间不能晚于现在')

@@ -1,6 +1,6 @@
 import Dexie, { type Table } from 'dexie'
 import type {
-  BgReading, DoseRecord, Food, MealRecord, Meta, ParamVersion, Profile, TrialRecord,
+  BgReading, DoseRecord, ExerciseRecord, Food, MealRecord, Meta, ParamVersion, Profile, TrialRecord,
 } from './schema'
 
 export class AppDB extends Dexie {
@@ -12,6 +12,7 @@ export class AppDB extends Dexie {
   trials!: Table<TrialRecord, string>
   foods!: Table<Food, string>
   meta!: Table<Meta, string>
+  exercises!: Table<ExerciseRecord, string>
 
   constructor(name = 'bg-trial') {
     super(name)
@@ -24,6 +25,17 @@ export class AppDB extends Dexie {
       trials: 'id, createdAt, review.dueAt',
       foods: 'id',
       meta: 'key',
+    })
+    this.version(2).stores({
+      profile: 'id',
+      paramVersions: 'id, createdAt',
+      doses: 'id, time',
+      meals: 'id, time',
+      bgReadings: 'id, time',
+      trials: 'id, createdAt, review.dueAt',
+      foods: 'id',
+      meta: 'key',
+      exercises: 'id, time',
     })
   }
 }

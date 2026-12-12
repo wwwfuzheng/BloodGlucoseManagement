@@ -5,7 +5,7 @@ import { validateCurve } from '../engine/insulinCurve'
 import type { CurveModel } from '../engine/types'
 import {
   SCHEMA_VERSION,
-  type BackupData, type BgReading, type DoseRecord, type Food, type MealRecord,
+  type BackupData, type BgReading, type DoseRecord, type ExerciseRecord, type Food, type MealRecord,
   type Meta, type ParamVersion, type Profile, type TrialRecord,
 } from './schema'
 
@@ -15,6 +15,8 @@ export interface Repository {
   getParamVersion(id: string): Promise<ParamVersion | undefined>; listParamVersions(): Promise<ParamVersion[]> // 新→旧
   saveDose(d: DoseRecord): Promise<void>; deleteDose(id: string): Promise<void>; listDoses(from: EpochMs, to: EpochMs): Promise<DoseRecord[]>
   saveMeal(m: MealRecord): Promise<void>; deleteMeal(id: string): Promise<void>; listMeals(from: EpochMs, to: EpochMs): Promise<MealRecord[]>
+  saveExercise(e: ExerciseRecord): Promise<void>; deleteExercise(id: string): Promise<void>
+  listExercises(from: EpochMs, to: EpochMs): Promise<ExerciseRecord[]>
   saveBg(b: BgReading): Promise<void>; deleteBg(id: string): Promise<void>; listBg(from: EpochMs, to: EpochMs): Promise<BgReading[]>
   saveTrial(t: TrialRecord): Promise<void>; getTrial(id: string): Promise<TrialRecord | undefined>
   listTrials(): Promise<TrialRecord[]>; listDueReviews(now: EpochMs): Promise<TrialRecord[]>
@@ -48,6 +50,13 @@ const isTargets = (x: unknown) =>
 const isDoseRecord = (x: unknown): x is DoseRecord =>
   isObj(x) && isStr(x.id) && isNum(x.time) && isInsulinId(x.insulinId) && isNum(x.units)
   && isOneOf(x.role, ['bolus', 'basal']) && isOneOf(x.source, ['trial', 'manual'])
+const isExerciseKind = (x: unknown) => isOneOf(x, ['walk', 'jog'])
+const isExerciseRecord = (x: unknown): x is ExerciseRecord =>
+  isObj(x) && isStr(x.id) && isNum(x.time) && isExerciseKind(x.kind)
+  && isNum(x.durationMin) && (x.durationMin as number) >= 5 && (x.durationMin as number) <= 180
+  && isOneOf(x.source, ['trial', 'manual']) && (x.note === undefined || typeof x.note === 'string')
+const isTrialExercise = (x: unknown) =>
+  x === undefined || (isObj(x) && isExerciseKind(x.kind) && isNum(x.durationMin) && isOneOf(x.offsetMin, [0, 30, 60]))
 const isMealItem = (x: unknown) =>
   isObj(x) && typeof x.name === 'string' && isNum(x.portions) && isNum(x.carbs)
   && (x.foodId === undefined || typeof x.foodId === 'string')
@@ -63,7 +72,8 @@ const isParamVersion = (x: unknown): x is ParamVersion =>
 const isPredPoint = (x: unknown) => isObj(x) && isNum(x.t) && isNum(x.bg)
 const isTrialRecord = (x: unknown): x is TrialRecord =>
   isObj(x) && isStr(x.id) && isNum(x.createdAt) && isStr(x.paramVersionId)
-  && isObj(x.form) && isInsulinId(x.form.insulinId) && isTrend(x.form.trend)
+  && isObj(x.form) && isInsulinId(x.form.insulinId) && isTrend(x.form.trend) && isTrialExercise(x.form.exercise)
+  && (x.exerciseId === undefined || typeof x.exerciseId === 'string')
   && isTargets(x.targets) && Array.isArray(x.prediction) && x.prediction.every(isPredPoint)
   && Array.isArray(x.warnings)
   && (x.review === undefined || (isObj(x.review) && isNum(x.review.dueAt)))
@@ -95,6 +105,7 @@ const isProfile = (x: unknown): x is Profile =>
   && typeof x.calibrationMode === 'boolean' && isStrArray(x.stapleFoodIds)
   && isNum(x.reviewDelayMin) && isNum(x.backupIntervalDays)
   && isCurveOverrides(x.curveOverrides) && isStr(x.currentParamVersionId)
+  && (x.exerciseLevel === undefined || isOneOf(x.exerciseLevel, ['low', 'normal', 'high']))
 
 function checkAll<T>(rows: unknown, guard: (x: unknown) => x is T, label: string): T[] {
   if (!Array.isArray(rows)) throw new Error(`备份数据无效：${label} 不是数组`)
@@ -127,6 +138,10 @@ export class DexieRepository implements Repository {
   deleteMeal(id: string) { return this.db.meals.delete(id) }
   listMeals(from: EpochMs, to: EpochMs) { return this.db.meals.where('time').between(from, to, true, true).toArray() }
 
+  async saveExercise(e: ExerciseRecord) { await this.db.exercises.put(e) }
+  deleteExercise(id: string) { return this.db.exercises.delete(id) }
+  listExercises(from: EpochMs, to: EpochMs) { return this.db.exercises.where('time').between(from, to, true, true).toArray() }
+
   async saveBg(b: BgReading) { await this.db.bgReadings.put(b) }
   deleteBg(id: string) { return this.db.bgReadings.delete(id) }
   listBg(from: EpochMs, to: EpochMs) { return this.db.bgReadings.where('time').between(from, to, true, true).toArray() }
@@ -157,6 +172,7 @@ export class DexieRepository implements Repository {
       bgReadings: await this.db.bgReadings.toArray(),
       trials: await this.db.trials.toArray(),
       foods: await this.db.foods.toArray(),
+      exercises: await this.db.exercises.toArray(),
     }))
   }
 
@@ -169,6 +185,7 @@ export class DexieRepository implements Repository {
       const bgReadings = checkAll(d.bgReadings, isBgReading, 'bgReadings')
       const trials = checkAll(d.trials, isTrialRecord, 'trials')
       const foods = checkAll(d.foods, isFood, 'foods')
+      const exercises = checkAll(d.exercises ?? [], isExerciseRecord, 'exercises')
       if (d.profile !== undefined && !isProfile(d.profile)) throw new Error('备份数据无效：profile')
       if (d.profile) {
         // 当前系数版本必须存在：覆盖时在备份里，合并时在备份或本地已有的版本里
@@ -178,7 +195,7 @@ export class DexieRepository implements Repository {
       }
       // 合并时保留本地已有的个人设置，只在本地没有时用备份里的
       const keepLocalProfile = mode === 'merge' && (await db.profile.get('me')) !== undefined
-      if (mode === 'replace') await Promise.all([db.profile, db.paramVersions, db.doses, db.meals, db.bgReadings, db.trials, db.foods].map(t => t.clear()))
+      if (mode === 'replace') await Promise.all([db.profile, db.paramVersions, db.doses, db.meals, db.bgReadings, db.trials, db.foods, db.exercises].map(t => t.clear()))
       if (d.profile && !keepLocalProfile) await db.profile.put(d.profile)
       await db.paramVersions.bulkPut(paramVersions)
       await db.doses.bulkPut(doses)
@@ -186,6 +203,7 @@ export class DexieRepository implements Repository {
       await db.bgReadings.bulkPut(bgReadings)
       await db.trials.bulkPut(trials)
       await db.foods.bulkPut(foods)
+      await db.exercises.bulkPut(exercises)
     })
   }
 
