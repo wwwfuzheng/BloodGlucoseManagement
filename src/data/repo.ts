@@ -71,6 +71,8 @@ const isFood = (x: unknown): x is Food =>
   isObj(x) && isStr(x.id) && isStr(x.name) && typeof x.unit === 'string' && typeof x.portionDesc === 'string'
   && isOneOf(x.absorptionMin, [120, 180, 270]) && isNum(x.carbsPerPortion) && (x.carbsPerPortion as number) > 0
   && x.builtin === false
+  && (x.category === undefined || isOneOf(x.category, ['主食', '菜', '水果', '奶', '零食', '调料']))
+  && (x.rich === undefined || typeof x.rich === 'boolean') && (x.hint === undefined || typeof x.hint === 'string')
 // 'HH:mm'，00:00–23:59
 const isHabitTime = (x: unknown) => typeof x === 'string' && /^\d{2}:\d{2}$/.test(x)
   && Number(x.slice(0, 2)) <= 23 && Number(x.slice(3)) <= 59

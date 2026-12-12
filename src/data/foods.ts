@@ -15,6 +15,8 @@ export function mealFromItems(items: { food: Food; portions: number }[]): { item
     foodId: food.id, name: food.name, portions, carbs: Math.round(food.carbsPerPortion * portions * 10) / 10,
   }))
   const totalCarbs = Math.round(mealItems.reduce((s, it) => s + it.carbs, 0) * 10) / 10
-  const absorptionMin = mealAbsorptionMin(items.map(({ food }, i) => ({ carbs: mealItems[i].carbs, absorptionMin: food.absorptionMin })))
+  const weighted = mealAbsorptionMin(items.map(({ food }, i) => ({ carbs: mealItems[i].carbs, absorptionMin: food.absorptionMin })))
+  // 高油/高蛋白的菜会拖慢整餐吸收，即使它自己几乎没有碳水
+  const absorptionMin = items.some(i => i.food.rich) ? Math.max(weighted, 270) : weighted
   return { items: mealItems, totalCarbs, absorptionMin }
 }

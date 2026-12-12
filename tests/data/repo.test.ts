@@ -113,6 +113,15 @@ describe('DexieRepository', () => {
     expect(await repo.exportAll()).toEqual(full)
   })
 
+  it('old custom foods without the new fields import fine; new fields round-trip', async () => {
+    const repo = freshRepo()
+    const withNew = { ...food, id: 'g', category: '菜' as const, rich: true, hint: '偏甜' }
+    await repo.importAll({ ...full, foods: [food, withNew] }, 'replace')
+    const got = await repo.exportAll()
+    expect(got.foods.find(f => f.id === 'f')!.category).toBeUndefined()
+    expect(got.foods.find(f => f.id === 'g')).toMatchObject({ category: '菜', rich: true, hint: '偏甜' })
+  })
+
   const bad: [string, BackupData][] = [
     ['dose unknown insulin', { ...full, doses: [{ ...dose('d'), insulinId: 'nope' as any }] }],
     ['meal bad item', { ...full, meals: [{ ...meal, items: [{ name: 'r', portions: NaN, carbs: 1 }] }] }],
@@ -120,6 +129,9 @@ describe('DexieRepository', () => {
     ['trial bad prediction', { ...full, trials: [{ ...goodTrial, prediction: [{ t: 1, bg: NaN }] }] }],
     ['trial unknown insulin', { ...full, trials: [{ ...goodTrial, form: { ...goodTrial.form, insulinId: 'x' as any } }] }],
     ['food builtin', { ...full, foods: [{ ...food, builtin: true }] }],
+    ['food bad category', { ...full, foods: [{ ...food, category: 'x' as any }] }],
+    ['food bad rich', { ...full, foods: [{ ...food, rich: 'yes' as any }] }],
+    ['food bad hint', { ...full, foods: [{ ...food, hint: 1 as any }] }],
     ['food bad absorption', { ...full, foods: [{ ...food, absorptionMin: 100 as any }] }],
     ['profile bad penStep', { ...full, profile: { ...profile, penStep: 2 as any } }],
     ['profile bad targets', { ...full, profile: { ...profile, targets: { ...targets, high: undefined as any } } }],

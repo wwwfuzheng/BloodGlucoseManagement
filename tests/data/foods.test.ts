@@ -45,4 +45,18 @@ describe('foods', () => {
     for (const id of ['rice', 'mantou', 'bread', 'apple', 'milk', 'yogurt', 'noodles']) expect(tier(id)).toBe(180)
     for (const id of ['jiaozi-pork-cabbage', 'baozi-pork', 'youtiao', 'oatmeal']) expect(tier(id)).toBe(270)
   })
+  it('a rich dish makes the whole meal slow', () => {
+    const rice = { id: 'r', name: 'R', unit: '碗', portionDesc: '', carbsPerPortion: 40, absorptionMin: 180, builtin: false } as const
+    const dish = { id: 'd', name: 'D', unit: '份', portionDesc: '', carbsPerPortion: 2, absorptionMin: 180, builtin: false, rich: true } as const
+    expect(mealFromItems([{ food: rice, portions: 1 }, { food: dish, portions: 1 }]).absorptionMin).toBe(270)
+    expect(mealFromItems([{ food: rice, portions: 1 }]).absorptionMin).toBe(180)
+  })
+  it('without rich items the weighted rule is unchanged', () => {
+    const a = { id: 'a', name: 'A', unit: '碗', portionDesc: '', carbsPerPortion: 40, absorptionMin: 180, builtin: false } as const
+    const b = { ...a, id: 'b', carbsPerPortion: 20, absorptionMin: 120 } as const
+    expect(mealFromItems([{ food: a, portions: 1 }, { food: b, portions: 1 }]).absorptionMin).toBe(160)
+  })
+  it('every builtin food has a category', () => {
+    for (const f of BUILTIN_FOODS) expect(['主食', '菜', '水果', '奶', '零食', '调料'], f.id).toContain(f.category)
+  })
 })

@@ -12,6 +12,15 @@ const matches = computed(() => {
   if (!q) return []
   return props.foods.filter(f => f.name.includes(q)).slice(0, 8)
 })
+const ORDER = ['主食', '菜', '调料', '水果', '奶', '零食', '其他']
+const groups = computed(() => {
+  const map = new Map<string, Food[]>()
+  for (const f of matches.value) {
+    const c = f.category ?? '其他'
+    map.set(c, [...(map.get(c) ?? []), f])
+  }
+  return ORDER.filter(c => map.has(c)).map(c => ({ name: c, foods: map.get(c)! }))
+})
 function add(food: Food) {
   const existing = props.modelValue.find(i => i.food.id === food.id)
   emit('update:modelValue', existing
@@ -33,12 +42,18 @@ function remove(index: number) {
   <div class="food-picker">
     <van-search v-model="query" placeholder="搜索食物，如 米饭" shape="round" :clearable="true" />
     <div v-if="matches.length" class="matches">
-      <button v-for="f in matches" :key="f.id" type="button" class="match" @click="add(f)">
-        {{ f.name }}<small>{{ f.portionDesc }}</small>
-      </button>
+      <template v-for="g in groups" :key="g.name">
+        <div class="group-head">{{ g.name }}</div>
+        <button v-for="f in g.foods" :key="f.id" type="button" class="match" @click="add(f)">
+          {{ f.name }}<small>{{ f.portionDesc }}</small>
+        </button>
+      </template>
     </div>
     <div v-for="(it, i) in modelValue" :key="it.food.id" class="picked">
-      <div class="name">{{ it.food.name }}<small>{{ it.food.portionDesc }}</small></div>
+      <div class="name">
+        {{ it.food.name }}<small>{{ it.food.portionDesc }}</small>
+        <div v-if="it.food.hint" class="hint">{{ it.food.hint }}</div>
+      </div>
       <van-stepper
         :model-value="it.portions" :step="0.5" :min="0" :decimal-length="1" :integer="false"
         @update:model-value="(v: number | string) => setPortions(i, v)"
@@ -51,6 +66,8 @@ function remove(index: number) {
 <style scoped>
 .matches { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
 .match { text-align: left; min-height: 44px; padding: 10px 12px; border: 1px solid var(--c-border); border-radius: 8px; background: var(--c-card); color: var(--c-text); font-size: 15px; }
+.group-head { margin-top: 4px; font-size: 13px; color: var(--c-text-2); }
+.hint { margin-top: 2px; font-size: 13px; color: var(--c-high-text); }
 .match small, .name small { margin-left: 8px; color: var(--c-text-2); font-size: 12px; }
 .picked { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
 .name { flex: 1; font-size: 15px; }

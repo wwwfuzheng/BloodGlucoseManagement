@@ -378,6 +378,16 @@ describe('SettingsPage', () => {
     expect(w.findAll('.van-tag').some(t => t.text().startsWith('面条'))).toBe(true)
   })
 
+  it('staples popup lists only 主食', async () => {
+    const { w } = await setup()
+    await open(w, '食物')
+    await click(w, '修改')
+    const names = w.findAll('.van-checkbox').map(c => c.text())
+    expect(names.some(n => n.startsWith('米饭'))).toBe(true)
+    expect(names.some(n => n.startsWith('苹果'))).toBe(false)
+    expect(names.some(n => n.startsWith('纯牛奶'))).toBe(false)
+  })
+
   it('unsaved curve edits survive saving another group', async () => {
     const { w } = await setup()
     await open(w, '高级：胰岛素曲线')

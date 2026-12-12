@@ -2,7 +2,7 @@
 import { computed, reactive, ref } from 'vue'
 import { showConfirmDialog, showFailToast } from 'vant'
 import { newId, useRepository } from '../../data/repo'
-import type { Food } from '../../data/schema'
+import type { Food, FoodCategory } from '../../data/schema'
 import { useProfileStore } from '../../stores/profile'
 import { msg, parse, saved } from './shared'
 
@@ -16,7 +16,8 @@ const draft = ref<string[]>([])
 const search = ref('')
 const shown = computed(() => {
   const q = search.value.trim()
-  return q === '' ? store.allFoods : store.allFoods.filter(f => f.name.includes(q))
+  const staplesOnly = store.allFoods.filter(f => f.category === '主食')
+  return q === '' ? staplesOnly : staplesOnly.filter(f => f.name.includes(q))
 })
 function openPopup() { draft.value = [...staples.value]; search.value = ''; popup.value = true }
 async function saveStaples(ids: string[]): Promise<boolean> {
@@ -26,11 +27,12 @@ async function done() { if (await saveStaples(draft.value)) popup.value = false 
 
 // ---- 自定义食物 ----
 const TIERS: { v: 120 | 180 | 270; label: string }[] = [{ v: 120, label: '快（约 2 小时）' }, { v: 180, label: '中（约 3 小时）' }, { v: 270, label: '慢（约 4.5 小时）' }]
-const food = reactive({ id: '', name: '', unit: '', carbs: '', tier: 180 as 120 | 180 | 270 })
+const CATS: (FoodCategory | '其他')[] = ['主食', '菜', '调料', '水果', '奶', '零食', '其他']
+const food = reactive({ id: '', name: '', unit: '', carbs: '', tier: 180 as 120 | 180 | 270, cat: '其他' as FoodCategory | '其他' })
 const editingFood = ref(false)
-function resetFood() { Object.assign(food, { id: '', name: '', unit: '', carbs: '', tier: 180 }); editingFood.value = false }
+function resetFood() { Object.assign(food, { id: '', name: '', unit: '', carbs: '', tier: 180, cat: '其他' }); editingFood.value = false }
 function editFood(f: Food) {
-  Object.assign(food, { id: f.id, name: f.name, unit: f.unit, carbs: String(f.carbsPerPortion), tier: f.absorptionMin })
+  Object.assign(food, { id: f.id, name: f.name, unit: f.unit, carbs: String(f.carbsPerPortion), tier: f.absorptionMin, cat: f.category ?? '其他' })
   editingFood.value = true
 }
 async function saveFood() {
@@ -42,6 +44,7 @@ async function saveFood() {
     const f: Food = {
       ...(existing ?? {}), id: existing ? existing.id : newId(), name: food.name.trim(), unit: food.unit.trim(),
       portionDesc: existing?.portionDesc ?? `每${food.unit.trim()}`, carbsPerPortion: carbs, absorptionMin: food.tier, builtin: false,
+      category: food.cat === '其他' ? undefined : food.cat,
     }
     await useRepository().saveFood(f)
     await store.reloadFoods()
@@ -91,6 +94,11 @@ async function deleteFood(f: Food) {
       <van-field v-model="food.name" name="food-name" label="名称" />
       <van-field v-model="food.unit" name="food-unit" label="份量单位" placeholder="如 个、碗" />
       <van-field v-model="food.carbs" name="food-carbs" label="每份碳水（克）" label-align="top" type="number" />
+      <van-field name="food-category" label="分类">
+        <template #input>
+          <select v-model="food.cat" class="cat" aria-label="分类"><option v-for="c in CATS" :key="c" :value="c">{{ c }}</option></select>
+        </template>
+      </van-field>
     </van-cell-group>
     <van-radio-group v-model="food.tier" direction="horizontal">
       <van-radio v-for="t in TIERS" :key="t.v" :name="t.v" class="opt">{{ t.label }}</van-radio>
@@ -104,6 +112,7 @@ async function deleteFood(f: Food) {
 
 <style scoped>
 .opt { padding: 10px 0; font-size: 16px; }
+.cat { min-height: 44px; font-size: 16px; border: 0; background: none; color: var(--c-text); }
 .save { margin-top: 12px; }
 .row { display: flex; gap: 8px; margin-top: 12px; }
 .tags { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

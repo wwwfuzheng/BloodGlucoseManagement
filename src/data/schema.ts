@@ -26,7 +26,11 @@ export interface TrialRecord {
   doseId?: string; mealId?: string; bgId?: string
   review?: { dueAt: EpochMs; actualBg?: number; interfered?: boolean; filledAt?: EpochMs }
 }
-export interface Food extends FoodPortion { id: string; portionDesc: string; absorptionMin: 120 | 180 | 270; builtin: boolean; source?: string }
+export type FoodCategory = '主食' | '菜' | '水果' | '奶' | '零食' | '调料'
+export interface Food extends FoodPortion {
+  id: string; portionDesc: string; absorptionMin: 120 | 180 | 270; builtin: boolean; source?: string
+  category?: FoodCategory; rich?: boolean; hint?: string
+}
 export interface Meta { key: 'meta'; schemaVersion: number; lastBackupAt?: EpochMs; basalReminderDismissedOn?: string }
 export interface BackupData {
   profile?: Profile; paramVersions: ParamVersion[]; doses: DoseRecord[]; meals: MealRecord[]

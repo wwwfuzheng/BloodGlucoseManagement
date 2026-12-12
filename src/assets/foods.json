@@ -7,6 +7,7 @@
     "carbsPerPortion": 38.9,
     "absorptionMin": 180,
     "builtin": true,
+    "category": "主食",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/287.html）：米饭（蒸，均值） 碳水化合物 25.9 g/100 g；份量按 150 g 计"
   },
   {
@@ -17,6 +18,7 @@
     "carbsPerPortion": 47.0,
     "absorptionMin": 180,
     "builtin": true,
+    "category": "主食",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/272.html）：馒头（均值） 碳水化合物 47.0 g/100 g；份量按 100 g 计"
   },
   {
@@ -27,6 +29,7 @@
     "carbsPerPortion": 61.9,
     "absorptionMin": 180,
     "builtin": true,
+    "category": "主食",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/264.html）：面条（均值）；表中未标注生熟，水分 28.5 g、能量 1212 kJ/100 g，判断为未煮面条 碳水化合物 61.9 g/100 g；份量按 100 g 计"
   },
   {
@@ -37,6 +40,7 @@
     "carbsPerPortion": 37.8,
     "absorptionMin": 180,
     "builtin": true,
+    "category": "主食",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/261.html）：挂面（均值） 碳水化合物 75.6 g/100 g；份量按 50 g 计"
   },
   {
@@ -47,6 +51,7 @@
     "carbsPerPortion": 24.8,
     "absorptionMin": 120,
     "builtin": true,
+    "category": "主食",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/288.html）：粳米粥 碳水化合物 9.9 g/100 g；份量按 250 g 计"
   },
   {
@@ -57,6 +62,7 @@
     "carbsPerPortion": 21.0,
     "absorptionMin": 120,
     "builtin": true,
+    "category": "主食",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/303.html）：小米粥 碳水化合物 8.4 g/100 g；份量按 250 g 计"
   },
   {
@@ -67,6 +73,7 @@
     "carbsPerPortion": 33.8,
     "absorptionMin": 120,
     "builtin": true,
+    "category": "主食",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/1277.html）：八宝粥（康师傅牌） 碳水化合物 9.4 g/100 g；份量按 360 g 计"
   },
   {
@@ -77,6 +84,8 @@
     "carbsPerPortion": 22.9,
     "absorptionMin": 270,
     "builtin": true,
+    "category": "主食",
+    "rich": true,
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/1339.html）：包子（猪肉馅） 碳水化合物 28.6 g/100 g；份量按 80 g 计"
   },
   {
@@ -87,6 +96,8 @@
     "carbsPerPortion": 23.3,
     "absorptionMin": 270,
     "builtin": true,
+    "category": "主食",
+    "rich": true,
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/1573.html）：包子（三鲜馅） 碳水化合物 29.1 g/100 g；份量按 80 g 计"
   },
   {
@@ -97,6 +108,8 @@
     "carbsPerPortion": 52.0,
     "absorptionMin": 270,
     "builtin": true,
+    "category": "主食",
+    "rich": true,
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/1330.html）：水饺（猪肉白菜馅） 碳水化合物 26.0 g/100 g；份量按 200 g 计"
   },
   {
@@ -107,6 +120,7 @@
     "carbsPerPortion": 36.5,
     "absorptionMin": 180,
     "builtin": true,
+    "category": "主食",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/269.html）：花卷 碳水化合物 45.6 g/100 g；份量按 80 g 计"
   },
   {
@@ -117,6 +131,8 @@
     "carbsPerPortion": 25.5,
     "absorptionMin": 270,
     "builtin": true,
+    "category": "主食",
+    "rich": true,
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/277.html）：油条 碳水化合物 51.0 g/100 g；份量按 50 g 计"
   },
   {
@@ -127,6 +143,8 @@
     "carbsPerPortion": 42.4,
     "absorptionMin": 270,
     "builtin": true,
+    "category": "主食",
+    "rich": true,
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/276.html）：油饼 碳水化合物 42.4 g/100 g；份量按 100 g 计"
   },
   {
@@ -137,6 +155,7 @@
     "carbsPerPortion": 50.2,
     "absorptionMin": 270,
     "builtin": true,
+    "category": "主食",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/275.html）：烧饼（加糖） 碳水化合物 62.7 g/100 g；份量按 80 g 计"
   },
   {
@@ -147,6 +166,7 @@
     "carbsPerPortion": 52.9,
     "absorptionMin": 180,
     "builtin": true,
+    "category": "主食",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/271.html）：烙饼（标准粉） 碳水化合物 52.9 g/100 g；份量按 100 g 计"
   },
   {
@@ -157,6 +177,7 @@
     "carbsPerPortion": 20.5,
     "absorptionMin": 180,
     "builtin": true,
+    "category": "主食",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/1316.html）：面包（均值） 碳水化合物 58.6 g/100 g；份量按 35 g 计"
   },
   {
@@ -167,6 +188,8 @@
     "carbsPerPortion": 32.8,
     "absorptionMin": 270,
     "builtin": true,
+    "category": "主食",
+    "rich": true,
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/1317.html）：法式牛角面包 碳水化合物 54.6 g/100 g；份量按 60 g 计"
   },
   {
@@ -177,6 +200,7 @@
     "carbsPerPortion": 26.8,
     "absorptionMin": 270,
     "builtin": true,
+    "category": "主食",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/1274.html）：燕麦片 碳水化合物 66.9 g/100 g；份量按 40 g 计"
   },
   {
@@ -187,6 +211,7 @@
     "carbsPerPortion": 21.0,
     "absorptionMin": 180,
     "builtin": true,
+    "category": "主食",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/292.html）：玉米（鲜） 碳水化合物 22.8 g/100 g；份量按 92 g 计"
   },
   {
@@ -197,6 +222,7 @@
     "carbsPerPortion": 44.5,
     "absorptionMin": 180,
     "builtin": true,
+    "category": "主食",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/316.html）：甘薯（红心） 碳水化合物 24.7 g/100 g；份量按 180 g 计"
   },
   {
@@ -207,6 +233,7 @@
     "carbsPerPortion": 25.8,
     "absorptionMin": 180,
     "builtin": true,
+    "category": "主食",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/313.html）：马铃薯 碳水化合物 17.2 g/100 g；份量按 150 g 计"
   },
   {
@@ -217,6 +244,7 @@
     "carbsPerPortion": 18.6,
     "absorptionMin": 180,
     "builtin": true,
+    "category": "主食",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/525.html）：山药（鲜） 碳水化合物 12.4 g/100 g；份量按 150 g 计"
   },
   {
@@ -227,6 +255,7 @@
     "carbsPerPortion": 34.7,
     "absorptionMin": 180,
     "builtin": true,
+    "category": "主食",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/1211.html）：年糕 碳水化合物 34.7 g/100 g；份量按 100 g 计"
   },
   {
@@ -237,6 +266,8 @@
     "carbsPerPortion": 20.9,
     "absorptionMin": 270,
     "builtin": true,
+    "category": "主食",
+    "rich": true,
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/1199.html）：春卷 碳水化合物 34.8 g/100 g；份量按 60 g 计"
   },
   {
@@ -247,6 +278,8 @@
     "carbsPerPortion": 61.6,
     "absorptionMin": 270,
     "builtin": true,
+    "category": "主食",
+    "rich": true,
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/1291.html）：方便面 碳水化合物 61.6 g/100 g；份量按 100 g 计"
   },
   {
@@ -257,6 +290,7 @@
     "carbsPerPortion": 20.3,
     "absorptionMin": 180,
     "builtin": true,
+    "category": "水果",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/613.html）：苹果（均值） 碳水化合物 13.5 g/100 g；份量按 150 g 计"
   },
   {
@@ -267,6 +301,7 @@
     "carbsPerPortion": 22.0,
     "absorptionMin": 180,
     "builtin": true,
+    "category": "水果",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/726.html）：香蕉 碳水化合物 22.0 g/100 g；份量按 100 g 计"
   },
   {
@@ -277,6 +312,7 @@
     "carbsPerPortion": 26.6,
     "absorptionMin": 180,
     "builtin": true,
+    "category": "水果",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/630.html）：梨（均值） 碳水化合物 13.3 g/100 g；份量按 200 g 计"
   },
   {
@@ -287,6 +323,7 @@
     "carbsPerPortion": 16.7,
     "absorptionMin": 180,
     "builtin": true,
+    "category": "水果",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/704.html）：橙 碳水化合物 11.1 g/100 g；份量按 150 g 计"
   },
   {
@@ -297,6 +334,7 @@
     "carbsPerPortion": 9.5,
     "absorptionMin": 180,
     "builtin": true,
+    "category": "水果",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/705.html）：柑桔（均值） 碳水化合物 11.9 g/100 g；份量按 80 g 计"
   },
   {
@@ -307,6 +345,7 @@
     "carbsPerPortion": 18.3,
     "absorptionMin": 180,
     "builtin": true,
+    "category": "水果",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/660.html）：桃（均值） 碳水化合物 12.2 g/100 g；份量按 150 g 计"
   },
   {
@@ -317,6 +356,7 @@
     "carbsPerPortion": 15.5,
     "absorptionMin": 180,
     "builtin": true,
+    "category": "水果",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/684.html）：葡萄（均值） 碳水化合物 10.3 g/100 g；份量按 150 g 计"
   },
   {
@@ -327,6 +367,7 @@
     "carbsPerPortion": 11.6,
     "absorptionMin": 180,
     "builtin": true,
+    "category": "水果",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/739.html）：西瓜（均值） 碳水化合物 5.8 g/100 g；份量按 200 g 计"
   },
   {
@@ -337,6 +378,7 @@
     "carbsPerPortion": 10.7,
     "absorptionMin": 180,
     "builtin": true,
+    "category": "水果",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/701.html）：草莓 碳水化合物 7.1 g/100 g；份量按 150 g 计"
   },
   {
@@ -347,6 +389,7 @@
     "carbsPerPortion": 11.6,
     "absorptionMin": 180,
     "builtin": true,
+    "category": "水果",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/700.html）：中华猕猴桃 碳水化合物 14.5 g/100 g；份量按 80 g 计"
   },
   {
@@ -357,6 +400,7 @@
     "carbsPerPortion": 12.5,
     "absorptionMin": 180,
     "builtin": true,
+    "category": "水果",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/723.html）：芒果 碳水化合物 8.3 g/100 g；份量按 150 g 计"
   },
   {
@@ -367,6 +411,7 @@
     "carbsPerPortion": 16.6,
     "absorptionMin": 180,
     "builtin": true,
+    "category": "水果",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/722.html）：荔枝 碳水化合物 16.6 g/100 g；份量按 100 g 计"
   },
   {
@@ -377,6 +422,7 @@
     "carbsPerPortion": 27.8,
     "absorptionMin": 180,
     "builtin": true,
+    "category": "水果",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/691.html）：柿 碳水化合物 18.5 g/100 g；份量按 150 g 计"
   },
   {
@@ -387,6 +433,7 @@
     "carbsPerPortion": 12.8,
     "absorptionMin": 180,
     "builtin": true,
+    "category": "奶",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/920.html）：牛乳（三元牌；表内 7 个品牌牛乳 4.8-5.3 的中位数） 碳水化合物 5.1 g/100 g；份量按 250 g 计"
   },
   {
@@ -397,6 +444,7 @@
     "carbsPerPortion": 18.6,
     "absorptionMin": 180,
     "builtin": true,
+    "category": "奶",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/958.html）：乳品（酸奶，均值） 碳水化合物 9.3 g/100 g；份量按 200 g 计"
   },
   {
@@ -407,6 +455,7 @@
     "carbsPerPortion": 29.2,
     "absorptionMin": 180,
     "builtin": true,
+    "category": "奶",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/961.html）：酸奶（果粒） 碳水化合物 14.6 g/100 g；份量按 200 g 计"
   },
   {
@@ -417,6 +466,7 @@
     "carbsPerPortion": 2.8,
     "absorptionMin": 180,
     "builtin": true,
+    "category": "奶",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/338.html）：豆浆 碳水化合物 1.1 g/100 g；份量按 250 g 计"
   },
   {
@@ -427,6 +477,7 @@
     "carbsPerPortion": 40.3,
     "absorptionMin": 120,
     "builtin": true,
+    "category": "零食",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/1224.html）：蛋糕（均值） 碳水化合物 67.1 g/100 g；份量按 60 g 计"
   },
   {
@@ -437,6 +488,7 @@
     "carbsPerPortion": 21.5,
     "absorptionMin": 180,
     "builtin": true,
+    "category": "零食",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/1322.html）：饼干（均值） 碳水化合物 71.7 g/100 g；份量按 30 g 计"
   },
   {
@@ -447,6 +499,7 @@
     "carbsPerPortion": 19.1,
     "absorptionMin": 180,
     "builtin": true,
+    "category": "零食",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/1323.html）：苏打饼干 碳水化合物 76.2 g/100 g；份量按 25 g 计"
   },
   {
@@ -457,6 +510,7 @@
     "carbsPerPortion": 32.8,
     "absorptionMin": 120,
     "builtin": true,
+    "category": "零食",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/1227.html）：月饼（豆沙） 碳水化合物 65.6 g/100 g；份量按 50 g 计"
   },
   {
@@ -467,6 +521,7 @@
     "carbsPerPortion": 10.7,
     "absorptionMin": 120,
     "builtin": true,
+    "category": "零食",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/1454.html）：巧克力 碳水化合物 53.4 g/100 g；份量按 20 g 计"
   },
   {
@@ -477,6 +532,7 @@
     "carbsPerPortion": 13.8,
     "absorptionMin": 120,
     "builtin": true,
+    "category": "零食",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/1393.html）：冰淇淋 碳水化合物 17.3 g/100 g；份量按 80 g 计"
   },
   {
@@ -487,6 +543,7 @@
     "carbsPerPortion": 35.3,
     "absorptionMin": 120,
     "builtin": true,
+    "category": "零食",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/1367.html）：可口可乐 碳水化合物 10.7 g/100 g；份量按 330 g 计"
   },
   {
@@ -497,6 +554,8 @@
     "carbsPerPortion": 14.8,
     "absorptionMin": 270,
     "builtin": true,
+    "category": "零食",
+    "rich": true,
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/1353.html）：薯片（烧烤味） 碳水化合物 49.2 g/100 g；份量按 30 g 计"
   }
 ]
