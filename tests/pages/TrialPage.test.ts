@@ -483,6 +483,124 @@ describe('TrialPage', () => {
     })
   })
 
+  describe('exercise block', () => {
+    const MIN = 60_000
+    const at = (h: number, m: number) => new Date(2026, 0, 5, h, m).getTime()
+    const saveEx = (time: number, kind: 'walk' | 'jog' = 'jog', durationMin = 30) =>
+      useRepository().saveExercise({ id: `ex-${time}`, time, kind, durationMin, source: 'trial' })
+    const rowLabels = (w: Awaited<ReturnType<typeof setup>>['wrapper']) => w.findAll('.lbl').map(l => l.text())
+
+    it('exercise rows appear only after choosing walk or jog; defaults 30 min, now', async () => {
+      const { wrapper } = await setup()
+      expect(rowLabels(wrapper)).toContain('准备运动')
+      expect(rowLabels(wrapper)).not.toContain('多长时间')
+      expect(rowLabels(wrapper)).not.toContain('什么时候')
+      await btn(wrapper, '走路')!.trigger('click')
+      expect(rowLabels(wrapper)).toContain('多长时间')
+      expect(rowLabels(wrapper)).toContain('什么时候')
+      expect(useTrialStore().form.exercise).toEqual({ kind: 'walk', durationMin: 30, offsetMin: 0 })
+      await btn(wrapper, '不运动')!.trigger('click')
+      expect(rowLabels(wrapper)).not.toContain('多长时间')
+      expect(useTrialStore().form.exercise).toBeUndefined()
+    })
+
+    it('duration presets, offsets and an emptied stepper never put NaN into the store', async () => {
+      const { wrapper } = await setup()
+      await btn(wrapper, '慢跑')!.trigger('click')
+      await btn(wrapper, '45')!.trigger('click')
+      await btn(wrapper, '30 分后')!.trigger('click')
+      const trial = useTrialStore()
+      expect(trial.form.exercise).toEqual({ kind: 'jog', durationMin: 45, offsetMin: 30 })
+      const input = wrapper.find('.exercise .van-stepper input')
+      await input.setValue('')
+      await input.trigger('blur')
+      await flushPromises()
+      expect(trial.form.exercise!.durationMin).toBe(45)
+      expect((wrapper.find('.exercise .van-stepper input').element as HTMLInputElement).value).toBe('45')
+      await btn(wrapper, '走路')!.trigger('click')
+      expect(trial.form.exercise).toEqual({ kind: 'walk', durationMin: 45, offsetMin: 30 })
+    })
+
+    it('confirming with a jog records the exercise and resets to 不运动', async () => {
+      const { wrapper } = await setup()
+      await fillBg(wrapper, '7')
+      await fillCarbs(wrapper, '40')
+      await btn(wrapper, '慢跑')!.trigger('click')
+      await btn(wrapper, '确认并记录')!.trigger('click')
+      await vi.waitFor(async () => expect(await useRepository().listExercises(0, Infinity)).toHaveLength(1))
+      expect((await useRepository().listExercises(0, Infinity))[0]).toMatchObject({ kind: 'jog', durationMin: 30, time: NOW })
+      await flushPromises()
+      expect(useTrialStore().form.exercise).toBeUndefined()
+      expect(btn(wrapper, '不运动')!.classes()).toContain('on')
+    })
+
+    it('a recorded upcoming exercise is listed; 没去，删掉 removes it after confirm', async () => {
+      const { wrapper } = await setup({ beforeMount: () => saveEx(NOW + 30 * MIN) })
+      expect(wrapper.text()).toContain('已记：12:30 慢跑 30 分钟（已算进预测）')
+      dialog.show.mockRejectedValueOnce('cancel')
+      await btn(wrapper, '没去，删掉')!.trigger('click')
+      await flushPromises()
+      expect(dialog.show).toHaveBeenCalledWith({ message: '删掉这条运动记录？' })
+      expect(await useRepository().listExercises(0, Infinity)).toHaveLength(1)
+      dialog.show.mockResolvedValueOnce('confirm')
+      await btn(wrapper, '没去，删掉')!.trigger('click')
+      await vi.waitFor(async () => expect(await useRepository().listExercises(0, Infinity)).toHaveLength(0))
+      await vi.waitFor(() => expect(wrapper.text()).not.toContain('已记：'))
+    })
+
+    it('overlap hint', async () => {
+      const { wrapper } = await setup({ beforeMount: () => saveEx(NOW + 30 * MIN) })
+      expect(wrapper.text()).not.toContain('会算两次')
+      await btn(wrapper, '走路')!.trigger('click')
+      await btn(wrapper, '30 分后')!.trigger('click')
+      expect(wrapper.text()).toContain('和已记录的 12:30 慢跑时间重叠，会算两次')
+      await btn(wrapper, '现在')!.trigger('click')
+      await btn(wrapper, '15')!.trigger('click')
+      expect(wrapper.text()).not.toContain('会算两次')
+    })
+
+    it('exercise-only at 6.0 shows 运动前建议先吃 and confirming asks first', async () => {
+      const make = async () => {
+        const ctx = await setup()
+        await fillBg(ctx.wrapper, '6')
+        const trial = useTrialStore()
+        trial.setUnits(0)
+        await btn(ctx.wrapper, '慢跑')!.trigger('click')
+        await flushPromises()
+        const r = trial.result
+        if (r.status !== 'ok' || r.carbAdvice?.kind !== 'range') throw new Error('expected a carb range')
+        const x = Math.min(r.carbAdvice.high, Math.max(r.carbAdvice.low, Math.round((r.carbAdvice.low + r.carbAdvice.high) / 2 / 5) * 5))
+        return { ...ctx, trial, x }
+      }
+      const a = await make()
+      expect(a.wrapper.text()).toContain(`运动前建议先吃 ${a.x} 克`)
+      await btn(a.wrapper, '确认并记录')!.trigger('click')
+      await flushPromises()
+      expect(btn(a.wrapper, `按建议记录 ${a.x} 克`)).toBeDefined()
+      expect(btn(a.wrapper, '只记录打针')).toBeUndefined()
+      await btn(a.wrapper, '不吃，只记运动')!.trigger('click')
+      await vi.waitFor(async () => expect(await useRepository().listExercises(0, Infinity)).toHaveLength(1))
+      expect(await useRepository().listMeals(0, Infinity)).toHaveLength(0)
+
+      const b = await make()
+      await btn(b.wrapper, '确认并记录')!.trigger('click')
+      await flushPromises()
+      await btn(b.wrapper, `按建议记录 ${b.x} 克`)!.trigger('click')
+      await vi.waitFor(async () => expect(await useRepository().listMeals(0, Infinity)).toHaveLength(1))
+      expect((await useRepository().listMeals(0, Infinity))[0]).toMatchObject({ totalCarbs: b.x })
+      expect(await useRepository().listExercises(0, Infinity)).toHaveLength(1)
+    })
+
+    it('basal insulin still shows the exercise block', async () => {
+      const { wrapper } = await setup()
+      useTrialStore().setInsulin('glargineU300')
+      await flushPromises()
+      expect(rowLabels(wrapper)).toContain('准备运动')
+      await btn(wrapper, '走路')!.trigger('click')
+      expect(rowLabels(wrapper)).toContain('多长时间')
+    })
+  })
+
   describe('FR-I2 stale glucose', () => {
     it('clears a glucose older than 15 minutes on the minute tick', async () => {
       const { wrapper } = await setup()

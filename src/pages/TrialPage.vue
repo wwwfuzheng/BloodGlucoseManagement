@@ -115,6 +115,7 @@ const summary = computed(() => {
   return summarizePlan({
     result: r, form: trial.effectiveForm, role: INSULINS[trial.form.insulinId].role, targets: profile.targets,
     penStep: penStep.value, staples: profile.staples, maxBolus: profile.profile?.maxBolus,
+    exercise: trial.planExercise,
   })
 })
 /** 一键调整只改表单：不记录，之后仍走原有确认流程 */
@@ -143,10 +144,10 @@ const confirmReason = computed(() => {
 type NoFoodChoice = 'meal' | 'dose' | 'cancel'
 const sheet = reactive({ show: false, actions: [] as { name: string; value: NoFoodChoice }[] })
 let sheetResolve: ((c: NoFoodChoice) => void) | undefined
-function askNoFood(grams: number): Promise<NoFoodChoice> {
+function askNoFood(grams: number, exerciseOnly = false): Promise<NoFoodChoice> {
   return new Promise(resolve => {
     sheetResolve = resolve
-    sheet.actions = [{ name: `按建议记录 ${grams} 克`, value: 'meal' }, { name: '只记录打针', value: 'dose' }]
+    sheet.actions = [{ name: `按建议记录 ${grams} 克`, value: 'meal' }, { name: exerciseOnly ? '不吃，只记运动' : '只记录打针', value: 'dose' }]
     sheet.show = true
   })
 }
@@ -157,6 +158,43 @@ function settleSheet(c: NoFoodChoice) {
   resolve?.(c)
 }
 const round5 = (x: number) => Math.round(x / 5) * 5
+/** 和计划卡片里的「按建议吃 X 克」同一规则：中点取整到 5，夹在 [low, high] 内 */
+const adviceGrams = (low: number, high: number) => Math.min(high, Math.max(low, round5((low + high) / 2)))
+
+// 运动块
+const KIND_LABEL = { walk: '走路', jog: '慢跑' } as const
+const OFFSETS = [{ v: 0, t: '现在' }, { v: 30, t: '30 分后' }, { v: 60, t: '1 小时后' }] as const
+const DURATIONS = [15, 30, 45, 60]
+const exercise = computed(() => trial.form.exercise)
+const fmtTime = (t: number) => {
+  const d = new Date(t)
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+function pickExercise(kind: 'walk' | 'jog' | undefined) {
+  if (!kind) return trial.setExercise(undefined)
+  const cur = trial.form.exercise
+  trial.setExercise({ kind, durationMin: cur?.durationMin ?? 30, offsetMin: cur?.offsetMin ?? 0 })
+}
+function setDuration(v: string | number) {
+  const cur = trial.form.exercise
+  if (!cur || v === '' || v === null || v === undefined) return
+  const n = Number(v)
+  if (!Number.isFinite(n)) return
+  trial.setExercise({ ...cur, durationMin: n })
+}
+const stepperKey = ref(0)
+/** 输入框清空后失焦：把显示恢复成仓库里的时长（清空不改值） */
+function onStepperBlur(e: Event) {
+  if ((e.target as HTMLInputElement | null)?.value === '') stepperKey.value++
+}
+function setOffset(v: 0 | 30 | 60) {
+  const cur = trial.form.exercise
+  if (cur) trial.setExercise({ ...cur, offsetMin: v })
+}
+async function removeExercise(id: string) {
+  try { await showConfirmDialog({ message: '删掉这条运动记录？' }) } catch { return }
+  try { await trial.deleteExercise(id) } catch { showFailToast('删除失败，请重试') }
+}
 
 async function onConfirm() {
   if (!canConfirm.value) return
@@ -167,10 +205,11 @@ async function onConfirm() {
     if (r.status !== 'ok') return
     const units = trial.form.units
     const advice = r.carbAdvice
-    if (!isBasal.value && Number.isFinite(units) && units > 0 && !carbsKnown.value
-      && advice?.kind === 'range' && advice.low > 0) {
-      const grams = round5((advice.low + advice.high) / 2)
-      const choice = await askNoFood(grams)
+    const exerciseOnly = !isBasal.value && units === 0 && !!trial.form.exercise
+    if (!isBasal.value && !carbsKnown.value && advice?.kind === 'range' && advice.low > 0
+      && ((Number.isFinite(units) && units > 0) || exerciseOnly)) {
+      const grams = adviceGrams(advice.low, advice.high)
+      const choice = await askNoFood(grams, exerciseOnly)
       if (choice === 'cancel') return
       // 选择期间结果可能已失效（例如血糖过时被清空）：什么都不改、不记录
       if (result.value.status !== 'ok') return
@@ -268,6 +307,46 @@ const deviation = computed(() => {
       </template>
     </section>
 
+    <section class="card exercise">
+      <div v-for="e in trial.recentExercises" :key="e.id" class="row logged">
+        <span class="logged-text">已记：{{ fmtTime(e.time) }} {{ KIND_LABEL[e.kind] }} {{ e.durationMin }} 分钟（已算进预测）</span>
+        <button type="button" class="link" @click="removeExercise(e.id)">没去，删掉</button>
+      </div>
+      <div class="row"><span class="lbl">准备运动</span>
+        <div class="seg">
+          <button type="button" :class="{ on: !exercise }" @click="pickExercise(undefined)">不运动</button>
+          <button type="button" :class="{ on: exercise?.kind === 'walk' }" @click="pickExercise('walk')">走路</button>
+          <button type="button" :class="{ on: exercise?.kind === 'jog' }" @click="pickExercise('jog')">慢跑</button>
+        </div>
+      </div>
+      <template v-if="exercise">
+        <div class="row"><span class="lbl">多长时间</span>
+          <div class="seg">
+            <button
+              v-for="d in DURATIONS" :key="d" type="button" :class="{ on: exercise.durationMin === d }"
+              @click="setDuration(d)"
+            >{{ d }}</button>
+          </div>
+          <van-stepper
+            :key="stepperKey" :model-value="exercise.durationMin" :step="5" :min="5" :max="180" integer allow-empty
+            aria-label="运动分钟数" @update:model-value="setDuration" @blur="onStepperBlur"
+          />
+          <span class="unit">分钟</span>
+        </div>
+        <div class="row"><span class="lbl">什么时候</span>
+          <div class="seg">
+            <button
+              v-for="o in OFFSETS" :key="o.v" type="button" :class="{ on: exercise.offsetMin === o.v }"
+              @click="setOffset(o.v)"
+            >{{ o.t }}</button>
+          </div>
+        </div>
+        <div v-if="trial.exerciseOverlap" class="hint overlap">
+          和已记录的 {{ fmtTime(trial.exerciseOverlap.time) }} {{ KIND_LABEL[trial.exerciseOverlap.kind] }}时间重叠，会算两次
+        </div>
+      </template>
+    </section>
+
     <section v-if="loadFailed" class="card">
       <div class="error">记录加载失败，请刷新</div>
     </section>
@@ -296,7 +375,7 @@ const deviation = computed(() => {
           <button type="button" :class="{ on: chartTab === 'bg' }" @click="chartTab = 'bg'">预测血糖</button>
           <button type="button" :class="{ on: chartTab === 'insulin' }" @click="chartTab = 'insulin'">胰岛素作用曲线</button>
         </div>
-        <BgChart v-if="chartTab === 'bg'" :points="ok.prediction.points" :targets="profile.targets" :min="ok.prediction.min" />
+        <BgChart v-if="chartTab === 'bg'" :points="ok.prediction.points" :targets="profile.targets" :min="ok.prediction.min" :exercises="trial.exerciseSpans" />
         <InsulinChart
           v-else :series="trial.insulinSeriesWithoutPlan ?? ok.insulinSeries"
           :planned-series="trial.insulinSeriesWithoutPlan ? ok.insulinSeries : undefined" :now="trial.now"
@@ -328,6 +407,11 @@ const deviation = computed(() => {
 .dose-row .van-stepper { flex: none; }
 .select { flex: 1 1 0; min-width: 0; min-height: 44px; border: 1px solid var(--c-border); border-radius: 8px; background: var(--c-card); font-size: 15px; padding: 0 6px; }
 .unit { color: var(--c-text-2); white-space: nowrap; }
+.logged { justify-content: space-between; flex-wrap: nowrap; }
+.logged-text { font-size: 14px; color: var(--c-text-2); min-width: 0; }
+.link { flex: none; min-height: 44px; border: 0; background: none; color: var(--c-primary); font-size: 14px; padding: 0 4px; }
+.overlap { color: var(--c-hypo-text); }
+.exercise .seg button { padding: 0 10px; }
 .iob { padding: 4px 0; color: var(--c-primary); font-size: 14px; }
 .hint { padding: 4px 0 8px; color: var(--c-text-2); }
 .slow-cue { padding: 0 0 8px; font-size: 13px; color: var(--c-text-2); }
