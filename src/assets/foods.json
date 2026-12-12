@@ -212,6 +212,11 @@
     "absorptionMin": 180,
     "builtin": true,
     "category": "主食",
+    "aliases": [
+      "苞米",
+      "苞谷",
+      "玉米棒"
+    ],
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/292.html）：玉米（鲜） 碳水化合物 22.8 g/100 g；份量按 92 g 计"
   },
   {
@@ -223,6 +228,13 @@
     "absorptionMin": 180,
     "builtin": true,
     "category": "主食",
+    "aliases": [
+      "地瓜",
+      "番薯",
+      "甘薯",
+      "红苕",
+      "山芋"
+    ],
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/316.html）：甘薯（红心） 碳水化合物 24.7 g/100 g；份量按 180 g 计"
   },
   {
@@ -234,6 +246,10 @@
     "absorptionMin": 180,
     "builtin": true,
     "category": "主食",
+    "aliases": [
+      "马铃薯",
+      "洋芋"
+    ],
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/313.html）：马铃薯 碳水化合物 17.2 g/100 g；份量按 150 g 计"
   },
   {
@@ -245,6 +261,10 @@
     "absorptionMin": 180,
     "builtin": true,
     "category": "主食",
+    "aliases": [
+      "淮山",
+      "怀山药"
+    ],
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/525.html）：山药（鲜） 碳水化合物 12.4 g/100 g；份量按 150 g 计"
   },
   {
@@ -567,6 +587,12 @@
     "absorptionMin": 180,
     "builtin": true,
     "category": "菜",
+    "aliases": [
+      "番茄",
+      "鸡蛋",
+      "番茄炒蛋",
+      "西红柿炒鸡蛋"
+    ],
     "hint": "做得偏甜，可以另外加\"白糖 1 勺\"",
     "source": "按常见做法估算：每份生料 番茄 150 g、鸡蛋 75 g（约 1.5 个，去壳）、白糖 3 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/405.html 番茄 4.0 g/100 g；nlc.chinanutri.cn/fq/foodinfo/978.html 鸡蛋（均值） 2.8 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1448.html 白砂糖 99.9 g/100 g）"
   },
@@ -579,6 +605,11 @@
     "absorptionMin": 180,
     "builtin": true,
     "category": "菜",
+    "aliases": [
+      "土豆",
+      "马铃薯",
+      "洋芋"
+    ],
     "source": "按常见做法估算：每份生料 土豆 150 g、青椒 20 g、醋 10 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/313.html 马铃薯 17.2 g/100 g；nlc.chinanutri.cn/fq/foodinfo/410.html 甜椒（柿子椒） 5.4 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1520.html 醋（均值） 4.9 g/100 g）"
   },
   {
@@ -590,6 +621,12 @@
     "absorptionMin": 180,
     "builtin": true,
     "category": "菜",
+    "aliases": [
+      "土豆",
+      "马铃薯",
+      "茄子",
+      "青椒"
+    ],
     "rich": true,
     "hint": "做得偏甜，可以另外加\"白糖 1 勺\"",
     "source": "按常见做法估算：每份生料 土豆 70 g、茄子 100 g、青椒 40 g、淀粉 5 g（茄子裹粉与勾芡）、白糖 2 g、食用油约 20 g（过油后吸附）；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/313.html 马铃薯 17.2 g/100 g；nlc.chinanutri.cn/fq/foodinfo/402.html 茄子（均值） 4.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/410.html 甜椒（柿子椒） 5.4 g/100 g；nlc.chinanutri.cn/fq/foodinfo/320.html 玉米淀粉 85.0 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1448.html 白砂糖 99.9 g/100 g）"
@@ -603,6 +640,13 @@
     "absorptionMin": 180,
     "builtin": true,
     "category": "菜",
+    "aliases": [
+      "青椒",
+      "柿子椒",
+      "甜椒",
+      "猪肉",
+      "肉丝"
+    ],
     "source": "按常见做法估算：每份生料 青椒 120 g、猪瘦肉 70 g、淀粉 3 g（上浆）；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/410.html 甜椒（柿子椒） 5.4 g/100 g；nlc.chinanutri.cn/fq/foodinfo/788.html 猪肉（瘦） 1.5 g/100 g；nlc.chinanutri.cn/fq/foodinfo/320.html 玉米淀粉 85.0 g/100 g）"
   },
   {
@@ -614,6 +658,11 @@
     "absorptionMin": 180,
     "builtin": true,
     "category": "菜",
+    "aliases": [
+      "猪肉",
+      "肉丝",
+      "木耳"
+    ],
     "rich": true,
     "hint": "做得偏甜，可以另外加\"白糖 1 勺\"",
     "source": "按常见做法估算：每份生料 猪瘦肉 80 g、胡萝卜 30 g、水发木耳 30 g、青椒 30 g、郫县豆瓣 10 g、白糖 6 g、醋 6 g、淀粉 6 g（上浆 3 g + 碗汁 3 g）、蒜 5 g、姜 3 g、葱 5 g、食用油约 15 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/788.html 猪肉（瘦） 1.5 g/100 g；nlc.chinanutri.cn/fq/foodinfo/380.html 胡萝卜（红） 8.8 g/100 g；nlc.chinanutri.cn/fq/foodinfo/580.html 木耳（水发） 6.0 g/100 g；nlc.chinanutri.cn/fq/foodinfo/410.html 甜椒（柿子椒） 5.4 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1529.html 郫县辣酱 24.8 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1448.html 白砂糖 99.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1520.html 醋（均值） 4.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/320.html 玉米淀粉 85.0 g/100 g；nlc.chinanutri.cn/fq/foodinfo/436.html 大蒜 27.6 g/100 g；nlc.chinanutri.cn/fq/foodinfo/528.html 姜 10.3 g/100 g；nlc.chinanutri.cn/fq/foodinfo/441.html 大葱 6.5 g/100 g）"
@@ -627,6 +676,12 @@
     "absorptionMin": 180,
     "builtin": true,
     "category": "菜",
+    "aliases": [
+      "鸡肉",
+      "鸡胸肉",
+      "花生",
+      "宫爆鸡丁"
+    ],
     "rich": true,
     "hint": "做得偏甜，可以另外加\"白糖 1 勺\"",
     "source": "按常见做法估算：每份生料 鸡胸肉 100 g、炸花生米 20 g、葱段 20 g、白糖 6 g、醋 6 g、淀粉 5 g（上浆 2 g + 碗汁 3 g）、蒜 5 g、姜 3 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/880.html 鸡胸脯肉 2.5 g/100 g；nlc.chinanutri.cn/fq/foodinfo/778.html 花生仁（油炸） 26.2 g/100 g；nlc.chinanutri.cn/fq/foodinfo/441.html 大葱 6.5 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1448.html 白砂糖 99.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1520.html 醋（均值） 4.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/320.html 玉米淀粉 85.0 g/100 g；nlc.chinanutri.cn/fq/foodinfo/436.html 大蒜 27.6 g/100 g；nlc.chinanutri.cn/fq/foodinfo/528.html 姜 10.3 g/100 g）"
@@ -640,6 +695,11 @@
     "absorptionMin": 180,
     "builtin": true,
     "category": "菜",
+    "aliases": [
+      "排骨",
+      "小排",
+      "猪肉"
+    ],
     "rich": true,
     "hint": "做得偏甜，可以另外加\"白糖 1 勺\"",
     "source": "按常见做法估算：每份生料 排骨 150 g（带骨，按可食部 72% 计 108 g）、白糖 12 g、醋 15 g、酱油 8 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/794.html 猪小排 0.7 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1448.html 白砂糖 99.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1520.html 醋（均值） 4.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1518.html 酱油（均值） 10.1 g/100 g）"
@@ -653,6 +713,10 @@
     "absorptionMin": 180,
     "builtin": true,
     "category": "菜",
+    "aliases": [
+      "五花肉",
+      "猪肉"
+    ],
     "rich": true,
     "hint": "做得偏甜，可以另外加\"白糖 1 勺\"",
     "source": "按常见做法估算：每份生料 五花肉 150 g、冰糖 10 g、老抽 5 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/786.html 猪肉（奶面，硬五花） 2.2 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1450.html 冰糖 99.3 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1581.html 老抽 23.8 g/100 g）"
@@ -666,6 +730,12 @@
     "absorptionMin": 180,
     "builtin": true,
     "category": "菜",
+    "aliases": [
+      "五花肉",
+      "猪肉",
+      "蒜苗",
+      "青蒜"
+    ],
     "rich": true,
     "hint": "做得偏甜，可以另外加\"白糖 1 勺\"",
     "source": "按常见做法估算：每份生料 五花肉 100 g、蒜苗 60 g（青蒜）、青椒 30 g、郫县豆瓣 10 g、甜面酱 8 g、白糖 2 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/786.html 猪肉（奶面，硬五花） 2.2 g/100 g；nlc.chinanutri.cn/fq/foodinfo/437.html 青蒜 6.2 g/100 g；nlc.chinanutri.cn/fq/foodinfo/410.html 甜椒（柿子椒） 5.4 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1529.html 郫县辣酱 24.8 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1527.html 甜面酱 28.5 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1448.html 白砂糖 99.9 g/100 g）"
@@ -679,6 +749,11 @@
     "absorptionMin": 180,
     "builtin": true,
     "category": "菜",
+    "aliases": [
+      "鸡翅",
+      "翅中",
+      "鸡肉"
+    ],
     "rich": true,
     "hint": "做得偏甜，可以另外加\"白糖 1 勺\"",
     "source": "按常见做法估算：每份生料 鸡翅 150 g（带骨，按可食部 69% 计 103.5 g）、可乐 100 g（约 1/3 罐）、老抽 5 g、姜 5 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/881.html 鸡翅 4.6 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1367.html 可口可乐 10.7 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1581.html 老抽 23.8 g/100 g；nlc.chinanutri.cn/fq/foodinfo/528.html 姜 10.3 g/100 g）"
@@ -692,6 +767,10 @@
     "absorptionMin": 180,
     "builtin": true,
     "category": "菜",
+    "aliases": [
+      "茄子",
+      "油焖茄子"
+    ],
     "rich": true,
     "hint": "做得偏甜，可以另外加\"白糖 1 勺\"",
     "source": "按常见做法估算：每份生料 茄子 200 g、淀粉 8 g（裹粉）、白糖 5 g、老抽 3 g、蒜 8 g、食用油约 20 g（过油后吸附）；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/402.html 茄子（均值） 4.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/320.html 玉米淀粉 85.0 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1448.html 白砂糖 99.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1581.html 老抽 23.8 g/100 g；nlc.chinanutri.cn/fq/foodinfo/436.html 大蒜 27.6 g/100 g）"
@@ -705,6 +784,11 @@
     "absorptionMin": 180,
     "builtin": true,
     "category": "菜",
+    "aliases": [
+      "豆腐",
+      "猪肉末",
+      "肉末"
+    ],
     "rich": true,
     "source": "按常见做法估算：每份生料 豆腐 150 g、猪肉末 25 g、郫县豆瓣 10 g、豆豉 3 g、淀粉 4 g（勾芡）、蒜 3 g、食用油约 15 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/333.html 豆腐（均值） 4.2 g/100 g；nlc.chinanutri.cn/fq/foodinfo/779.html 猪肉（肥瘦，均值） 2.4 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1529.html 郫县辣酱 24.8 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1572.html 五香豆豉 39.7 g/100 g；nlc.chinanutri.cn/fq/foodinfo/320.html 玉米淀粉 85.0 g/100 g；nlc.chinanutri.cn/fq/foodinfo/436.html 大蒜 27.6 g/100 g）"
   },
@@ -717,6 +801,13 @@
     "absorptionMin": 180,
     "builtin": true,
     "category": "菜",
+    "aliases": [
+      "小白菜",
+      "油菜",
+      "上海青",
+      "青江菜",
+      "小油菜"
+    ],
     "source": "按常见做法估算：每份生料 青菜 200 g（油菜/上海青）、蒜 5 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/457.html 油菜 3.8 g/100 g；nlc.chinanutri.cn/fq/foodinfo/436.html 大蒜 27.6 g/100 g）"
   },
   {
@@ -728,6 +819,12 @@
     "absorptionMin": 180,
     "builtin": true,
     "category": "菜",
+    "aliases": [
+      "大白菜",
+      "白菜",
+      "黄芽菜",
+      "醋熘白菜"
+    ],
     "hint": "做得偏甜，可以另外加\"白糖 1 勺\"",
     "source": "按常见做法估算：每份生料 大白菜 200 g、醋 10 g、白糖 5 g、淀粉 3 g（勾芡）；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/450.html 大白菜（均值） 3.2 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1520.html 醋（均值） 4.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1448.html 白砂糖 99.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/320.html 玉米淀粉 85.0 g/100 g）"
   },
@@ -740,6 +837,12 @@
     "absorptionMin": 180,
     "builtin": true,
     "category": "菜",
+    "aliases": [
+      "五花肉",
+      "猪肉",
+      "粉条",
+      "大白菜"
+    ],
     "rich": true,
     "source": "按常见做法估算：每份生料 五花肉 70 g、干粉条 35 g、大白菜 60 g、老抽 5 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/786.html 猪肉（奶面，硬五花） 2.2 g/100 g；nlc.chinanutri.cn/fq/foodinfo/325.html 粉条 84.2 g/100 g；nlc.chinanutri.cn/fq/foodinfo/450.html 大白菜（均值） 3.2 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1581.html 老抽 23.8 g/100 g）"
   },
@@ -752,6 +855,13 @@
     "absorptionMin": 180,
     "builtin": true,
     "category": "菜",
+    "aliases": [
+      "牛肉",
+      "牛腩",
+      "土豆",
+      "马铃薯",
+      "洋芋"
+    ],
     "rich": true,
     "hint": "做得偏甜，可以另外加\"白糖 1 勺\"",
     "source": "按常见做法估算：每份生料 牛腩 120 g、土豆 100 g、胡萝卜 30 g、冰糖 3 g、老抽 3 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/824.html 牛肉（腑肋） Tr（未检出，按 0 计）；nlc.chinanutri.cn/fq/foodinfo/313.html 马铃薯 17.2 g/100 g；nlc.chinanutri.cn/fq/foodinfo/380.html 胡萝卜（红） 8.8 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1450.html 冰糖 99.3 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1581.html 老抽 23.8 g/100 g）"
@@ -765,6 +875,13 @@
     "absorptionMin": 180,
     "builtin": true,
     "category": "菜",
+    "aliases": [
+      "番茄",
+      "西红柿",
+      "牛腩",
+      "牛肉",
+      "西红柿牛腩"
+    ],
     "rich": true,
     "hint": "做得偏甜，可以另外加\"白糖 1 勺\"",
     "source": "按常见做法估算：每份生料 牛腩 125 g、番茄 125 g、洋葱 25 g、番茄酱 8 g、白糖 3 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/824.html 牛肉（腑肋） Tr（未检出，按 0 计）；nlc.chinanutri.cn/fq/foodinfo/405.html 番茄 4.0 g/100 g；nlc.chinanutri.cn/fq/foodinfo/444.html 洋葱 9.0 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1539.html 番茄酱 16.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1448.html 白砂糖 99.9 g/100 g）"
@@ -778,6 +895,11 @@
     "absorptionMin": 180,
     "builtin": true,
     "category": "菜",
+    "aliases": [
+      "鲈鱼",
+      "鱼肉",
+      "清蒸鲈鱼"
+    ],
     "rich": true,
     "source": "按常见做法估算：每份生料 鲈鱼肉 150 g（可食部）、酱油 10 g、葱 10 g、姜 5 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/1050.html 鲈鱼 Tr（未检出，按 0 计）；nlc.chinanutri.cn/fq/foodinfo/1518.html 酱油（均值） 10.1 g/100 g；nlc.chinanutri.cn/fq/foodinfo/441.html 大葱 6.5 g/100 g；nlc.chinanutri.cn/fq/foodinfo/528.html 姜 10.3 g/100 g）"
   },
@@ -790,6 +912,11 @@
     "absorptionMin": 180,
     "builtin": true,
     "category": "菜",
+    "aliases": [
+      "草鱼",
+      "鱼肉",
+      "红烧草鱼"
+    ],
     "rich": true,
     "hint": "做得偏甜，可以另外加\"白糖 1 勺\"",
     "source": "按常见做法估算：每份生料 草鱼肉 150 g（可食部）、白糖 5 g、老抽 5 g、葱 10 g、姜 5 g、蒜 5 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/1003.html 草鱼 Tr（未检出，按 0 计）；nlc.chinanutri.cn/fq/foodinfo/1448.html 白砂糖 99.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1581.html 老抽 23.8 g/100 g；nlc.chinanutri.cn/fq/foodinfo/441.html 大葱 6.5 g/100 g；nlc.chinanutri.cn/fq/foodinfo/528.html 姜 10.3 g/100 g；nlc.chinanutri.cn/fq/foodinfo/436.html 大蒜 27.6 g/100 g）"
@@ -803,6 +930,11 @@
     "absorptionMin": 180,
     "builtin": true,
     "category": "菜",
+    "aliases": [
+      "韭菜",
+      "鸡蛋",
+      "韭菜炒鸡蛋"
+    ],
     "rich": true,
     "source": "按常见做法估算：每份生料 韭菜 125 g、鸡蛋 75 g（约 1.5 个，去壳）；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/445.html 韭菜 4.6 g/100 g；nlc.chinanutri.cn/fq/foodinfo/978.html 鸡蛋（均值） 2.8 g/100 g）"
   },
@@ -815,6 +947,11 @@
     "absorptionMin": 180,
     "builtin": true,
     "category": "菜",
+    "aliases": [
+      "黄瓜",
+      "拍黄瓜",
+      "青瓜"
+    ],
     "hint": "做得偏甜，可以另外加\"白糖 1 勺\"",
     "source": "按常见做法估算：每份生料 黄瓜 150 g、蒜 6 g、醋 10 g、白糖 2 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/422.html 黄瓜 2.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/436.html 大蒜 27.6 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1520.html 醋（均值） 4.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1448.html 白砂糖 99.9 g/100 g）"
   },
@@ -827,6 +964,13 @@
     "absorptionMin": 180,
     "builtin": true,
     "category": "菜",
+    "aliases": [
+      "排骨",
+      "土豆",
+      "马铃薯",
+      "洋芋",
+      "猪肉"
+    ],
     "rich": true,
     "hint": "做得偏甜，可以另外加\"白糖 1 勺\"",
     "source": "按常见做法估算：每份生料 排骨 150 g（带骨，按可食部 72% 计 108 g）、土豆 100 g、冰糖 5 g、老抽 5 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/794.html 猪小排 0.7 g/100 g；nlc.chinanutri.cn/fq/foodinfo/313.html 马铃薯 17.2 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1450.html 冰糖 99.3 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1581.html 老抽 23.8 g/100 g）"
@@ -840,6 +984,11 @@
     "absorptionMin": 180,
     "builtin": true,
     "category": "菜",
+    "aliases": [
+      "西兰花",
+      "西蓝花",
+      "青花菜"
+    ],
     "source": "按常见做法估算：每份生料 西兰花 200 g、蒜 10 g、淀粉 2 g（勾薄芡）；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/465.html 西兰花 4.3 g/100 g；nlc.chinanutri.cn/fq/foodinfo/436.html 大蒜 27.6 g/100 g；nlc.chinanutri.cn/fq/foodinfo/320.html 玉米淀粉 85.0 g/100 g）"
   },
   {
@@ -851,6 +1000,11 @@
     "absorptionMin": 180,
     "builtin": true,
     "category": "菜",
+    "aliases": [
+      "豆芽",
+      "绿豆芽",
+      "豆芽菜"
+    ],
     "source": "按常见做法估算：每份生料 绿豆芽 200 g、葱 5 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/400.html 绿豆芽 2.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/441.html 大葱 6.5 g/100 g）"
   },
   {
@@ -862,6 +1016,13 @@
     "absorptionMin": 180,
     "builtin": true,
     "category": "菜",
+    "aliases": [
+      "木樨肉",
+      "猪肉",
+      "鸡蛋",
+      "木耳",
+      "黄瓜"
+    ],
     "rich": true,
     "source": "按常见做法估算：每份生料 猪瘦肉 60 g、鸡蛋 50 g（约 1 个，去壳）、水发木耳 40 g、黄瓜 50 g、淀粉 3 g（上浆）、葱 5 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/788.html 猪肉（瘦） 1.5 g/100 g；nlc.chinanutri.cn/fq/foodinfo/978.html 鸡蛋（均值） 2.8 g/100 g；nlc.chinanutri.cn/fq/foodinfo/580.html 木耳（水发） 6.0 g/100 g；nlc.chinanutri.cn/fq/foodinfo/422.html 黄瓜 2.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/320.html 玉米淀粉 85.0 g/100 g；nlc.chinanutri.cn/fq/foodinfo/441.html 大葱 6.5 g/100 g）"
   },
@@ -874,6 +1035,12 @@
     "absorptionMin": 180,
     "builtin": true,
     "category": "菜",
+    "aliases": [
+      "茄子",
+      "猪肉末",
+      "肉末",
+      "肉沫茄子"
+    ],
     "rich": true,
     "hint": "做得偏甜，可以另外加\"白糖 1 勺\"",
     "source": "按常见做法估算：每份生料 茄子 200 g、猪肉末 40 g、郫县豆瓣 8 g、白糖 3 g、淀粉 3 g（勾芡）、蒜 5 g、食用油约 20 g（茄子吸油）；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/402.html 茄子（均值） 4.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/779.html 猪肉（肥瘦，均值） 2.4 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1529.html 郫县辣酱 24.8 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1448.html 白砂糖 99.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/320.html 玉米淀粉 85.0 g/100 g；nlc.chinanutri.cn/fq/foodinfo/436.html 大蒜 27.6 g/100 g）"
@@ -887,6 +1054,11 @@
     "absorptionMin": 180,
     "builtin": true,
     "category": "菜",
+    "aliases": [
+      "四季豆",
+      "豆角",
+      "干煸四季豆"
+    ],
     "rich": true,
     "source": "按常见做法估算：每份生料 四季豆 200 g、猪肉末 20 g、蒜 5 g、食用油约 20 g（煸炒后吸附）；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/392.html 四季豆 5.7 g/100 g；nlc.chinanutri.cn/fq/foodinfo/779.html 猪肉（肥瘦，均值） 2.4 g/100 g；nlc.chinanutri.cn/fq/foodinfo/436.html 大蒜 27.6 g/100 g）"
   },
@@ -899,6 +1071,11 @@
     "absorptionMin": 180,
     "builtin": true,
     "category": "菜",
+    "aliases": [
+      "鸡蛋",
+      "鸡蛋羹",
+      "水蒸蛋"
+    ],
     "source": "按常见做法估算：每份生料 鸡蛋 50 g（1 个，去壳）、温水 100 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/978.html 鸡蛋（均值） 2.8 g/100 g）"
   },
   {
@@ -910,6 +1087,11 @@
     "absorptionMin": 180,
     "builtin": true,
     "category": "菜",
+    "aliases": [
+      "大白菜",
+      "白菜",
+      "豆腐"
+    ],
     "source": "按常见做法估算：每份生料 大白菜 150 g、豆腐 100 g、葱 5 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/450.html 大白菜（均值） 3.2 g/100 g；nlc.chinanutri.cn/fq/foodinfo/333.html 豆腐（均值） 4.2 g/100 g；nlc.chinanutri.cn/fq/foodinfo/441.html 大葱 6.5 g/100 g）"
   },
   {
@@ -921,6 +1103,10 @@
     "absorptionMin": 180,
     "builtin": true,
     "category": "菜",
+    "aliases": [
+      "山药",
+      "淮山"
+    ],
     "source": "按常见做法估算：每份生料 山药 150 g、胡萝卜 20 g、水发木耳 20 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/525.html 山药（鲜） 12.4 g/100 g；nlc.chinanutri.cn/fq/foodinfo/380.html 胡萝卜（红） 8.8 g/100 g；nlc.chinanutri.cn/fq/foodinfo/580.html 木耳（水发） 6.0 g/100 g）"
   },
   {
@@ -932,8 +1118,712 @@
     "absorptionMin": 180,
     "builtin": true,
     "category": "菜",
+    "aliases": [
+      "玉米",
+      "苞米",
+      "排骨",
+      "猪肉"
+    ],
     "rich": true,
     "source": "按常见做法估算：每份生料 排骨 100 g（带骨，按可食部 72% 计 72 g）、鲜玉米 60 g（可食部，约 2/3 根）、胡萝卜 30 g、汤 150 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/794.html 猪小排 0.7 g/100 g；nlc.chinanutri.cn/fq/foodinfo/292.html 玉米（鲜） 22.8 g/100 g；nlc.chinanutri.cn/fq/foodinfo/380.html 胡萝卜（红） 8.8 g/100 g）"
+  },
+  {
+    "id": "garlic-spinach",
+    "name": "蒜蓉菠菜",
+    "unit": "份",
+    "portionDesc": "1 人份，约 150 克",
+    "carbsPerPortion": 11.2,
+    "absorptionMin": 180,
+    "builtin": true,
+    "category": "菜",
+    "aliases": [
+      "菠菜",
+      "清炒菠菜",
+      "赤根菜"
+    ],
+    "source": "按常见做法估算：每份生料 菠菜 200 g、蒜 8 g、食用油约 8 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/473.html 菠菜 4.5 g/100 g；nlc.chinanutri.cn/fq/foodinfo/436.html 大蒜 27.6 g/100 g）"
+  },
+  {
+    "id": "garlic-lettuce",
+    "name": "蒜蓉生菜",
+    "unit": "份",
+    "portionDesc": "1 人份，约 150 克",
+    "carbsPerPortion": 6.2,
+    "absorptionMin": 180,
+    "builtin": true,
+    "category": "菜",
+    "aliases": [
+      "生菜",
+      "球生菜",
+      "清炒生菜"
+    ],
+    "source": "按常见做法估算：每份生料 生菜 200 g、蒜 8 g、生抽 5 g、食用油约 8 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/483.html 生菜（叶用莴苣） 2.0 g/100 g；nlc.chinanutri.cn/fq/foodinfo/436.html 大蒜 27.6 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1611.html 生抽 0.0 g/100 g）"
+  },
+  {
+    "id": "youmai-lettuce",
+    "name": "清炒油麦菜",
+    "unit": "份",
+    "portionDesc": "1 人份，约 150 克",
+    "carbsPerPortion": 5.6,
+    "absorptionMin": 180,
+    "builtin": true,
+    "category": "菜",
+    "aliases": [
+      "油麦菜",
+      "莜麦菜",
+      "蒜蓉油麦菜"
+    ],
+    "source": "按常见做法估算：每份生料 油麦菜 200 g、蒜 5 g、食用油约 8 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/482.html 生菜（牛俐，油麦菜） 2.1 g/100 g；nlc.chinanutri.cn/fq/foodinfo/436.html 大蒜 27.6 g/100 g）"
+  },
+  {
+    "id": "garlic-water-spinach",
+    "name": "蒜蓉空心菜",
+    "unit": "份",
+    "portionDesc": "1 人份，约 150 克",
+    "carbsPerPortion": 9.4,
+    "absorptionMin": 180,
+    "builtin": true,
+    "category": "菜",
+    "aliases": [
+      "空心菜",
+      "蕹菜",
+      "通菜",
+      "藤藤菜"
+    ],
+    "source": "按常见做法估算：每份生料 空心菜 200 g、蒜 8 g、食用油约 8 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/493.html 蕹菜（空心菜） 3.6 g/100 g；nlc.chinanutri.cn/fq/foodinfo/436.html 大蒜 27.6 g/100 g）"
+  },
+  {
+    "id": "superior-soup-baby-cabbage",
+    "name": "上汤娃娃菜",
+    "unit": "份",
+    "portionDesc": "1 人份，约 300 克（含汤）",
+    "carbsPerPortion": 8.0,
+    "absorptionMin": 180,
+    "builtin": true,
+    "category": "菜",
+    "aliases": [
+      "娃娃菜",
+      "皮蛋",
+      "松花蛋",
+      "火腿"
+    ],
+    "source": "按常见做法估算：每份生料 娃娃菜 200 g、皮蛋 25 g（约半个，去壳）、火腿 15 g、蒜 5 g、汤 100 g、食用油约 5 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/461.html 娃娃菜 2.4 g/100 g；nlc.chinanutri.cn/fq/foodinfo/994.html 松花蛋（鸭蛋，皮蛋） 4.5 g/100 g；nlc.chinanutri.cn/fq/foodinfo/821.html 火腿 4.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/436.html 大蒜 27.6 g/100 g）"
+  },
+  {
+    "id": "blanched-choy-sum",
+    "name": "白灼菜心",
+    "unit": "份",
+    "portionDesc": "1 人份，约 190 克",
+    "carbsPerPortion": 9.4,
+    "absorptionMin": 180,
+    "builtin": true,
+    "category": "菜",
+    "aliases": [
+      "菜心",
+      "菜薹",
+      "白菜薹",
+      "广东菜心"
+    ],
+    "source": "按常见做法估算：每份生料 菜心 200 g、生抽 10 g、蒜 5 g、食用油约 5 g（淋热油）；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/453.html 白菜薹（菜心） 4.0 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1611.html 生抽 0.0 g/100 g；nlc.chinanutri.cn/fq/foodinfo/436.html 大蒜 27.6 g/100 g）"
+  },
+  {
+    "id": "stir-fried-crown-daisy",
+    "name": "清炒茼蒿",
+    "unit": "份",
+    "portionDesc": "1 人份，约 150 克",
+    "carbsPerPortion": 9.2,
+    "absorptionMin": 180,
+    "builtin": true,
+    "category": "菜",
+    "aliases": [
+      "茼蒿",
+      "蓬蒿",
+      "蒿子秆",
+      "皇帝菜"
+    ],
+    "source": "按常见做法估算：每份生料 茼蒿 200 g、蒜 5 g、食用油约 8 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/488.html 茼蒿 3.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/436.html 大蒜 27.6 g/100 g）"
+  },
+  {
+    "id": "garlic-amaranth",
+    "name": "蒜蓉苋菜",
+    "unit": "份",
+    "portionDesc": "1 人份，约 150 克",
+    "carbsPerPortion": 14.0,
+    "absorptionMin": 180,
+    "builtin": true,
+    "category": "菜",
+    "aliases": [
+      "苋菜",
+      "红苋菜",
+      "米苋",
+      "汗菜"
+    ],
+    "source": "按常见做法估算：每份生料 红苋菜 200 g、蒜 8 g、食用油约 8 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/487.html 苋菜（紫，红苋） 5.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/436.html 大蒜 27.6 g/100 g）"
+  },
+  {
+    "id": "stir-fried-gai-lan",
+    "name": "清炒芥蓝",
+    "unit": "份",
+    "portionDesc": "1 人份，约 180 克",
+    "carbsPerPortion": 6.6,
+    "absorptionMin": 180,
+    "builtin": true,
+    "category": "菜",
+    "aliases": [
+      "芥蓝",
+      "芥兰"
+    ],
+    "source": "按常见做法估算：每份生料 芥蓝 200 g、蒜 5 g、食用油约 8 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/468.html 芥蓝 2.6 g/100 g；nlc.chinanutri.cn/fq/foodinfo/436.html 大蒜 27.6 g/100 g）"
+  },
+  {
+    "id": "celery-pork",
+    "name": "芹菜炒肉丝",
+    "unit": "份",
+    "portionDesc": "1 人份，约 180 克",
+    "carbsPerPortion": 10.2,
+    "absorptionMin": 180,
+    "builtin": true,
+    "category": "菜",
+    "aliases": [
+      "芹菜",
+      "芹菜炒肉",
+      "猪肉",
+      "肉丝",
+      "旱芹"
+    ],
+    "source": "按常见做法估算：每份生料 芹菜 150 g（茎）、猪瘦肉 60 g、淀粉 3 g（上浆）、食用油约 10 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/480.html 芹菜茎 4.5 g/100 g；nlc.chinanutri.cn/fq/foodinfo/788.html 猪肉（瘦） 1.5 g/100 g；nlc.chinanutri.cn/fq/foodinfo/320.html 玉米淀粉 85.0 g/100 g）"
+  },
+  {
+    "id": "hand-torn-cabbage",
+    "name": "手撕包菜",
+    "unit": "份",
+    "portionDesc": "1 人份，约 180 克",
+    "carbsPerPortion": 10.8,
+    "absorptionMin": 180,
+    "builtin": true,
+    "category": "菜",
+    "aliases": [
+      "包菜",
+      "卷心菜",
+      "圆白菜",
+      "洋白菜",
+      "莲花白",
+      "甘蓝"
+    ],
+    "source": "按常见做法估算：每份生料 包菜 200 g、蒜 5 g、醋 5 g、食用油约 10 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/463.html 甘蓝（圆白菜，卷心菜） 4.6 g/100 g；nlc.chinanutri.cn/fq/foodinfo/436.html 大蒜 27.6 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1520.html 醋（均值） 4.9 g/100 g）"
+  },
+  {
+    "id": "purple-cabbage-salad",
+    "name": "凉拌紫甘蓝",
+    "unit": "份",
+    "portionDesc": "1 人份，约 170 克",
+    "carbsPerPortion": 14.2,
+    "absorptionMin": 180,
+    "builtin": true,
+    "category": "菜",
+    "aliases": [
+      "紫甘蓝",
+      "紫包菜",
+      "紫椰菜",
+      "红甘蓝"
+    ],
+    "hint": "做得偏甜，可以另外加\"白糖 1 勺\"",
+    "source": "按常见做法估算：每份生料 紫甘蓝 150 g、醋 10 g、白糖 3 g、蒜 5 g、食用油约 3 g（香油）；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/469.html 结球甘蓝（紫） 6.2 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1520.html 醋（均值） 4.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1448.html 白砂糖 99.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/436.html 大蒜 27.6 g/100 g）"
+  },
+  {
+    "id": "dry-pot-cauliflower",
+    "name": "干锅花菜",
+    "unit": "份",
+    "portionDesc": "1 人份，约 200 克",
+    "carbsPerPortion": 13.4,
+    "absorptionMin": 180,
+    "builtin": true,
+    "category": "菜",
+    "aliases": [
+      "花菜",
+      "菜花",
+      "花椰菜",
+      "五花肉",
+      "猪肉"
+    ],
+    "rich": true,
+    "source": "按常见做法估算：每份生料 菜花 200 g、五花肉 40 g、尖椒 20 g、蒜 8 g、食用油约 12 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/464.html 菜花（花椰菜） 4.6 g/100 g；nlc.chinanutri.cn/fq/foodinfo/786.html 猪肉（奶面，硬五花） 2.2 g/100 g；nlc.chinanutri.cn/fq/foodinfo/409.html 辣椒（青，尖） 5.8 g/100 g；nlc.chinanutri.cn/fq/foodinfo/436.html 大蒜 27.6 g/100 g）"
+  },
+  {
+    "id": "stir-fried-celtuce",
+    "name": "清炒莴笋丝",
+    "unit": "份",
+    "portionDesc": "1 人份，约 180 克",
+    "carbsPerPortion": 7.0,
+    "absorptionMin": 180,
+    "builtin": true,
+    "category": "菜",
+    "aliases": [
+      "莴笋",
+      "莴苣",
+      "青笋"
+    ],
+    "source": "按常见做法估算：每份生料 莴笋 200 g（去皮）、蒜 5 g、食用油约 8 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/491.html 莴笋 2.8 g/100 g；nlc.chinanutri.cn/fq/foodinfo/436.html 大蒜 27.6 g/100 g）"
+  },
+  {
+    "id": "garlic-scape-pork",
+    "name": "蒜薹炒肉",
+    "unit": "份",
+    "portionDesc": "1 人份，约 160 克（含蒜薹约 120 克）",
+    "carbsPerPortion": 20.9,
+    "absorptionMin": 180,
+    "builtin": true,
+    "category": "菜",
+    "aliases": [
+      "蒜薹",
+      "蒜苔",
+      "猪肉",
+      "肉丝"
+    ],
+    "source": "按常见做法估算：每份生料 蒜薹 120 g、猪瘦肉 50 g、淀粉 2 g（上浆）、食用油约 10 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/440.html 蒜苔 15.4 g/100 g；nlc.chinanutri.cn/fq/foodinfo/788.html 猪肉（瘦） 1.5 g/100 g；nlc.chinanutri.cn/fq/foodinfo/320.html 玉米淀粉 85.0 g/100 g）"
+  },
+  {
+    "id": "zucchini-egg",
+    "name": "西葫芦炒蛋",
+    "unit": "份",
+    "portionDesc": "1 人份，约 240 克",
+    "carbsPerPortion": 10.0,
+    "absorptionMin": 180,
+    "builtin": true,
+    "category": "菜",
+    "aliases": [
+      "西葫芦",
+      "角瓜",
+      "茭瓜",
+      "鸡蛋"
+    ],
+    "source": "按常见做法估算：每份生料 西葫芦 200 g、鸡蛋 75 g（约 1.5 个，去壳）、葱 5 g、食用油约 10 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/431.html 西葫芦 3.8 g/100 g；nlc.chinanutri.cn/fq/foodinfo/978.html 鸡蛋（均值） 2.8 g/100 g；nlc.chinanutri.cn/fq/foodinfo/441.html 大葱 6.5 g/100 g）"
+  },
+  {
+    "id": "braised-winter-melon",
+    "name": "红烧冬瓜",
+    "unit": "份",
+    "portionDesc": "1 人份，约 190 克",
+    "carbsPerPortion": 9.7,
+    "absorptionMin": 180,
+    "builtin": true,
+    "category": "菜",
+    "aliases": [
+      "冬瓜"
+    ],
+    "hint": "做得偏甜，可以另外加\"白糖 1 勺\"",
+    "source": "按常见做法估算：每份生料 冬瓜 200 g（去皮去瓤）、老抽 5 g、白糖 3 g、葱 5 g、食用油约 10 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/419.html 冬瓜 2.6 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1581.html 老抽 23.8 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1448.html 白砂糖 99.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/441.html 大葱 6.5 g/100 g）"
+  },
+  {
+    "id": "steamed-pumpkin",
+    "name": "蒸南瓜",
+    "unit": "份",
+    "portionDesc": "1 人份，约 200 克南瓜（去皮去瓤）",
+    "carbsPerPortion": 10.6,
+    "absorptionMin": 180,
+    "builtin": true,
+    "category": "菜",
+    "aliases": [
+      "南瓜",
+      "倭瓜",
+      "番瓜",
+      "老南瓜"
+    ],
+    "hint": "又粉又面的板栗南瓜请选\"蒸板栗南瓜\"",
+    "source": "按常见做法估算：每份生料 南瓜 200 g（去皮去瓤）、食用油 0 g（清蒸不放油）；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/426.html 南瓜（倭瓜，番瓜） 5.3 g/100 g）"
+  },
+  {
+    "id": "steamed-chestnut-pumpkin",
+    "name": "蒸板栗南瓜",
+    "unit": "份",
+    "portionDesc": "1 人份，约 200 克板栗南瓜（去皮去瓤）",
+    "carbsPerPortion": 17.6,
+    "absorptionMin": 180,
+    "builtin": true,
+    "category": "菜",
+    "aliases": [
+      "南瓜",
+      "栗面南瓜",
+      "栗子南瓜"
+    ],
+    "source": "按常见做法估算：每份生料 板栗南瓜 200 g（去皮去瓤）、食用油 0 g（清蒸不放油）；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/435.html 南瓜（栗面） 8.8 g/100 g）"
+  },
+  {
+    "id": "bitter-melon-egg",
+    "name": "苦瓜炒蛋",
+    "unit": "份",
+    "portionDesc": "1 人份，约 200 克",
+    "carbsPerPortion": 9.5,
+    "absorptionMin": 180,
+    "builtin": true,
+    "category": "菜",
+    "aliases": [
+      "苦瓜",
+      "凉瓜",
+      "癞瓜",
+      "鸡蛋"
+    ],
+    "source": "按常见做法估算：每份生料 苦瓜 150 g（去瓤）、鸡蛋 75 g（约 1.5 个，去壳）、食用油约 10 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/425.html 苦瓜 4.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/978.html 鸡蛋（均值） 2.8 g/100 g）"
+  },
+  {
+    "id": "luffa-egg",
+    "name": "丝瓜炒蛋",
+    "unit": "份",
+    "portionDesc": "1 人份，约 240 克",
+    "carbsPerPortion": 10.8,
+    "absorptionMin": 180,
+    "builtin": true,
+    "category": "菜",
+    "aliases": [
+      "丝瓜",
+      "水瓜",
+      "鸡蛋"
+    ],
+    "source": "按常见做法估算：每份生料 丝瓜 200 g（去皮）、鸡蛋 75 g（约 1.5 个，去壳）、葱 5 g、食用油约 10 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/429.html 丝瓜 4.2 g/100 g；nlc.chinanutri.cn/fq/foodinfo/978.html 鸡蛋（均值） 2.8 g/100 g；nlc.chinanutri.cn/fq/foodinfo/441.html 大葱 6.5 g/100 g）"
+  },
+  {
+    "id": "carrot-shreds",
+    "name": "清炒胡萝卜丝",
+    "unit": "份",
+    "portionDesc": "1 人份，约 150 克（用生胡萝卜约 150 克）",
+    "carbsPerPortion": 13.5,
+    "absorptionMin": 180,
+    "builtin": true,
+    "category": "菜",
+    "aliases": [
+      "胡萝卜",
+      "红萝卜",
+      "金笋",
+      "胡萝卜丝"
+    ],
+    "source": "按常见做法估算：每份生料 胡萝卜 150 g、葱 5 g、食用油约 10 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/380.html 胡萝卜（红） 8.8 g/100 g；nlc.chinanutri.cn/fq/foodinfo/441.html 大葱 6.5 g/100 g）"
+  },
+  {
+    "id": "radish-beef-brisket",
+    "name": "白萝卜炖牛腩",
+    "unit": "份",
+    "portionDesc": "1 人份，约 300 克（连汤）",
+    "carbsPerPortion": 8.3,
+    "absorptionMin": 180,
+    "builtin": true,
+    "category": "菜",
+    "aliases": [
+      "白萝卜",
+      "萝卜",
+      "牛腩",
+      "牛肉",
+      "萝卜炖牛腩"
+    ],
+    "source": "按常见做法估算：每份生料 牛腩 100 g、白萝卜 150 g、姜 5 g、葱 5 g、汤 100 g、食用油约 5 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/824.html 牛肉（腑肋） Tr（未检出，按 0 计）；nlc.chinanutri.cn/fq/foodinfo/371.html 白萝卜 5.0 g/100 g；nlc.chinanutri.cn/fq/foodinfo/528.html 姜 10.3 g/100 g；nlc.chinanutri.cn/fq/foodinfo/441.html 大葱 6.5 g/100 g）"
+  },
+  {
+    "id": "stir-fried-lotus-root",
+    "name": "清炒藕片",
+    "unit": "份",
+    "portionDesc": "1 人份，约 160 克（含藕片约 150 克）",
+    "carbsPerPortion": 25.2,
+    "absorptionMin": 180,
+    "builtin": true,
+    "category": "菜",
+    "aliases": [
+      "莲藕",
+      "藕",
+      "藕片",
+      "清炒莲藕"
+    ],
+    "source": "按常见做法估算：每份生料 藕 150 g（去皮）、葱 5 g、醋 5 g、食用油约 8 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/516.html 藕（莲藕） 16.4 g/100 g；nlc.chinanutri.cn/fq/foodinfo/441.html 大葱 6.5 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1520.html 醋（均值） 4.9 g/100 g）"
+  },
+  {
+    "id": "taro-pork",
+    "name": "芋头烧肉",
+    "unit": "份",
+    "portionDesc": "1 人份，约 210 克（含芋头约 150 克）",
+    "carbsPerPortion": 33.2,
+    "absorptionMin": 180,
+    "builtin": true,
+    "category": "菜",
+    "aliases": [
+      "芋头",
+      "芋艿",
+      "毛芋",
+      "五花肉",
+      "猪肉"
+    ],
+    "rich": true,
+    "hint": "做得偏甜，可以另外加\"白糖 1 勺\"",
+    "source": "按常见做法估算：每份生料 芋头 150 g（去皮）、五花肉 60 g、冰糖 3 g、老抽 5 g、姜 5 g、食用油约 5 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/526.html 芋头（芋艿） 18.1 g/100 g；nlc.chinanutri.cn/fq/foodinfo/786.html 猪肉（奶面，硬五花） 2.2 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1450.html 冰糖 99.3 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1581.html 老抽 23.8 g/100 g；nlc.chinanutri.cn/fq/foodinfo/528.html 姜 10.3 g/100 g）"
+  },
+  {
+    "id": "onion-pork",
+    "name": "洋葱炒肉",
+    "unit": "份",
+    "portionDesc": "1 人份，约 180 克",
+    "carbsPerPortion": 17.0,
+    "absorptionMin": 180,
+    "builtin": true,
+    "category": "菜",
+    "aliases": [
+      "洋葱",
+      "葱头",
+      "猪肉",
+      "肉片"
+    ],
+    "source": "按常见做法估算：每份生料 洋葱 150 g、猪瘦肉 60 g、淀粉 3 g（上浆）、食用油约 10 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/444.html 洋葱 9.0 g/100 g；nlc.chinanutri.cn/fq/foodinfo/788.html 猪肉（瘦） 1.5 g/100 g；nlc.chinanutri.cn/fq/foodinfo/320.html 玉米淀粉 85.0 g/100 g）"
+  },
+  {
+    "id": "stir-fried-snow-peas",
+    "name": "清炒荷兰豆",
+    "unit": "份",
+    "portionDesc": "1 人份，约 150 克",
+    "carbsPerPortion": 8.7,
+    "absorptionMin": 180,
+    "builtin": true,
+    "category": "菜",
+    "aliases": [
+      "荷兰豆",
+      "豌豆荚"
+    ],
+    "source": "按常见做法估算：每份生料 荷兰豆 150 g、蒜 5 g、食用油约 8 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/389.html 荷兰豆 4.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/436.html 大蒜 27.6 g/100 g）"
+  },
+  {
+    "id": "edamame-pork",
+    "name": "毛豆炒肉",
+    "unit": "份",
+    "portionDesc": "1 人份，约 170 克（含毛豆仁约 100 克）",
+    "carbsPerPortion": 13.7,
+    "absorptionMin": 180,
+    "builtin": true,
+    "category": "菜",
+    "aliases": [
+      "毛豆",
+      "毛豆米",
+      "毛豆仁",
+      "猪肉"
+    ],
+    "rich": true,
+    "source": "按常见做法估算：每份生料 毛豆仁 100 g（剥好的）、猪瘦肉 50 g、红甜椒 20 g、蒜 5 g、食用油约 10 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/391.html 毛豆（鲜） 10.5 g/100 g；nlc.chinanutri.cn/fq/foodinfo/788.html 猪肉（瘦） 1.5 g/100 g；nlc.chinanutri.cn/fq/foodinfo/410.html 甜椒（柿子椒） 5.4 g/100 g；nlc.chinanutri.cn/fq/foodinfo/436.html 大蒜 27.6 g/100 g）"
+  },
+  {
+    "id": "cowpea-pork",
+    "name": "豇豆炒肉",
+    "unit": "份",
+    "portionDesc": "1 人份，约 170 克",
+    "carbsPerPortion": 11.0,
+    "absorptionMin": 180,
+    "builtin": true,
+    "category": "菜",
+    "aliases": [
+      "豇豆",
+      "长豆角",
+      "豆角",
+      "猪肉"
+    ],
+    "rich": true,
+    "source": "按常见做法估算：每份生料 豇豆 150 g、猪肉 40 g（肥瘦）、蒜 5 g、食用油约 10 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/398.html 豇豆（长） 5.8 g/100 g；nlc.chinanutri.cn/fq/foodinfo/779.html 猪肉（肥瘦，均值） 2.4 g/100 g；nlc.chinanutri.cn/fq/foodinfo/436.html 大蒜 27.6 g/100 g）"
+  },
+  {
+    "id": "mushroom-greens",
+    "name": "香菇油菜",
+    "unit": "份",
+    "portionDesc": "1 人份，约 180 克",
+    "carbsPerPortion": 12.8,
+    "absorptionMin": 180,
+    "builtin": true,
+    "category": "菜",
+    "aliases": [
+      "香菇",
+      "冬菇",
+      "油菜",
+      "青菜",
+      "香菇青菜",
+      "上海青"
+    ],
+    "source": "按常见做法估算：每份生料 油菜 150 g、鲜香菇 60 g、蒜 5 g、淀粉 3 g（勾芡）、食用油约 8 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/457.html 油菜 3.8 g/100 g；nlc.chinanutri.cn/fq/foodinfo/584.html 香菇（鲜） 5.2 g/100 g；nlc.chinanutri.cn/fq/foodinfo/436.html 大蒜 27.6 g/100 g；nlc.chinanutri.cn/fq/foodinfo/320.html 玉米淀粉 85.0 g/100 g）"
+  },
+  {
+    "id": "enoki-salad",
+    "name": "凉拌金针菇",
+    "unit": "份",
+    "portionDesc": "1 人份，约 160 克",
+    "carbsPerPortion": 11.1,
+    "absorptionMin": 180,
+    "builtin": true,
+    "category": "菜",
+    "aliases": [
+      "金针菇",
+      "金针蘑"
+    ],
+    "source": "按常见做法估算：每份生料 金针菇 150 g、生抽 10 g、醋 5 g、蒜 5 g、小米辣 5 g、食用油约 5 g（泼热油）；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/575.html 金针菇（鲜） 6.0 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1611.html 生抽 0.0 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1520.html 醋（均值） 4.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/436.html 大蒜 27.6 g/100 g；nlc.chinanutri.cn/fq/foodinfo/408.html 辣椒（红，小） 8.9 g/100 g）"
+  },
+  {
+    "id": "oyster-mushroom-egg",
+    "name": "平菇炒蛋",
+    "unit": "份",
+    "portionDesc": "1 人份，约 200 克",
+    "carbsPerPortion": 9.3,
+    "absorptionMin": 180,
+    "builtin": true,
+    "category": "菜",
+    "aliases": [
+      "平菇",
+      "平蘑",
+      "鸡蛋"
+    ],
+    "source": "按常见做法估算：每份生料 平菇 150 g、鸡蛋 75 g（约 1.5 个，去壳）、葱 5 g、食用油约 10 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/581.html 平菇 4.6 g/100 g；nlc.chinanutri.cn/fq/foodinfo/978.html 鸡蛋（均值） 2.8 g/100 g；nlc.chinanutri.cn/fq/foodinfo/441.html 大葱 6.5 g/100 g）"
+  },
+  {
+    "id": "king-oyster-mushroom-pork",
+    "name": "杏鲍菇炒肉",
+    "unit": "份",
+    "portionDesc": "1 人份，约 190 克",
+    "carbsPerPortion": 17.0,
+    "absorptionMin": 180,
+    "builtin": true,
+    "category": "菜",
+    "aliases": [
+      "杏鲍菇",
+      "猪肉",
+      "肉片"
+    ],
+    "source": "按常见做法估算：每份生料 杏鲍菇 150 g、猪瘦肉 60 g、青椒 20 g、淀粉 3 g（上浆）、食用油约 10 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/602.html 杏鲍菇 8.3 g/100 g；nlc.chinanutri.cn/fq/foodinfo/788.html 猪肉（瘦） 1.5 g/100 g；nlc.chinanutri.cn/fq/foodinfo/410.html 甜椒（柿子椒） 5.4 g/100 g；nlc.chinanutri.cn/fq/foodinfo/320.html 玉米淀粉 85.0 g/100 g）"
+  },
+  {
+    "id": "wood-ear-salad",
+    "name": "凉拌木耳",
+    "unit": "份",
+    "portionDesc": "1 人份，约 190 克",
+    "carbsPerPortion": 13.6,
+    "absorptionMin": 180,
+    "builtin": true,
+    "category": "菜",
+    "aliases": [
+      "木耳",
+      "黑木耳",
+      "云耳",
+      "老醋木耳"
+    ],
+    "hint": "做得偏甜，可以另外加\"白糖 1 勺\"",
+    "source": "按常见做法估算：每份生料 水发木耳 150 g、生抽 10 g、醋 10 g、白糖 2 g、蒜 5 g、小米辣 5 g、香菜 5 g、食用油约 3 g（香油）；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/580.html 木耳（水发） 6.0 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1611.html 生抽 0.0 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1520.html 醋（均值） 4.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1448.html 白砂糖 99.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/436.html 大蒜 27.6 g/100 g；nlc.chinanutri.cn/fq/foodinfo/408.html 辣椒（红，小） 8.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/485.html 香菜（芫荽） 6.2 g/100 g）"
+  },
+  {
+    "id": "kelp-salad",
+    "name": "凉拌海带丝",
+    "unit": "份",
+    "portionDesc": "1 人份，约 190 克",
+    "carbsPerPortion": 9.1,
+    "absorptionMin": 180,
+    "builtin": true,
+    "category": "菜",
+    "aliases": [
+      "海带",
+      "海带丝",
+      "昆布"
+    ],
+    "hint": "做得偏甜，可以另外加\"白糖 1 勺\"",
+    "source": "按常见做法估算：每份生料 海带丝 150 g（泡发好的）、生抽 10 g、醋 10 g、白糖 2 g、蒜 5 g、小米辣 5 g、香菜 5 g、食用油约 3 g（香油）；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/607.html 海带（浸） 3.0 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1611.html 生抽 0.0 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1520.html 醋（均值） 4.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1448.html 白砂糖 99.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/436.html 大蒜 27.6 g/100 g；nlc.chinanutri.cn/fq/foodinfo/408.html 辣椒（红，小） 8.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/485.html 香菜（芫荽） 6.2 g/100 g）"
+  },
+  {
+    "id": "blanched-okra",
+    "name": "白灼秋葵",
+    "unit": "份",
+    "portionDesc": "1 人份，约 170 克",
+    "carbsPerPortion": 11.1,
+    "absorptionMin": 180,
+    "builtin": true,
+    "category": "菜",
+    "aliases": [
+      "秋葵",
+      "黄秋葵",
+      "羊角豆"
+    ],
+    "source": "按常见做法估算：每份生料 秋葵 150 g、生抽 10 g、蒜 5 g、小米辣 5 g、食用油约 5 g（淋热油）；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/416.html 秋葵 6.2 g/100 g（平台另有一条秋葵记录 412 为 11.0 g/100 g，此处取带膳食纤维数据的 416）；nlc.chinanutri.cn/fq/foodinfo/1611.html 生抽 0.0 g/100 g；nlc.chinanutri.cn/fq/foodinfo/436.html 大蒜 27.6 g/100 g；nlc.chinanutri.cn/fq/foodinfo/408.html 辣椒（红，小） 8.9 g/100 g）"
+  },
+  {
+    "id": "stir-fried-asparagus",
+    "name": "清炒芦笋",
+    "unit": "份",
+    "portionDesc": "1 人份，约 150 克",
+    "carbsPerPortion": 8.7,
+    "absorptionMin": 180,
+    "builtin": true,
+    "category": "菜",
+    "aliases": [
+      "芦笋",
+      "石刁柏"
+    ],
+    "source": "按常见做法估算：每份生料 芦笋 150 g、蒜 5 g、食用油约 8 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/510.html 芦笋 4.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/436.html 大蒜 27.6 g/100 g）"
+  },
+  {
+    "id": "braised-bamboo-shoots",
+    "name": "油焖笋",
+    "unit": "份",
+    "portionDesc": "1 人份，约 160 克",
+    "carbsPerPortion": 16.4,
+    "absorptionMin": 180,
+    "builtin": true,
+    "category": "菜",
+    "aliases": [
+      "竹笋",
+      "春笋",
+      "笋",
+      "油焖春笋"
+    ],
+    "rich": true,
+    "hint": "做得偏甜，可以另外加\"白糖 1 勺\"",
+    "source": "按常见做法估算：每份生料 春笋 150 g（去壳）、生抽 10 g、白糖 8 g、老抽 3 g、食用油约 15 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/501.html 春笋（鲜） 5.1 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1611.html 生抽 0.0 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1448.html 白砂糖 99.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1581.html 老抽 23.8 g/100 g）"
+  },
+  {
+    "id": "tiger-skin-peppers",
+    "name": "虎皮青椒",
+    "unit": "份",
+    "portionDesc": "1 人份，约 150 克",
+    "carbsPerPortion": 13.3,
+    "absorptionMin": 180,
+    "builtin": true,
+    "category": "菜",
+    "aliases": [
+      "尖椒",
+      "青椒",
+      "辣椒",
+      "虎皮尖椒"
+    ],
+    "rich": true,
+    "hint": "做得偏甜，可以另外加\"白糖 1 勺\"",
+    "source": "按常见做法估算：每份生料 尖椒 150 g、生抽 10 g、醋 5 g、白糖 3 g、蒜 5 g、食用油约 15 g（煎皮后吸附）；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/409.html 辣椒（青，尖） 5.8 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1611.html 生抽 0.0 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1520.html 醋（均值） 4.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1448.html 白砂糖 99.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/436.html 大蒜 27.6 g/100 g）"
+  },
+  {
+    "id": "tofu-skin-salad",
+    "name": "凉拌千张",
+    "unit": "份",
+    "portionDesc": "1 人份，约 180 克",
+    "carbsPerPortion": 9.5,
+    "absorptionMin": 180,
+    "builtin": true,
+    "category": "菜",
+    "aliases": [
+      "千张",
+      "豆皮",
+      "百叶",
+      "百页",
+      "干豆腐"
+    ],
+    "rich": true,
+    "source": "按常见做法估算：每份生料 千张 80 g、黄瓜 50 g、胡萝卜 20 g、生抽 10 g、醋 5 g、蒜 5 g、香菜 5 g、食用油约 5 g（香油）；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/345.html 千张（百页） 5.5 g/100 g；nlc.chinanutri.cn/fq/foodinfo/422.html 黄瓜 2.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/380.html 胡萝卜（红） 8.8 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1611.html 生抽 0.0 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1520.html 醋（均值） 4.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/436.html 大蒜 27.6 g/100 g；nlc.chinanutri.cn/fq/foodinfo/485.html 香菜（芫荽） 6.2 g/100 g）"
+  },
+  {
+    "id": "yuba-salad",
+    "name": "凉拌腐竹",
+    "unit": "份",
+    "portionDesc": "1 人份，约 190 克（含干腐竹约 30 克）",
+    "carbsPerPortion": 11.8,
+    "absorptionMin": 180,
+    "builtin": true,
+    "category": "菜",
+    "aliases": [
+      "腐竹",
+      "支竹"
+    ],
+    "source": "按常见做法估算：每份生料 干腐竹 30 g（泡发后约 90 g）、黄瓜 60 g、胡萝卜 20 g、生抽 10 g、醋 5 g、蒜 5 g、食用油约 3 g（香油）；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/344.html 腐竹 22.3 g/100 g；nlc.chinanutri.cn/fq/foodinfo/422.html 黄瓜 2.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/380.html 胡萝卜（红） 8.8 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1611.html 生抽 0.0 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1520.html 醋（均值） 4.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/436.html 大蒜 27.6 g/100 g）"
   },
   {
     "id": "sugar-tsp",

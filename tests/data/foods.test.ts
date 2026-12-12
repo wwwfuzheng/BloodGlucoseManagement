@@ -118,6 +118,69 @@ describe('foods', () => {
       expect(d.source, id).toContain(`${m![2]} ${m![1]} g（带骨`)
     }
   })
+  it('there are at least 70 dishes, each with a short, clean alias list', () => {
+    const dishes = BUILTIN_FOODS.filter(f => f.category === '菜')
+    expect(dishes.length).toBeGreaterThanOrEqual(70)
+    for (const d of dishes) {
+      expect(Array.isArray(d.aliases), d.id).toBe(true)
+      expect(d.aliases!.length, d.id).toBeGreaterThanOrEqual(1)
+      expect(d.aliases!.length, d.id).toBeLessThanOrEqual(6)
+      expect(new Set(d.aliases).size, d.id).toBe(d.aliases!.length)
+      for (const a of d.aliases!) {
+        expect(a.length, d.id).toBeGreaterThan(0)
+        expect(a.trim(), d.id).toBe(a)
+        expect(a, d.id).not.toBe(d.name)
+      }
+    }
+  })
+  it('every everyday vegetable finds at least one dish by name or alias', () => {
+    const dishes = BUILTIN_FOODS.filter(f => f.category === '菜')
+    const hits = (q: string) => dishes.filter(d => d.name.includes(q) || (d.aliases ?? []).some(a => a.includes(q)))
+    const brief = ('菠菜 生菜 油麦菜 空心菜 娃娃菜 小白菜 菜心 茼蒿 芹菜 包菜 西兰花 菜花 莴笋 蒜薹 西葫芦 冬瓜 南瓜 苦瓜 丝瓜 ' +
+      '黄瓜 茄子 番茄 西红柿 土豆 胡萝卜 白萝卜 莲藕 芋头 洋葱 青椒 豆角 四季豆 荷兰豆 毛豆 豇豆 豆芽 香菇 金针菇 木耳 ' +
+      '海带 秋葵 芦笋 竹笋 韭菜 山药 豆腐').split(' ')
+    // the brief's other targets, and common other names for them
+    const more = '苋菜 芥蓝 卷心菜 圆白菜 紫甘蓝 花菜 平菇 杏鲍菇 尖椒 千张 豆皮 腐竹 油菜 马铃薯 板栗南瓜'.split(' ')
+    for (const v of [...brief, ...more]) expect(hits(v).length, v).toBeGreaterThan(0)
+  })
+  it('staples carry their common other names', () => {
+    const al = (id: string) => BUILTIN_FOODS.find(f => f.id === id)!.aliases ?? []
+    expect(al('potato')).toContain('马铃薯')
+    expect(al('sweet-potato')).toEqual(expect.arrayContaining(['地瓜', '番薯']))
+    expect(al('corn')).toContain('苞米')
+    expect(al('yam').length).toBeGreaterThan(0)
+  })
+  it('dishes state their cooking oil, and 15 g of oil alone makes a dish rich', () => {
+    // written before the oil rule; their sources are left unchanged
+    const legacy = ['tomato-egg', 'hot-sour-potato-shreds', 'green-pepper-pork', 'kung-pao-chicken', 'sweet-sour-ribs',
+      'braised-pork-belly', 'twice-cooked-pork', 'cola-chicken-wings', 'stir-fried-greens', 'vinegar-cabbage',
+      'pork-vermicelli-stew', 'beef-potato-stew', 'tomato-beef-brisket', 'steamed-fish', 'braised-fish', 'chive-egg',
+      'cucumber-salad', 'ribs-potato-stew', 'garlic-broccoli', 'stir-fried-bean-sprouts', 'muxu-pork',
+      'steamed-egg-custard', 'cabbage-tofu-stew', 'stir-fried-yam', 'corn-ribs-soup']
+    const dishes = BUILTIN_FOODS.filter(f => f.category === '菜')
+    for (const d of dishes) {
+      const m = d.source!.match(/食用油约? ?(\d+(?:\.\d+)?) g/)
+      if (!legacy.includes(d.id)) expect(m, d.id).not.toBeNull()
+      if (m && Number(m[1]) >= 15) expect(d.rich, d.id).toBe(true)
+    }
+  })
+  it('starchy vegetable dishes name the vegetable in the portion', () => {
+    const cases = [['steamed-pumpkin', '南瓜'], ['steamed-chestnut-pumpkin', '南瓜'], ['stir-fried-lotus-root', '藕'],
+      ['taro-pork', '芋头'], ['carrot-shreds', '胡萝卜'], ['edamame-pork', '毛豆'], ['garlic-scape-pork', '蒜薹']]
+    for (const [id, veg] of cases) {
+      const d = BUILTIN_FOODS.find(f => f.id === id)
+      expect(d?.category, id).toBe('菜')
+      expect(d!.portionDesc, id).toMatch(new RegExp(`${veg}[^，]*\\d+ 克|\\d+ 克[^，]*${veg}`))
+    }
+  })
+  it('plain pumpkin points to the floury chestnut pumpkin, which has more carbs', () => {
+    const plain = BUILTIN_FOODS.find(f => f.id === 'steamed-pumpkin')!
+    const chestnut = BUILTIN_FOODS.find(f => f.id === 'steamed-chestnut-pumpkin')!
+    expect(plain.hint).toContain(chestnut.name)
+    expect(chestnut.carbsPerPortion).toBeGreaterThan(plain.carbsPerPortion)
+    expect(plain.source).toContain('foodinfo/426.html')
+    expect(chestnut.source).toContain('foodinfo/435.html')
+  })
   it('builtin rich flags are pinned', () => {
     const rich = BUILTIN_FOODS.filter(f => f.rich).map(f => f.id).sort()
     expect(rich).toEqual([
@@ -126,8 +189,11 @@ describe('foods', () => {
       'chive-egg', 'corn-ribs-soup',
       'kung-pao-chicken', 'mapo-tofu', 'minced-pork-eggplant', 'muxu-pork', 'pork-vermicelli-stew', 'potato-chips',
       'ribs-potato-stew', 'spring-roll', 'steamed-fish', 'sweet-sour-ribs', 'tomato-beef-brisket', 'twice-cooked-pork',
-      'youbing', 'youtiao', 'yuxiang-pork'].sort())
-    for (const id of ['tomato-egg', 'green-pepper-pork', 'stir-fried-greens', 'cucumber-salad', 'steamed-egg-custard'])
+      'youbing', 'youtiao', 'yuxiang-pork',
+      'dry-pot-cauliflower', 'taro-pork', 'edamame-pork', 'cowpea-pork', 'braised-bamboo-shoots', 'tiger-skin-peppers',
+      'tofu-skin-salad'].sort())
+    for (const id of ['tomato-egg', 'green-pepper-pork', 'stir-fried-greens', 'cucumber-salad', 'steamed-egg-custard',
+      'steamed-pumpkin', 'stir-fried-lotus-root', 'garlic-scape-pork', 'radish-beef-brisket', 'yuba-salad'])
       expect(BUILTIN_FOODS.find(f => f.id === id)!.rich, id).toBeUndefined()
     expect(BUILTIN_FOODS.find(f => f.id === 'rice')!.rich).toBeUndefined()
   })
