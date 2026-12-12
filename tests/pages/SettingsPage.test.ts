@@ -162,7 +162,7 @@ describe('SettingsPage', () => {
     await field(w, 'isf').setValue('6')
     ui.confirm.mockRejectedValueOnce('cancel')
     await click(w, '保存系数')
-    expect(ui.confirm).toHaveBeenLastCalledWith({ message: 'ISF 与按习惯估算的 2.5 相差较大，确定吗？' })
+    expect(ui.confirm).toHaveBeenLastCalledWith({ message: '敏感系数 与按习惯估算的 2.5 相差较大，确定吗？' })
     expect((await useRepository().listParamVersions()).length).toBe(1)
     await click(w, '保存系数')
     expect(profile.params).toMatchObject({ isf: 6, source: 'manual' })
@@ -171,7 +171,7 @@ describe('SettingsPage', () => {
     await field(w, 'icr').setValue('6')
     ui.confirm.mockRejectedValueOnce('cancel')
     await click(w, '保存系数')
-    expect(ui.confirm).toHaveBeenLastCalledWith({ message: 'ICR 与按习惯估算的 12.5 相差较大，确定吗？' })
+    expect(ui.confirm).toHaveBeenLastCalledWith({ message: '碳水系数 与按习惯估算的 12.5 相差较大，确定吗？' })
     expect(profile.params).toMatchObject({ isf: 6 })
     ui.confirm.mockClear()
     await field(w, 'icr').setValue('25') // exactly 2x: no question

@@ -69,7 +69,7 @@ const todayKey = computed(() => localDateKey(Date.now()))
 
 function label(r: Row): string {
   const hm = formatHHmm(r.time)
-  if (r.kind === 'dose') return `${hm} ${INSULINS[r.rec.insulinId]?.name ?? r.rec.insulinId} ${r.rec.units} 单位`
+  if (r.kind === 'dose') return `${hm} ${(INSULINS[r.rec.insulinId] ? shortInsulinName(INSULINS[r.rec.insulinId]) : r.rec.insulinId)} ${r.rec.units} 单位`
   if (r.kind === 'meal') {
     const names = r.rec.items.map(i => i.name).join('、')
     return `${hm} ${r.rec.totalCarbs} 克碳水${names ? `（${names}）` : ''}`
@@ -251,11 +251,11 @@ async function remove(r: Row) {
 <style scoped>
 .add-btn { min-height: 44px; padding: 0 8px; border: 0; background: none; font-size: 16px; font-weight: 600; color: var(--c-primary); }
 .day-title { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 12px 0 6px; font-size: 14px; font-weight: 600; color: var(--c-text-2); }
-.day-sum { font-size: 13px; font-weight: 400; color: var(--c-text-3); text-align: right; }
+.day-sum { font-size: 13px; font-weight: 400; color: var(--c-text-2); text-align: right; }
 .day-card { background: var(--c-card); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow-card); }
 .record-row { min-height: 48px; align-items: center; font-size: 15px; color: var(--c-text); }
 .badge { align-self: center; margin-right: 8px; padding: 1px 8px; border-radius: 10px; font-size: 12px; white-space: nowrap; }
-.badge-dose { background: var(--c-primary-bg); color: var(--c-primary); }
+.badge-dose { background: var(--c-primary-bg); color: var(--c-primary-text); }
 .badge-meal { background: var(--c-low-bg); color: var(--c-low-text); }
 .badge-bg { background: var(--c-hypo-bg); color: var(--c-hypo-text); }
 .more { text-align: center; margin: 16px 0; }

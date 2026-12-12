@@ -190,8 +190,8 @@ async function finish() {
       <h2>估算的系数</h2>
       <p v-if="estimate" class="big">
         每日总量约 {{ estimate.tdd }} 单位。<br />
-        碳水系数 ICR {{ estimate.icr }}（1 单位约抵 {{ estimate.icr }} 克碳水）<br />
-        敏感系数 ISF {{ estimate.isf }}（1 单位约降 {{ estimate.isf }} mmol/L）
+        碳水系数 {{ estimate.icr }}（1 单位约抵 {{ estimate.icr }} 克碳水）<br />
+        敏感系数 {{ estimate.isf }}（1 单位约降 {{ estimate.isf }} mmol/L）
       </p>
       <p>这只是估算值，可以按医生建议或自己的经验修改；应用不会自动改动它。</p>
       <van-cell-group inset>

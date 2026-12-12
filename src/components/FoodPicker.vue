@@ -50,9 +50,9 @@ function remove(index: number) {
 
 <style scoped>
 .matches { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
-.match { text-align: left; padding: 10px 12px; border: 1px solid #ebedf0; border-radius: 8px; background: #fff; font-size: 15px; }
-.match small, .name small { margin-left: 8px; color: #969799; font-size: 12px; }
+.match { text-align: left; min-height: 44px; padding: 10px 12px; border: 1px solid var(--c-border); border-radius: 8px; background: var(--c-card); color: var(--c-text); font-size: 15px; }
+.match small, .name small { margin-left: 8px; color: var(--c-text-2); font-size: 12px; }
 .picked { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
 .name { flex: 1; font-size: 15px; }
-.del { border: 0; background: none; font-size: 22px; color: #969799; min-width: 36px; min-height: 36px; }
+.del { border: 0; background: none; font-size: 22px; color: var(--c-text-2); min-width: 44px; min-height: 44px; }
 </style>

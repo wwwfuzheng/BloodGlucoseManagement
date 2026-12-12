@@ -3,10 +3,10 @@ import type { BgZone } from '../ui/planSummary'
 
 defineProps<{ modelValue: string; zone?: BgZone }>()
 const emit = defineEmits<{ 'update:modelValue': [string] }>()
-/** 只保留数字和第一个小数点 */
+/** 只保留数字和第一个小数点；逗号、中文逗号、句号当作小数点（2,5 → 2.5） */
 function clean(raw: string): string {
   let seen = false
-  return raw.replace(/[^0-9.]/g, c => c).split('').filter(c => {
+  return raw.replace(/[,，。]/g, '.').split('').filter(c => {
     if (c !== '.') return /\d/.test(c)
     if (seen) return false
     seen = true
