@@ -241,6 +241,22 @@ describe('SettingsPage', () => {
     expect(profile.customFoods).toHaveLength(0)
   })
 
+  it('custom food aliases: split, dedupe, save, prefill on edit, empty clears', async () => {
+    const { w, profile } = await setup()
+    await open(w, '食物')
+    await field(w, 'food-name').setValue('地三鲜')
+    await field(w, 'food-unit').setValue('份')
+    await field(w, 'food-carbs').setValue('20')
+    await field(w, 'food-aliases').setValue(' 土豆，茄子,青椒、茄子  土豆 ')
+    await click(w, '添加食物')
+    expect(profile.customFoods[0]!.aliases).toEqual(['土豆', '茄子', '青椒'])
+    await click(w, '编辑')
+    expect((field(w, 'food-aliases').element as HTMLInputElement).value).toBe('土豆、茄子、青椒')
+    await field(w, 'food-aliases').setValue('')
+    await click(w, '保存修改')
+    expect(profile.customFoods[0]!.aliases).toBeUndefined()
+  })
+
   it('backup interval must be an integer >= 1; review delay saves', async () => {
     const { w, profile } = await setup()
     await open(w, '复盘与备份')

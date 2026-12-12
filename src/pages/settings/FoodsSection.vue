@@ -29,12 +29,16 @@ async function done() { if (await saveStaples(draft.value)) popup.value = false 
 // ---- 自定义食物 ----
 const TIERS: { v: 120 | 180 | 270; label: string }[] = [{ v: 120, label: '快（约 2 小时）' }, { v: 180, label: '中（约 3 小时）' }, { v: 270, label: '慢（约 4.5 小时）' }]
 const CATS: (FoodCategory | '其他')[] = ['主食', '菜', '调料', '水果', '奶', '零食', '其他']
-const food = reactive({ id: '', name: '', unit: '', carbs: '', tier: 180 as 120 | 180 | 270, cat: '其他' as FoodCategory | '其他' })
+const food = reactive({ id: '', name: '', unit: '', carbs: '', tier: 180 as 120 | 180 | 270, cat: '其他' as FoodCategory | '其他', aliases: '' })
 const editingFood = ref(false)
-function resetFood() { Object.assign(food, { id: '', name: '', unit: '', carbs: '', tier: 180, cat: '其他' }); editingFood.value = false }
+function resetFood() { Object.assign(food, { id: '', name: '', unit: '', carbs: '', tier: 180, cat: '其他', aliases: '' }); editingFood.value = false }
 function editFood(f: Food) {
-  Object.assign(food, { id: f.id, name: f.name, unit: f.unit, carbs: String(f.carbsPerPortion), tier: f.absorptionMin, cat: f.category ?? '其他' })
+  Object.assign(food, { id: f.id, name: f.name, unit: f.unit, carbs: String(f.carbsPerPortion), tier: f.absorptionMin, cat: f.category ?? '其他', aliases: (f.aliases ?? []).join('、') })
   editingFood.value = true
+}
+function parseAliases(raw: string): string[] | undefined {
+  const list = [...new Set(raw.split(/[\s,，、]+/).map(s => s.trim()).filter(Boolean))]
+  return list.length ? list : undefined
 }
 async function saveFood() {
   const carbs = parse(food.carbs)
@@ -45,7 +49,7 @@ async function saveFood() {
     const f: Food = {
       ...(existing ?? {}), id: existing ? existing.id : newId(), name: food.name.trim(), unit: food.unit.trim(),
       portionDesc: existing?.portionDesc ?? `每${food.unit.trim()}`, carbsPerPortion: carbs, absorptionMin: food.tier, builtin: false,
-      category: food.cat === '其他' ? undefined : food.cat,
+      category: food.cat === '其他' ? undefined : food.cat, aliases: parseAliases(food.aliases),
     }
     await useRepository().saveFood(f)
     await store.reloadFoods()
@@ -100,6 +104,7 @@ async function deleteFood(f: Food) {
           <select v-model="food.cat" class="cat" aria-label="分类"><option v-for="c in CATS" :key="c" :value="c">{{ c }}</option></select>
         </template>
       </van-field>
+      <van-field v-model="food.aliases" name="food-aliases" label="其他叫法" label-align="top" placeholder="用空格或逗号分隔，可不填" />
     </van-cell-group>
     <van-radio-group v-model="food.tier" direction="horizontal">
       <van-radio v-for="t in TIERS" :key="t.v" :name="t.v" class="opt">{{ t.label }}</van-radio>

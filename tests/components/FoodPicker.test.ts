@@ -49,4 +49,17 @@ describe('FoodPicker', () => {
     const w2 = mount(FoodPicker, { props: { foods: BUILTIN_FOODS, modelValue: picked }, global: { plugins: [Vant] } })
     expect(w2.find('.hint').text()).toBe('家里挤的瓶装番茄酱请选"番茄酱（瓶装挤的，番茄沙司）"')
   })
+  it('matches aliases, with name hits ranked before alias-only hits in a group', async () => {
+    const list = [
+      mk('x', '地三鲜', { category: '菜', aliases: ['土豆', '茄子', '青椒'] }),
+      mk('y', '红烧茄子', { category: '菜' }),
+      mk('z', '米饭', { category: '主食' }),
+    ]
+    const w = mount(FoodPicker, { props: { foods: list, modelValue: [] }, global: { plugins: [Vant] } })
+    await w.find('input').setValue('茄子')
+    const names = w.findAll('.match').map(b => b.text())
+    expect(names).toHaveLength(2)
+    expect(names[0].startsWith('红烧茄子')).toBe(true)
+    expect(names[1].startsWith('地三鲜')).toBe(true)
+  })
 })

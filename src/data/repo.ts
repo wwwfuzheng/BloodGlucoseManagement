@@ -73,6 +73,7 @@ const isFood = (x: unknown): x is Food =>
   && x.builtin === false
   && (x.category === undefined || isOneOf(x.category, ['主食', '菜', '水果', '奶', '零食', '调料']))
   && (x.rich === undefined || typeof x.rich === 'boolean') && (x.hint === undefined || typeof x.hint === 'string')
+  && (x.aliases === undefined || isStrArray(x.aliases))
 // 'HH:mm'，00:00–23:59
 const isHabitTime = (x: unknown) => typeof x === 'string' && /^\d{2}:\d{2}$/.test(x)
   && Number(x.slice(0, 2)) <= 23 && Number(x.slice(3)) <= 59

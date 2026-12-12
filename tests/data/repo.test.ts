@@ -122,7 +122,17 @@ describe('DexieRepository', () => {
     expect(got.foods.find(f => f.id === 'g')).toMatchObject({ category: '菜', rich: true, hint: '偏甜' })
   })
 
+  it('aliases: optional, string array round-trips', async () => {
+    const repo = freshRepo()
+    await repo.importAll({ ...full, foods: [food, { ...food, id: 'h', aliases: ['土豆', '茄子'] }] }, 'replace')
+    const got = await repo.exportAll()
+    expect(got.foods.find(f => f.id === 'f')!.aliases).toBeUndefined()
+    expect(got.foods.find(f => f.id === 'h')!.aliases).toEqual(['土豆', '茄子'])
+  })
+
   const bad: [string, BackupData][] = [
+    ['food aliases not array', { ...full, foods: [{ ...food, aliases: '土豆' as any }] }],
+    ['food aliases non-string', { ...full, foods: [{ ...food, aliases: [1] as any }] }],
     ['dose unknown insulin', { ...full, doses: [{ ...dose('d'), insulinId: 'nope' as any }] }],
     ['meal bad item', { ...full, meals: [{ ...meal, items: [{ name: 'r', portions: NaN, carbs: 1 }] }] }],
     ['bg bad trend', { ...full, bgReadings: [{ ...full.bgReadings[0], trend: 'sideways' as any }] }],

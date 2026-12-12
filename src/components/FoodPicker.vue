@@ -10,7 +10,9 @@ const query = ref('')
 const matches = computed(() => {
   const q = query.value.trim()
   if (!q) return []
-  return props.foods.filter(f => f.name.includes(q))
+  const byName = props.foods.filter(f => f.name.includes(q))
+  const byAlias = props.foods.filter(f => !f.name.includes(q) && (f.aliases ?? []).some(a => a.includes(q)))
+  return [...byName, ...byAlias] // 名称命中在前，别名命中在后
 })
 const ORDER = ['主食', '菜', '调料', '水果', '奶', '零食', '其他']
 const groups = computed(() => {

@@ -30,6 +30,7 @@ export type FoodCategory = '主食' | '菜' | '水果' | '奶' | '零食' | '调
 export interface Food extends FoodPortion {
   id: string; portionDesc: string; absorptionMin: 120 | 180 | 270; builtin: boolean; source?: string
   category?: FoodCategory; rich?: boolean; hint?: string
+  aliases?: string[] // 其他叫法与菜里的主要原料，仅用于搜索
 }
 export interface Meta { key: 'meta'; schemaVersion: number; lastBackupAt?: EpochMs; basalReminderDismissedOn?: string }
 export interface BackupData {
