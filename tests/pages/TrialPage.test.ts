@@ -58,6 +58,71 @@ beforeEach(() => {
 })
 
 describe('TrialPage', () => {
+  it('shows the glucose zone next to the big input', async () => {
+    const { wrapper } = await setup()
+    await fillBg(wrapper, '4.6')
+    expect(wrapper.find('.bg-input').text()).toContain('偏低')
+    await fillBg(wrapper, '7.2')
+    expect(wrapper.find('.bg-input').text()).toContain('正常')
+    expect(wrapper.find('input[inputmode="decimal"]').exists()).toBe(true)
+  })
+
+  it('trend buttons show words', async () => {
+    const { wrapper } = await setup()
+    expect(wrapper.find('.trend').text()).toContain('平稳')
+    expect(wrapper.find('.trend').text()).toContain('快降')
+    expect(wrapper.find('button[aria-label="快速下降"]').exists()).toBe(true)
+  })
+
+  it('needFood: one tap fills carbs, records nothing', async () => {
+    const { wrapper } = await setup()
+    await fillBg(wrapper, '7')
+    const trial = useTrialStore()
+    expect(trial.form.units).toBe(6)
+    expect(wrapper.text()).toContain('还没填吃什么')
+    await wrapper.findAll('button').find(b => b.text().startsWith('按建议吃'))!.trigger('click')
+    await flushPromises()
+    expect(trial.form.carbs).toBeGreaterThan(0)
+    expect(wrapper.text()).not.toContain('还没填吃什么')
+    expect(await useRepository().listDoses(0, Infinity)).toHaveLength(0)
+    expect(await useRepository().listTrials()).toHaveLength(0)
+  })
+
+  it('改打 v 单位 sets units only', async () => {
+    const { wrapper } = await setup()
+    await fillBg(wrapper, '7')
+    const trial = useTrialStore()
+    trial.form = { ...trial.form, units: 6, carbs: 60 }
+    await flushPromises()
+    const b = wrapper.findAll('button').find(x => x.text().startsWith('改打'))!
+    expect(b).toBeDefined()
+    const v = Number(b.text().match(/改打 ([\d.]+) 单位/)![1])
+    await b.trigger('click')
+    await flushPromises()
+    expect(trial.form.units).toBe(v)
+    expect(trial.form.carbs).toBe(60)
+    expect(await useRepository().listDoses(0, Infinity)).toHaveLength(0)
+    expect(dialog.show).not.toHaveBeenCalled()
+  })
+
+  it('hypo plan shows red verdict and the separate red warning', async () => {
+    const { wrapper } = await setup()
+    await fillBg(wrapper, '7')
+    const trial = useTrialStore()
+    trial.form = { ...trial.form, units: 10, carbs: 20 }
+    await flushPromises()
+    expect(wrapper.find('.plan-card').text()).toContain('可能会低血糖')
+    expect(wrapper.find('.warning.red').exists()).toBe(true)
+  })
+
+  it('confirm disabled reason', async () => {
+    const { wrapper } = await setup()
+    expect(wrapper.find('.confirm').text()).toContain('先填当前血糖')
+    expect(wrapper.text()).toContain('填入当前血糖后，这里会显示未来 6 小时的预测和建议')
+    await fillBg(wrapper, '3.5')
+    expect(wrapper.find('.confirm').text()).toContain('当前低血糖，先处理再记录')
+  })
+
   it('prompts for glucose first', async () => {
     const { wrapper } = await setup()
     expect(wrapper.text()).toContain('先填当前血糖')
@@ -71,8 +136,8 @@ describe('TrialPage', () => {
     trial.form = { ...trial.form, units: 6 }
     await flushPromises()
     expect(wrapper.text()).toContain('预测仅供参考，不能替代医生建议')
-    expect(wrapper.text()).toContain('建议吃')
-    expect(wrapper.text()).toContain('短效剩余')
+    expect(wrapper.text()).toContain('怎么调')
+    expect(wrapper.text()).toContain('按建议吃')
   })
 
   it('shows the calibration tag only in calibration mode', async () => {
@@ -84,7 +149,7 @@ describe('TrialPage', () => {
     const { wrapper } = await setup()
     await fillBg(wrapper, '3.5')
     expect(wrapper.text()).toContain('先吃 15 克快糖')
-    expect(wrapper.text()).not.toContain('建议吃')
+    expect(wrapper.text()).not.toContain('怎么调')
     expect(btn(wrapper, '确认并记录')!.attributes('disabled')).toBeDefined()
   })
 
@@ -193,9 +258,17 @@ describe('TrialPage', () => {
     expect(btn(again, '确认并记录')!.attributes('disabled')).toBeDefined()
   })
 
-  it('shows IOB before glucose is entered', async () => {
+  it('shows IOB before glucose is entered when a recent bolus exists', async () => {
+    const t0 = new Date(2026, 0, 5, 12, 0).getTime()
+    const { wrapper } = await setup({
+      beforeMount: () => useRepository().saveDose({ id: 'b', time: t0 - 3600_000, insulinId: 'aspart', units: 4, role: 'bolus', source: 'manual' }),
+    })
+    expect(wrapper.text()).toMatch(/短效剩余 \d+\.\d 单位/)
+  })
+
+  it('IOB line hidden without recent bolus', async () => {
     const { wrapper } = await setup()
-    expect(wrapper.text()).toContain('短效剩余 0.0 单位')
+    expect(wrapper.text()).not.toContain('短效剩余')
   })
 
   it('blocked card shows the fixed footer', async () => {
@@ -391,7 +464,7 @@ describe('TrialPage', () => {
 
     it('no bolus in history: no time suffix', async () => {
       const { wrapper } = await setup()
-      expect(wrapper.text()).toContain('短效剩余 0.0 单位')
+      expect(wrapper.text()).not.toContain('短效剩余')
       expect(wrapper.text()).not.toContain('小时前')
     })
 
@@ -403,7 +476,7 @@ describe('TrialPage', () => {
       expect(wrapper.text()).toContain('记录加载失败，请刷新')
       expect(wrapper.text()).toContain('当前低血糖：先吃 15 克快糖，15 分钟后复测')
       expect(wrapper.text()).toContain('预测仅供参考，不能替代医生建议')
-      expect(wrapper.text()).not.toContain('建议吃')
+      expect(wrapper.text()).not.toContain('怎么调')
       expect(btn(wrapper, '确认并记录')!.attributes('disabled')).toBeDefined()
     })
 
@@ -415,7 +488,7 @@ describe('TrialPage', () => {
       await fillBg(wrapper, '7')
       await fillCarbs(wrapper, '60')
       expect(useTrialStore().result.status).toBe('ok')
-      expect(wrapper.text()).not.toContain('建议吃')
+      expect(wrapper.text()).not.toContain('怎么调')
       expect(wrapper.text()).not.toContain('参考')
       expect(wrapper.text()).not.toContain('短效剩余')
       expect(btn(wrapper, '确认并记录')!.attributes('disabled')).toBeDefined()

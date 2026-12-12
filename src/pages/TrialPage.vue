@@ -9,7 +9,11 @@ import TrendPicker from '../components/TrendPicker.vue'
 import FoodPicker from '../components/FoodPicker.vue'
 import BgChart from '../components/BgChart.vue'
 import InsulinChart from '../components/InsulinChart.vue'
-import AdviceCard from '../components/AdviceCard.vue'
+import BgInput from '../components/BgInput.vue'
+import PlanCard from '../components/PlanCard.vue'
+import PageHeader from '../components/ui/PageHeader.vue'
+import EmptyState from '../components/ui/EmptyState.vue'
+import { bgZone, summarizePlan, type PlanAdjustment } from '../ui/planSummary'
 import WarningList from '../components/WarningList.vue'
 import Banners from '../components/Banners.vue'
 import { isIosBrowser } from '../platform'
@@ -90,9 +94,38 @@ const blockMessages = computed(() => (result.value.status === 'blocked' ? result
 const canConfirm = computed(() => !loadFailed.value && result.value.status === 'ok' && !trial.confirming && !busy.value)
 const iobLine = computed(() => {
   const iob = trial.iobNow
-  if (iob === undefined) return ''
+  if (iob === undefined || !(iob > 0.05)) return ''
   const h = trial.lastBolusHoursAgo
   return `短效剩余 ${iob.toFixed(1)} 单位${h !== undefined ? ` · ${h.toFixed(1)} 小时前` : ''}`
+})
+
+const zone = computed(() => bgZone(trial.form.bg, profile.targets))
+const summary = computed(() => {
+  const r = ok.value
+  if (!r || loadFailed.value) return undefined
+  return summarizePlan({
+    result: r, form: trial.effectiveForm, role: INSULINS[trial.form.insulinId].role, targets: profile.targets,
+    penStep: penStep.value, staples: profile.staples,
+  })
+})
+/** 一键调整只改表单：不记录，之后仍走原有确认流程 */
+function onApply(a: PlanAdjustment) {
+  if (a.kind === 'carbs') {
+    mealMode.value = 'grams'
+    carbsText.value = String(a.value)
+    trial.applySuggestedCarbs(a.value)
+  } else {
+    trial.setUnits(a.value)
+  }
+}
+const confirmReason = computed(() => {
+  if (canConfirm.value || trial.confirming || busy.value) return ''
+  if (loadFailed.value) return '记录加载失败，请刷新'
+  const st = result.value.status
+  if (st === 'needBg') return '先填当前血糖'
+  if (st === 'blocked') return '当前低血糖，先处理再记录'
+  if (st === 'invalid') return '先修正上面的输入'
+  return ''
 })
 
 // 打了短效却没填食物：先问是按建议记一餐、只记打针，还是返回填写
@@ -169,24 +202,17 @@ const deviation = computed(() => {
 
 <template>
   <main class="page trial">
-    <header class="top">
-      <h1>试算</h1>
+    <PageHeader title="试算">
       <van-tag v-if="profile.profile?.calibrationMode" type="warning" size="large">校准期</van-tag>
-    </header>
+    </PageHeader>
 
     <div v-if="iosBrowser" class="ios-banner" role="alert">请从主屏幕图标打开，否则数据会分成两份</div>
     <Banners :now="trial.now" />
 
     <section class="card">
-      <van-field
-        :model-value="bgText" type="number" label="当前血糖" placeholder="mmol/L" input-align="right"
-        @update:model-value="onBg"
-      />
-      <div class="row"><span class="lbl">趋势</span>
-        <TrendPicker :model-value="trial.form.trend" @update:model-value="t => (trial.form = { ...trial.form, trend: t })" />
-      </div>
+      <BgInput :model-value="bgText" :zone="zone" @update:model-value="onBg" />
+      <div class="row"><TrendPicker :model-value="trial.form.trend" @update:model-value="t => (trial.form = { ...trial.form, trend: t })" /></div>
       <div v-if="iobLine && !loadFailed" class="iob">{{ iobLine }}</div>
-      <div v-if="result.status === 'needBg'" class="hint">先填当前血糖</div>
     </section>
 
     <section class="card">
@@ -244,7 +270,15 @@ const deviation = computed(() => {
       <div v-for="e in result.errors" :key="e" class="error">{{ e }}</div>
     </section>
 
+    <section v-else-if="!loadFailed && result.status === 'needBg'" class="card">
+      <EmptyState title="填入当前血糖后，这里会显示未来 6 小时的预测和建议" />
+    </section>
+
     <template v-else-if="!loadFailed && ok">
+      <PlanCard v-if="summary" :summary="summary" @apply="onApply" />
+      <div v-if="deviation" class="dev" role="alert">{{ deviation }}</div>
+      <WarningList :warnings="warnings.filter(w => w.code !== 'OVER_MAX')" />
+      <WarningList :warnings="warnings.filter(w => w.code === 'OVER_MAX')" />
       <section class="card">
         <div class="seg wide">
           <button type="button" :class="{ on: chartTab === 'bg' }" @click="chartTab = 'bg'">预测血糖</button>
@@ -256,15 +290,10 @@ const deviation = computed(() => {
           :planned-series="trial.insulinSeriesWithoutPlan ? ok.insulinSeries : undefined" :now="trial.now"
         />
       </section>
-      <div v-if="deviation" class="dev" role="alert">{{ deviation }}</div>
-      <WarningList :warnings="warnings.filter(w => w.code !== 'OVER_MAX')" />
-      <WarningList :warnings="warnings.filter(w => w.code === 'OVER_MAX')" />
-      <AdviceCard
-        :carb-advice="ok.carbAdvice" :dose-advice="ok.doseAdvice" :staples="profile.staples" :carbs="effCarbs"
-      />
     </template>
 
     <div class="confirm">
+      <div v-if="confirmReason" class="reason">{{ confirmReason }}</div>
       <van-button
         block type="primary" size="large" :loading="trial.confirming" :disabled="!canConfirm" @click="onConfirm"
       >确认并记录</van-button>
@@ -279,25 +308,24 @@ const deviation = computed(() => {
 </template>
 
 <style scoped>
-.top { display: flex; align-items: center; justify-content: space-between; }
-h1 { font-size: 20px; margin: 0 0 8px; }
-.card { background: #fff; border-radius: 12px; padding: 8px 12px; margin-bottom: 12px; }
+.card { padding: 12px 16px; }
 .row { display: flex; align-items: center; gap: 8px; padding: 8px 0; flex-wrap: wrap; }
-.lbl { min-width: 64px; color: #646566; font-size: 15px; }
+.lbl { min-width: 64px; color: var(--c-text-2); font-size: 15px; }
 .dose-row { flex-wrap: nowrap; } /* 375px 宽时剂量和「单位」保持一行 */
 .dose-row .lbl { white-space: nowrap; }
 .dose-row .van-stepper { flex: none; }
-.select { flex: 1 1 0; min-width: 0; min-height: 36px; border: 1px solid #dcdee0; border-radius: 6px; background: #fff; font-size: 15px; padding: 0 6px; }
-.unit { color: #646566; white-space: nowrap; }
-.iob { padding: 4px 0 8px; color: #1989fa; }
-.hint { padding: 4px 0 8px; color: #646566; }
-.foot { font-size: 12px; color: #969799; padding-bottom: 8px; }
-.ios-banner { background: #fff1f0; color: #c4161c; border: 1px solid #ffccc7; border-radius: 8px; padding: 8px 12px; margin-bottom: 12px; font-size: 14px; }
-.dev { background: #fffbe8; color: #8a5a00; border: 1px solid #ffe58f; border-radius: 8px; padding: 10px 12px; margin: 12px 0; font-size: 15px; }
-.error { color: #c4161c; padding: 6px 0; }
-.seg { display: inline-flex; border: 1px solid #1989fa; border-radius: 8px; overflow: hidden; }
+.select { flex: 1 1 0; min-width: 0; min-height: 44px; border: 1px solid var(--c-border); border-radius: 8px; background: var(--c-card); font-size: 15px; padding: 0 6px; }
+.unit { color: var(--c-text-2); white-space: nowrap; }
+.iob { padding: 4px 0; color: var(--c-primary); font-size: 14px; }
+.hint { padding: 4px 0 8px; color: var(--c-text-2); }
+.foot { font-size: 12px; color: var(--c-text-3); padding-bottom: 8px; }
+.ios-banner { background: var(--c-hypo-bg); color: var(--c-hypo-text); border: 1px solid var(--c-hypo-border); border-radius: 8px; padding: 8px 12px; margin-bottom: 12px; font-size: 14px; }
+.dev { background: var(--c-high-bg); color: var(--c-high-text); border: 1px solid var(--c-high-border); border-radius: 8px; padding: 10px 12px; margin: 12px 0; font-size: 15px; }
+.error { color: var(--c-hypo-text); padding: 6px 0; }
+.seg { display: inline-flex; border: 1px solid var(--c-primary); border-radius: 8px; overflow: hidden; }
 .seg.wide { display: flex; margin: 4px 0 8px; }
-.seg button { flex: 1; min-height: 36px; border: 0; background: #fff; color: #1989fa; padding: 0 12px; font-size: 14px; }
-.seg button.on { background: #1989fa; color: #fff; }
-.confirm { position: sticky; bottom: 56px; padding: 8px 0; background: linear-gradient(transparent, #f7f8fa 30%); }
+.seg button { flex: 1; min-height: 44px; border: 0; background: var(--c-card); color: var(--c-primary); padding: 0 12px; font-size: 14px; }
+.seg button.on { background: var(--c-primary); color: #fff; }
+.confirm { position: sticky; bottom: 56px; padding: 8px 0; background: linear-gradient(transparent, var(--c-bg) 30%); }
+.reason { text-align: center; font-size: 14px; color: var(--c-text-2); padding-bottom: 6px; }
 </style>

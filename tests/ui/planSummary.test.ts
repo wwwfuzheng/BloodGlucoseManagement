@@ -52,6 +52,13 @@ describe('summarizePlan', () => {
     expect(summarizePlan(mk({ units: 6, carbs: 60, penStep: 0.5, doseAdvice: { kind: 'range', low: 4, high: 5, flags: [] } }))
       .adjustments.find(a => a.kind === 'units')!.value).toBe(4.5)
   })
+  it('clamps the carb value into the advised range and skips X <= 0', () => {
+    const a = summarizePlan(mk({ units: 6, carbAdvice: { kind: 'range', low: 72, high: 73, flags: [] } }))
+    expect(a.adjustments).toEqual([{ kind: 'carbs', value: 73, label: '按建议吃 73 克' }])
+    const b = summarizePlan(mk({ units: 6, carbs: 30, carbAdvice: { kind: 'range', low: 0, high: 2, flags: [] } }))
+    expect(b.adjustments.filter(x => x.kind === 'carbs')).toEqual([])
+    expect(b.portion).toBe('')
+  })
   it('in-range lines', () => {
     const s = summarizePlan(mk({ units: 5, carbs: 75,
       carbAdvice: { kind: 'range', low: 70, high: 80, flags: [] }, doseAdvice: { kind: 'range', low: 4, high: 5, flags: [] } }))

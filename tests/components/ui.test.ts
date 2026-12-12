@@ -25,7 +25,7 @@ describe('ui components', () => {
   })
   it('zone text tokens are defined with readable values', () => {
     const css = readFileSync('src/style.css', 'utf8')
-    for (const [k, v] of Object.entries({ hypo: '#c4161c', low: '#b25b00', high: '#8a5a00', ok: '#237a35' }))
+    for (const [k, v] of Object.entries({ hypo: '#c4161c', low: '#9a4d00', high: '#8a5a00', ok: '#237a35' }))
       expect(css).toContain(`--c-${k}-text: ${v};`)
   })
   it('every tab has an svg icon', async () => {

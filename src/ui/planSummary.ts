@@ -68,11 +68,12 @@ export function summarizePlan(a: {
 
   if (role === 'bolus') {
     if (units > 0 && ca?.kind === 'range' && ca.high > 0) {
-      const x = Math.round((ca.low + ca.high) / 2 / 5) * 5
-      if (!hasCarbs) adjustments.push({ kind: 'carbs', value: x, label: `按建议吃 ${x} 克` })
+      const x = Math.min(ca.high, Math.max(ca.low, Math.round((ca.low + ca.high) / 2 / 5) * 5))
+      if (x <= 0) { /* 没有可建议的克数 */ }
+      else if (!hasCarbs) adjustments.push({ kind: 'carbs', value: x, label: `按建议吃 ${x} 克` })
       else if (form.carbs! < ca.low || form.carbs! > ca.high) adjustments.push({ kind: 'carbs', value: x, label: `改为吃 ${x} 克` })
       else inRange.push(`✓ 饭量在建议范围内（${range(ca.low, ca.high)} 克）`)
-      if (adjustments.length) portion = portionText(x, staples)
+      if (adjustments.some(a => a.kind === 'carbs')) portion = portionText(x, staples)
     }
     if (hasCarbs && da?.kind === 'range') {
       const step = Number.isFinite(penStep) && penStep > 0 ? penStep : 1

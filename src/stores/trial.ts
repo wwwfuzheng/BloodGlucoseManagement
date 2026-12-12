@@ -143,6 +143,9 @@ export const useTrialStore = defineStore('trial', {
       this.form = { ...this.form, carbs, absorptionMin: 180 }
       this.suggestedCarbs = carbs
     },
+    setUnits(units: number) {
+      this.form = { ...this.form, units }
+    },
     setInsulin(id: InsulinId) {
       const p = useProfileStore().profile
       const offset = INSULINS[id].family === 'regular' ? 30 : 0

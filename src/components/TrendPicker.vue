@@ -3,12 +3,12 @@ import type { Trend } from '../engine/types'
 
 defineProps<{ modelValue: Trend }>()
 const emit = defineEmits<{ 'update:modelValue': [Trend] }>()
-const OPTIONS: { value: Trend; label: string; text: string }[] = [
-  { value: 'upFast', label: '↑↑', text: '快速上升' },
-  { value: 'up', label: '↑', text: '上升' },
-  { value: 'flat', label: '→', text: '平稳' },
-  { value: 'down', label: '↓', text: '下降' },
-  { value: 'downFast', label: '↓↓', text: '快速下降' },
+const OPTIONS: { value: Trend; arrow: string; word: string; text: string }[] = [
+  { value: 'upFast', arrow: '↑↑', word: '快升', text: '快速上升' },
+  { value: 'up', arrow: '↑', word: '上升', text: '上升' },
+  { value: 'flat', arrow: '→', word: '平稳', text: '平稳' },
+  { value: 'down', arrow: '↓', word: '下降', text: '下降' },
+  { value: 'downFast', arrow: '↓↓', word: '快降', text: '快速下降' },
 ]
 </script>
 
@@ -18,15 +18,17 @@ const OPTIONS: { value: Trend; label: string; text: string }[] = [
       v-for="o in OPTIONS" :key="o.value" type="button" class="trend-btn"
       :class="{ active: modelValue === o.value }" :aria-label="o.text" :aria-pressed="modelValue === o.value"
       @click="emit('update:modelValue', o.value)"
-    >{{ o.label }}</button>
+    ><span class="arrow">{{ o.arrow }}</span><span class="word">{{ o.word }}</span></button>
   </div>
 </template>
 
 <style scoped>
-.trend { display: flex; gap: 6px; }
+.trend { display: flex; gap: 6px; width: 100%; }
 .trend-btn {
-  flex: 1; min-height: 44px; border: 1px solid #dcdee0; border-radius: 8px; background: #fff;
-  font-size: 18px; color: #323233;
+  flex: 1 1 0; min-width: 0; min-height: 48px; padding: 4px 0; border: 1px solid var(--c-border); border-radius: 10px;
+  background: var(--c-card); color: var(--c-text); display: flex; flex-direction: column; align-items: center; justify-content: center;
 }
-.trend-btn.active { background: #1989fa; border-color: #1989fa; color: #fff; }
+.arrow { font-size: 18px; line-height: 1.2; }
+.word { font-size: 14px; line-height: 1.2; }
+.trend-btn.active { background: var(--c-primary); border-color: var(--c-primary); color: #fff; }
 </style>
