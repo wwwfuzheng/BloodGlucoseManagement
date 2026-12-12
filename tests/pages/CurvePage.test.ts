@@ -4,7 +4,9 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import Vant from 'vant'
 import { newId, setRepository, useRepository } from '../../src/data/repo'
+import { useRecordsStore } from '../../src/stores/records'
 import { useProfileStore } from '../../src/stores/profile'
+import CurveChart from '../../src/components/CurveChart.vue'
 import CurvePage from '../../src/pages/CurvePage.vue'
 import { freshRepo } from '../helpers'
 
@@ -13,7 +15,7 @@ const DAY = 86_400_000
 const NOW = new Date(2026, 0, 5, 12, 0).getTime()
 const saveBg = (time: number, value: number) => useRepository().saveBg({ id: newId(), time, value, source: 'manual' })
 
-async function setup(opts: { beforeMount?: () => void | Promise<void> } = {}) {
+async function setup(opts: { beforeMount?: () => void | Promise<void>; noFlush?: boolean } = {}) {
   vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
   vi.setSystemTime(NOW)
   setRepository(freshRepo())
@@ -27,7 +29,7 @@ async function setup(opts: { beforeMount?: () => void | Promise<void> } = {}) {
   const wrapper = mount(CurvePage, {
     global: { plugins: [pinia, Vant], stubs: { CurveChart: true, InsulinChart: true } },
   })
-  await flushPromises()
+  if (!opts.noFlush) await flushPromises()
   return { wrapper, pinia }
 }
 
@@ -75,5 +77,69 @@ describe('CurvePage', () => {
   it('stats card appears with a counted pair', async () => {
     const { wrapper } = await setup({ beforeMount: async () => { await saveBg(NOW - 360 * MIN, 8); await saveBg(NOW - 180 * MIN, 6) } })
     expect(wrapper.text()).toContain('最近 24 小时对比 1 次：')
+  })
+  it('does not show the empty state or estimate before loading finishes', async () => {
+    const { wrapper } = await setup({ noFlush: true })
+    expect(wrapper.text()).not.toContain('最近 24 小时没有血糖记录')
+    expect(wrapper.find('.est-value').exists()).toBe(false)
+    await flushPromises()
+    expect(wrapper.text()).toContain('最近 24 小时没有血糖记录')
+  })
+  it('load failure → error text, no estimate card', async () => {
+    const { wrapper } = await setup({
+      beforeMount: () => { vi.spyOn(useRepository(), 'listBg').mockRejectedValue(new Error('boom')) },
+    })
+    expect(wrapper.text()).toContain('读取记录失败，请稍后再试')
+    expect(wrapper.find('.estimate').exists()).toBe(false)
+  })
+  it('stale and low together → both classes and both hints', async () => {
+    const { wrapper } = await setup({ beforeMount: () => saveBg(NOW - 300 * MIN, 4.4) })
+    const cls = wrapper.find('.est-value').classes()
+    expect(cls).toContain('stale'); expect(cls).toContain('low')
+    expect(wrapper.text()).toContain('隔得越久越不准，看一下动态血糖仪并订正')
+    expect(wrapper.text()).toContain('估计偏低，看一下动态血糖仪')
+  })
+  it('no reading: insulin tab by default, BG tab shows the placeholder', async () => {
+    const { wrapper } = await setup()
+    expect(wrapper.findComponent({ name: 'InsulinChart' }).exists()).toBe(true)
+    await wrapper.findAll('.seg button').find(b => b.text() === '推算血糖')!.trigger('click')
+    expect(wrapper.text()).toContain('还没有可推算的血糖')
+    expect(wrapper.findComponent(CurveChart).exists()).toBe(false)
+    expect(wrapper.findComponent({ name: 'InsulinChart' }).exists()).toBe(false)
+  })
+  it('with a reading: BG tab by default, toggles to insulin', async () => {
+    const { wrapper } = await setup({ beforeMount: () => saveBg(NOW - 30 * MIN, 7) })
+    expect(wrapper.findComponent(CurveChart).exists()).toBe(true)
+    expect(wrapper.findComponent({ name: 'InsulinChart' }).exists()).toBe(false)
+    await wrapper.findAll('.seg button').find(b => b.text() === '胰岛素作用曲线')!.trigger('click')
+    expect(wrapper.findComponent({ name: 'InsulinChart' }).exists()).toBe(true)
+    expect(wrapper.findComponent(CurveChart).exists()).toBe(false)
+  })
+  it('visibilitychange to visible reloads records', async () => {
+    const { wrapper } = await setup()
+    expect(wrapper.find('.est-value').exists()).toBe(false)
+    await saveBg(NOW - 10 * MIN, 7.5)
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    expect(wrapper.text()).toContain('按 11:50 的 7.5 推算')
+  })
+  it('CurveChart gets the window, markers and exercise spans', async () => {
+    const { wrapper } = await setup({
+      beforeMount: async () => {
+        await saveBg(NOW - 60 * MIN, 7)
+        await useRepository().saveDose({ id: newId(), time: NOW - 40 * MIN, insulinId: 'aspart', units: 4, role: 'bolus', source: 'manual' })
+        await useRepository().saveMeal({ id: newId(), time: NOW - 30 * MIN, items: [], totalCarbs: 45, absorptionMin: 120 })
+        await useRepository().saveExercise({ id: newId(), time: NOW - 20 * MIN, kind: 'walk', durationMin: 30, source: 'manual' })
+      },
+    })
+    expect(useRecordsStore().exercises).toHaveLength(1)
+    const props = wrapper.findComponent(CurveChart).props()
+    expect(props.from).toBe(NOW - 720 * MIN)
+    expect(props.to).toBe(NOW + 360 * MIN)
+    const texts = props.markers.map(m => m.text)
+    expect(texts).toContain('吃 45 克')
+    expect(texts.some(t => t.endsWith(' 4'))).toBe(true)
+    expect(props.exercises).toEqual([{ from: NOW - 20 * MIN, to: NOW + 10 * MIN, label: '走路' }])
   })
 })

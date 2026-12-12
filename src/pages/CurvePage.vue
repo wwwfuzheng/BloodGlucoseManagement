@@ -19,6 +19,7 @@ const records = useRecordsStore()
 const now = ref(Date.now())
 const basalDismissedOn = ref<string | undefined>(undefined)
 const loadFailed = ref(false)
+const loaded = ref(false) // 记录和元数据首次读完之前不画卡片，免得先闪出「没有血糖记录」
 const chartTab = ref<'bg' | 'insulin' | undefined>(undefined)
 let timer: ReturnType<typeof setInterval> | undefined
 
@@ -48,6 +49,7 @@ onMounted(async () => {
   timer = setInterval(() => { now.value = Date.now() }, 60_000)
   document.addEventListener('visibilitychange', onVisible)
   await Promise.all([reload(), loadMeta()])
+  loaded.value = true
 })
 onUnmounted(() => {
   if (timer !== undefined) clearInterval(timer)
@@ -93,7 +95,7 @@ const activeTab = computed(() => chartTab.value ?? (current.value ? 'bg' : 'insu
     <p class="sub">按记录推算的血糖，和动态血糖仪对一对</p>
 
     <section v-if="loadFailed" class="card"><div class="error">读取记录失败，请稍后再试</div></section>
-    <template v-else-if="timeline">
+    <template v-else-if="loaded && timeline">
       <section class="card estimate">
         <template v-if="current">
           <div class="est-value" :class="{ stale: isStale, low: isLow }">{{ estText }}</div>
