@@ -551,6 +551,19 @@ describe('TrialPage', () => {
       expect((input().element as HTMLInputElement).value).toBe('5')
     })
 
+    it('blurring a numeric stepper value keeps the + button working', async () => {
+      const { wrapper } = await setup()
+      await btn(wrapper, '慢跑')!.trigger('click')
+      const input = () => wrapper.find('.exercise .van-stepper input')
+      await input().setValue('20')
+      await input().trigger('blur')
+      await flushPromises()
+      await wrapper.find('.exercise .van-stepper__plus').trigger('click')
+      await flushPromises()
+      expect(useTrialStore().form.exercise!.durationMin).toBe(25)
+      expect((input().element as HTMLInputElement).value).toBe('25')
+    })
+
     it('confirming with a jog records the exercise and resets to 不运动', async () => {
       const { wrapper } = await setup()
       await fillBg(wrapper, '7')

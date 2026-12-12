@@ -189,12 +189,12 @@ function onStepperInput(v: string | number) {
   if (v === '' || !Number.isFinite(n) || n < 5 || n > 180) return
   setDuration(n)
 }
-/** 失焦：范围外的数字夹到 5–180 后提交；清空则不改值；最后把显示同步成仓库里的时长 */
+/** 失焦：范围外的数字夹到 5–180 后提交；清空则不改值并把显示恢复成仓库里的时长（只在这种情况重建，数字由 Vant 自己夹住） */
 function onStepperBlur(e: Event) {
   const raw = (e.target as HTMLInputElement | null)?.value ?? ''
   const n = Number(raw)
-  if (raw !== '' && Number.isFinite(n)) setDuration(Math.min(180, Math.max(5, n)))
-  stepperKey.value++
+  if (raw === '') { stepperKey.value++; return } // 只在清空时重建，避免失焦时吞掉 +/− 的点击
+  if (Number.isFinite(n)) setDuration(Math.min(180, Math.max(5, n)))
 }
 function setOffset(v: 0 | 30 | 60) {
   const cur = trial.form.exercise
