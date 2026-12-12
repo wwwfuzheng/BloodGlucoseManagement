@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { runTrial, exerciseSnackFloor } from '../../src/engine/trial'
+import { runTrial, exerciseSnackFloor, exerciseSnackCap } from '../../src/engine/trial'
 import type { TrialForm, TrialContext } from '../../src/engine/trial'
 import { INSULINS } from '../../src/engine/insulins'
 import { activitySeries, bolusIob } from '../../src/engine/insulinCurve'
@@ -251,12 +251,40 @@ describe('runTrial', () => {
           } else if (adv?.kind === 'range') {
             ranges++
             expect(adv.low, label).toBeGreaterThanOrEqual(exerciseSnackFloor(bg))
+            expect(adv.high, label).toBeLessThanOrEqual(exerciseSnackCap(d))
             expect(r.snackAbsorptionMin, label).toBe(60)
             const after = ok(runTrial({ ...form, bg, exercise, carbs: mid(adv.low, adv.high), absorptionMin: 60 }, c))
             expect(after.prediction.min.bg, label).toBeGreaterThanOrEqual(floorOf(bg))
           }
         }
       expect(ranges).toBeGreaterThan(50)
+    })
+
+    it('exerciseSnackCap: about 30 g per 30 minutes, at least 30 g', () => {
+      expect([5, 15, 30, 45, 47, 60, 90, 180].map(exerciseSnackCap)).toEqual([30, 30, 30, 45, 45, 60, 90, 180])
+    })
+
+    it('5 U + 50 g on board, bg 4.5, jog 45: the 120 g it would need is over the cap, so no grams (alert)', () => {
+      const r = ok(runTrial({ ...form, bg: 4.5, exercise: ex('jog', 45) }, onBoard))
+      expect(r.carbAdvice).toEqual({ kind: 'none', reason: 'cannotAvoidHypo' })
+      expect(r.snackAbsorptionMin).toBeUndefined()
+      expect(r.warnings.map(w => w.code)).toEqual(expect.not.arrayContaining(['EX_LOW_START', 'EX_SNACK']))
+      // 不封顶时需要的量：60 分钟吸收、现在吃，120 克才不低于 min(安全下限, 当前血糖)
+      const need = (g: number) => ok(runTrial({ ...form, bg: 4.5, exercise: ex('jog', 45), carbs: g, absorptionMin: 60 }, onBoard)).prediction.min.bg
+      expect(need(45)).toBeLessThan(floorOf(4.5))
+    })
+
+    it('a needed amount above the cap gives the alert; at or below the cap gives a range', () => {
+      // 走路 45 分钟要 50 克 > 45 → 提醒；走路 90 分钟同样的 50 克 ≤ 90 → 给克数
+      const over = ok(runTrial({ ...form, bg: 4.5, exercise: ex('walk', 45) }, onBoard))
+      expect(over.carbAdvice).toEqual({ kind: 'none', reason: 'cannotAvoidHypo' })
+      const under = ok(runTrial({ ...form, bg: 4.5, exercise: ex('walk', 90) }, onBoard))
+      if (under.carbAdvice?.kind !== 'range') throw new Error('expected a range')
+      expect(under.carbAdvice.high).toBeLessThanOrEqual(90)
+      expect(under.snackAbsorptionMin).toBe(60)
+      // 慢跑 45 分钟要 25 克 ≤ 45 → 给克数
+      const jog = ok(runTrial({ ...form, bg: 7, exercise: ex('jog', 45) }, onBoard))
+      expect(jog.carbAdvice).toMatchObject({ kind: 'range', low: 25, high: 25 })
     })
 
     it('when no amount up to 300 g avoids the low: no gram advice', () => {

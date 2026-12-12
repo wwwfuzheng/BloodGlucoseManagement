@@ -45,6 +45,14 @@ export function exerciseSnackFloor(bg: number): number {
   return 0
 }
 
+/**
+ * 只运动时补糖的上限（克）：共识里身上有短效时约每 30 分钟 30 克，即每分钟约 1 克，至少 30 克。
+ * 30 分钟 → 30；45 → 45；60 → 60；90 → 90。需要的量超过上限时不给克数，改为提醒。
+ */
+export function exerciseSnackCap(durationMin: number): number {
+  return Math.max(30, Math.round(durationMin / 5) * 5)
+}
+
 export function runTrial(form: TrialForm, ctx: TrialContext): TrialResult {
   const { now, catalog } = ctx
   if (form.bg === undefined || !Number.isFinite(form.bg)) return { status: 'needBg' }
@@ -113,17 +121,24 @@ export function runTrial(form: TrialForm, ctx: TrialContext): TrialResult {
       // 运动前补糖按"现在吃快糖"算（与表单里的吃饭时间、吸收时间无关）：慢吸收的碳水赶不上运动带来的下降。
       // 取能让预测最低不低于 min(安全下限, 当前血糖) 的最少克数，之后偏高一些也接受。
       const snack = { time: now, absorptionMin: ABSORPTION.veryFast }
-      const adv = adviseCarbs(base, { time: now, insulinId: form.insulinId, units: 0 }, snack, ctx.targets, { allowHighEventual: true })
-      if (adv.kind === 'range') {
-        const low = Math.max(adv.low, exerciseSnackFloor(bg))
+      const zeroDose: DoseEvent = { time: now, insulinId: form.insulinId, units: 0 }
+      const adv = adviseCarbs(base, zeroDose, snack, ctx.targets, { allowHighEventual: true })
+      const cap = exerciseSnackCap(plannedExercise.durationMin)
+      // 吃到上限也安全吗（碳水越多最低点只会越高，所以只需看上限这一个量；与 adviseCarbs 用同样的预测）
+      const capSafe = () => predict({
+        ...base, doses: [...base.doses, zeroDose], meals: [...base.meals, { ...snack, carbs: cap }],
+      }).min.bg >= Math.min(ctx.targets.safeLow, bg)
+      if (adv.kind === 'range' && (adv.low <= cap || capSafe())) {
+        // 需要的量不超过上限：建议范围也不超过上限
+        const low = Math.min(Math.max(adv.low, exerciseSnackFloor(bg)), cap)
         const flags = adv.flags.filter(f => f === 'safetyRaisedLow' || f === 'safetyOverBand')
         if (low > 0) {
-          carbAdvice = { kind: 'range', low, high: Math.max(adv.high, low), flags }
+          carbAdvice = { kind: 'range', low, high: Math.min(Math.max(adv.high, low), cap), flags }
           snackAbsorptionMin = snack.absorptionMin
         }
       } else {
-        // 吃到上限也避免不了低血糖：不给克数，计划卡片提示先吃快糖、复测，或缩短、改走路
-        carbAdvice = adv
+        // 吃到 300 克也避免不了低血糖，或需要的量超过上限：不给克数，计划卡片提示先吃快糖、复测，或缩短、改走路
+        carbAdvice = { kind: 'none', reason: 'cannotAvoidHypo' }
       }
     }
   }

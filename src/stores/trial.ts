@@ -122,6 +122,11 @@ export const useTrialStore = defineStore('trial', {
     planExercise(): { names: string[]; recent: boolean } {
       return { names: this.exerciseNames, recent: this.countedExercises.length > 0 }
     },
+    /** 刚按建议填了运动前补糖：选了运动、不打短效（空着按 0）、克数就是建议的克数（不是自己填的或选的食物） */
+    snackApplied(s): boolean {
+      return !!s.form.exercise && !(s.form.units > 0) && s.mealItems.length === 0
+        && s.suggestedCarbs !== undefined && s.suggestedCarbs === s.form.carbs
+    },
     /** 当前短效剩余量（与是否填了血糖无关） */
     iobNow(s): number | undefined {
       const profile = useProfileStore()

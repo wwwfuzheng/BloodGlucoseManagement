@@ -181,6 +181,18 @@ describe('summarizePlan exercise', () => {
     expect(summarizePlan(only({ kind: 'range', low: 15, high: 20, flags: [] })).notes).not.toContain(note)
   })
 
+  it('after the snack was applied, no dose adjustment button; a meal the user chose keeps it', () => {
+    const da: DoseAdvice = { kind: 'range', low: 1, high: 2, flags: [] }
+    const applied = (snackApplied?: boolean) => {
+      const m = mk({ units: 0, carbs: 25, doseAdvice: da })
+      return { ...m, form: { ...m.form, exercise: { kind: 'jog' as const, durationMin: 45, offsetMin: 0 as const } }, exercise: ex, snackApplied }
+    }
+    expect(summarizePlan(applied(true)).adjustments.filter(a => a.kind === 'units')).toEqual([])
+    expect(summarizePlan(applied(true)).adjustments.map(a => a.label).join()).not.toMatch(/改打 .* 单位/)
+    expect(summarizePlan(applied(false)).adjustments).toEqual([{ kind: 'units', value: 1, label: '改打 1 单位' }])
+    expect(summarizePlan(applied()).adjustments).toEqual([{ kind: 'units', value: 1, label: '改打 1 单位' }])
+  })
+
   it('suggestedGrams: midpoint rounded to 5, clamped into the range', () => {
     expect(suggestedGrams(20, 30)).toBe(25)
     expect(suggestedGrams(72, 73)).toBe(73)

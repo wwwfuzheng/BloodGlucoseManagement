@@ -117,7 +117,7 @@ const summary = computed(() => {
   return summarizePlan({
     result: r, form: trial.effectiveForm, role: INSULINS[trial.form.insulinId].role, targets: profile.targets,
     penStep: penStep.value, staples: profile.staples, maxBolus: profile.profile?.maxBolus,
-    exercise: trial.planExercise,
+    exercise: trial.planExercise, snackApplied: trial.snackApplied,
   })
 })
 /** 按建议的克数填进表单：运动前补糖按"现在吃快糖"算的，用同样的吸收时间、现在吃，重算的卡片才与建议一致 */

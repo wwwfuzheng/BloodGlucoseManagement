@@ -441,6 +441,27 @@ describe('trial store', () => {
       expect(trial.form).toMatchObject({ carbs: 30, absorptionMin: 180, mealOffsetMin: 15 })
     })
 
+    it('snackApplied: suggested grams applied with an exercise and no dose; not for a meal the user chose', () => {
+      trial.form = { ...trial.form, bg: 7, units: 0 }
+      expect(trial.snackApplied).toBe(false)
+      trial.setExercise(jog())
+      trial.applySuggestedCarbs(25, 60, 0)
+      expect(trial.snackApplied).toBe(true)
+      trial.form = { ...trial.form, units: NaN } // 剂量清空按 0
+      expect(trial.snackApplied).toBe(true)
+      trial.setUnits(2)
+      expect(trial.snackApplied).toBe(false)
+      trial.setUnits(0)
+      trial.form = { ...trial.form, carbs: 30 } // 自己改了克数
+      expect(trial.snackApplied).toBe(false)
+      trial.applySuggestedCarbs(25, 60, 0)
+      trial.mealItems = [{ food: BUILTIN_FOODS.find(f => f.id === 'cola')!, portions: 1 }] // 改成自己选的食物
+      expect(trial.snackApplied).toBe(false)
+      trial.mealItems = []
+      trial.setExercise(undefined)
+      expect(trial.snackApplied).toBe(false)
+    })
+
     it('applySuggestedCarbs and setUnits keep the exercise', () => {
       trial.setExercise(jog(30, 45))
       trial.applySuggestedCarbs(20)

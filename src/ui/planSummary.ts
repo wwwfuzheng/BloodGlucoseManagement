@@ -56,8 +56,10 @@ export function summarizePlan(a: {
   result: Extract<TrialResult, { status: 'ok' }>; form: TrialForm; role: 'bolus' | 'basal'
   targets: Targets; penStep: number; staples: FoodPortion[]; maxBolus?: number
   exercise?: { names: string[]; recent: boolean }
+  /** 刚按建议填了运动前补糖（只运动、不打短效）：不再给"改打 X 单位"的按钮，运动前不劝人打针 */
+  snackApplied?: boolean
 }): PlanSummary {
-  const { result, form, role, targets, penStep, staples, maxBolus, exercise } = a
+  const { result, form, role, targets, penStep, staples, maxBolus, exercise, snackApplied } = a
   const { points, min } = result.prediction
   const after = points.length > 1 ? points.slice(1) : points
   const maxPt = after.reduce((m, p) => (p.bg > m.bg ? p : m), after[0])
@@ -107,7 +109,7 @@ export function summarizePlan(a: {
       const v = Math.round(raw * 100) / 100
       if (units < da.low || units > da.high) {
         // 不能建议超过用户自己设的单次上限；0 单位说得明白些
-        if (!(maxBolus !== undefined && v > maxBolus)) {
+        if (!snackApplied && !(maxBolus !== undefined && v > maxBolus)) {
           adjustments.push({ kind: 'units', value: v, label: v === 0 ? '这次先不打短效' : `改打 ${v} 单位` })
         }
       }

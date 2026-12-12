@@ -667,6 +667,21 @@ describe('TrialPage', () => {
         const card = wrapper.find('.plan-card').text()
         expect(card).not.toContain('运动前建议先吃')
         expect(card).not.toContain('可能会低血糖')
+        expect(trial.snackApplied).toBe(true)
+        expect(wrapper.find('.plan-card').findAll('button').map(x => x.text()).join()).not.toMatch(/改打 .*单位|这次先不打短效/)
+      })
+
+      it('bg 4.5 with insulin on board, jog 45: needs more than the cap, so the card shows the alert, not grams', async () => {
+        const ctx = await setup({ beforeMount: onBoard })
+        await fillBg(ctx.wrapper, '4.5')
+        await btn(ctx.wrapper, '慢跑')!.trigger('click')
+        await btn(ctx.wrapper, '45')!.trigger('click')
+        await flushPromises()
+        const card = ctx.wrapper.find('.plan-card').text()
+        expect(card).toContain('运动可能让血糖降到低血糖：先吃 15 克快糖、复测后再决定，或这次缩短时间、改成走路')
+        expect(card).not.toContain('运动前建议先吃')
+        expect(ctx.wrapper.findAll('button').some(x => x.text().startsWith('按建议吃'))).toBe(false)
+        expect(ctx.wrapper.text()).not.toContain('运动前血糖偏低：先吃 10–20 克')
       })
 
       it('the confirm sheet records the suggested grams as 60-min sugar now', async () => {
