@@ -108,3 +108,41 @@ it('sweet dishes carry the sugar hint', () => { /* e.g. 糖醋排骨 hint contai
 ```
 - [ ] **Step 2: 运行** → FAIL；**Step 3: 研究并填数据**；**Step 4:** 测试 + 全量检查通过
 - [ ] **Step 5: Commit** `feat(foods): home-style dishes and condiments`
+
+## 追加任务（用户要求："家常菜可以考虑再加入一些，希望可以包括日常所有蔬菜"）
+
+### Task 4: 食物别名搜索
+
+**Files:** Modify `src/data/schema.ts`, `src/data/repo.ts` (isFood), `src/components/FoodPicker.vue`, `src/pages/settings/FoodsSection.vue` (custom food form, optional)；Test `tests/data/repo.test.ts`, `tests/components/FoodPicker.test.ts`
+
+- Food 增加可选字段 `aliases?: string[]`（其他叫法 + 菜里的主要原料，如 地三鲜 → ["土豆","茄子","青椒"]；西红柿炒蛋 → ["番茄","鸡蛋"]）。
+- `isFood`：缺省可导入；存在时必须是字符串数组，否则拒绝。
+- FoodPicker 搜索：名称包含关键字 **或** 任一别名包含关键字即匹配；名称命中的排在别名命中之前（同组内），分组与每组 6 条上限不变。
+- 自定义食物表单增加一个可选"其他叫法"输入（用空格或逗号分隔），保存为 aliases（空则 undefined），编辑时回填。
+- 不改 src/engine。
+
+- [ ] Step 1 失败测试：isFood 接受无 aliases / 字符串数组，拒绝 `aliases: "土豆"`、`aliases: [1]`；FoodPicker 搜"茄子"能找到 name 不含茄子但 aliases 含茄子的条目，且 name 命中的排在前面；自定义食物表单保存与回填 aliases。
+- [ ] Step 2 运行 → FAIL；Step 3 实现；Step 4 全量检查通过
+- [ ] Step 5 Commit `feat(foods): search foods by aliases`
+
+### Task 5: 补充覆盖日常蔬菜的家常菜 + 别名数据
+
+**Files:** Modify `src/assets/foods.json`；Test `tests/data/foods.test.ts`
+
+用户要求："家常菜可以考虑再加入一些，希望可以包括日常所有蔬菜"。
+
+- 每种日常蔬菜至少有一道常见做法的家常菜（category 菜），沿用 Task 3 的全部规则（"1 人份，约 X 克"、配方克数、成分表页面 id 与数值、rich 规则：按标注份量（熟重）肉/蛋占比 ≥ 40%，或每份总脂肪（烹调油 + 原料脂肪，原料脂肪取成分表数值，蛋的脂肪不计）≥ 15 克、加糖的菜带白糖提示、碳水保留 1 位小数、查不到可靠数值宁可不收）。source 的配方里要写明烹调油克数，让 rich 判断可以从数据本身核对。
+- 目标蔬菜（已有菜覆盖的跳过；每种一道，名字用最常见的家常叫法）：
+  - 叶菜：菠菜、生菜、油麦菜、空心菜、娃娃菜、小白菜/油菜、菜心、茼蒿、苋菜、芥蓝、芹菜、卷心菜（包菜）、紫甘蓝、菜花（花菜）、莴笋、蒜薹
+  - 瓜类：西葫芦、冬瓜、南瓜、苦瓜、丝瓜
+  - 根茎：胡萝卜、白萝卜、莲藕、芋头、洋葱
+  - 豆类：荷兰豆、毛豆、豇豆
+  - 菌藻：香菇、金针菇、平菇、杏鲍菇、木耳、海带
+  - 其他：秋葵、芦笋、竹笋、虎皮青椒（尖椒）、豆皮/千张、腐竹
+  - 淀粉多的菜（南瓜、莲藕、芋头、胡萝卜、毛豆等）尤其要准，它们对血糖影响大。
+- 给全部"菜"（含 Task 3 已有的 31 道）补 `aliases`：主要原料名 + 常见别称（西红柿/番茄、土豆/马铃薯、包菜/卷心菜/圆白菜、豆角/四季豆、花菜/菜花、小白菜/青菜/油菜 等）。也给主食里的 土豆（马铃薯）、红薯（地瓜、番薯）、玉米（苞米）、山药 补别名。
+- 不改已有条目的 id、名称、数值（只加 aliases）。
+
+- [ ] Step 1 失败测试：菜 ≥ 70；每道菜都有 aliases 且非空；搜索覆盖——下面每个蔬菜名至少命中一道菜（name 或 aliases 包含）：菠菜 生菜 油麦菜 空心菜 娃娃菜 小白菜 菜心 茼蒿 芹菜 包菜 西兰花 菜花 莴笋 蒜薹 西葫芦 冬瓜 南瓜 苦瓜 丝瓜 黄瓜 茄子 番茄 西红柿 土豆 胡萝卜 白萝卜 莲藕 芋头 洋葱 青椒 豆角 四季豆 荷兰豆 毛豆 豇豆 豆芽 香菇 金针菇 木耳 海带 秋葵 芦笋 竹笋 韭菜 山药 豆腐；新增菜同样满足 Task 3 的格式测试。
+- [ ] Step 2 运行 → FAIL；Step 3 研究并填数据；Step 4 全量检查通过
+- [ ] Step 5 Commit `feat(foods): everyday vegetable dishes and aliases`
