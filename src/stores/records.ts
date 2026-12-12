@@ -31,6 +31,9 @@ function assertMeal(m: Omit<MealRecord, 'id'>, now: EpochMs) {
   if (m.items.some(i => i.portions < 0 || i.carbs < 0)) throw new Error('数值无效')
   assertRange({ carbs: m.totalCarbs })
 }
+function assertBg(b: Omit<BgReading, 'id'>, now: EpochMs) {
+  assertNotFuture(b.time, now); assertFinite(b.value); assertRange({ bg: b.value })
+}
 function assertExercise(e: Omit<ExerciseRecord, 'id'>, now: EpochMs) {
   assertNotFuture(e.time, now, LOAD_AHEAD)
   assertFinite(e.durationMin)
@@ -120,12 +123,29 @@ export const useRecordsStore = defineStore('records', {
       await this.loadRecent(Date.now())
     },
     async addBg(b: Omit<BgReading, 'id'>, now: EpochMs) {
-      assertNotFuture(b.time, now); assertFinite(b.value); assertRange({ bg: b.value })
+      assertBg(b, now)
       await useRepository().saveBg({ ...plain(b), id: newId() })
       await this.loadRecent(now)
     },
+    /**
+     * 低血糖时记下吃了什么，同时记下当前血糖：两条在一个事务里保存（要么都存下、要么都不存），
+     * 存下后先放进本地历史，再尽量刷新；刷新失败不抛错，避免重试时重复记一餐。
+     */
+    async logTreatment(meal: Omit<MealRecord, 'id'>, bg: Omit<BgReading, 'id'>, now: EpochMs) {
+      assertMeal(meal, now)
+      assertBg(bg, now)
+      const m: MealRecord = { ...plain(meal), id: newId() }
+      const b: BgReading = { ...plain(bg), id: newId() }
+      const repo = useRepository()
+      await repo.transaction(async () => {
+        await repo.saveMeal(m)
+        await repo.saveBg(b)
+      })
+      this.remember({ meal: m, bg: b })
+      try { await this.loadRecent(now) } catch { /* 刷新失败不影响已保存的记录 */ }
+    },
     async updateBg(b: BgReading, now: EpochMs) {
-      assertNotFuture(b.time, now); assertFinite(b.value); assertRange({ bg: b.value })
+      assertBg(b, now)
       await useRepository().saveBg(plain(b))
       await this.loadRecent(now)
     },

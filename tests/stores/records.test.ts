@@ -166,6 +166,50 @@ describe('records store', () => {
     await expect(records.updateBg({ ...records.bg[0]!, value: 33.4 }, NOW)).rejects.toThrow('血糖应在 1.1–33.3 之间')
   })
 
+  describe('logTreatment (low-glucose sheet: what was eaten + the current glucose)', () => {
+    const meal = { time: NOW - 60000, items: [{ name: '可乐', portions: 1, carbs: 35 }], totalCarbs: 35, absorptionMin: 60 }
+    const bg = { time: NOW, value: 3.4, trend: 'flat' as const, source: 'manual' as const }
+
+    it('saves the meal and the reading together and keeps them in local state', async () => {
+      await records.logTreatment(meal, bg, NOW)
+      const repo = useRepository()
+      expect(await repo.listMeals(0, Infinity)).toEqual([expect.objectContaining(meal)])
+      expect(await repo.listBg(0, Infinity)).toEqual([expect.objectContaining(bg)])
+      expect(records.meals).toHaveLength(1)
+      expect(records.bg).toHaveLength(1)
+    })
+
+    it('a reload failure after saving does not throw, so the sheet is not retried into a duplicate meal', async () => {
+      vi.spyOn(records, 'loadRecent').mockRejectedValueOnce(new Error('reload'))
+      await expect(records.logTreatment(meal, bg, NOW)).resolves.toBeUndefined()
+      expect(await useRepository().listMeals(0, Infinity)).toHaveLength(1)
+      expect(await useRepository().listBg(0, Infinity)).toHaveLength(1)
+      expect(records.meals.map(m => m.totalCarbs)).toEqual([35]) // 刷新失败也已放进本地历史
+      expect(records.bg.map(b => b.value)).toEqual([3.4])
+      vi.restoreAllMocks()
+    })
+
+    it('a failure while saving stores nothing, so a retry stores exactly one meal and one reading', async () => {
+      const repo = useRepository()
+      vi.spyOn(repo, 'saveBg').mockRejectedValueOnce(new Error('disk'))
+      await expect(records.logTreatment(meal, bg, NOW)).rejects.toThrow('disk')
+      expect(await repo.listMeals(0, Infinity)).toHaveLength(0)
+      expect(await repo.listBg(0, Infinity)).toHaveLength(0)
+      await records.logTreatment({ ...meal, totalCarbs: 20, items: [{ name: '可乐', portions: 1, carbs: 20 }] }, bg, NOW)
+      expect((await repo.listMeals(0, Infinity)).map(m => m.totalCarbs)).toEqual([20]) // 重试时的修改也保存下来
+      expect(await repo.listBg(0, Infinity)).toHaveLength(1)
+      vi.restoreAllMocks()
+    })
+
+    it('validates both before saving anything', async () => {
+      await expect(records.logTreatment({ ...meal, totalCarbs: 301 }, bg, NOW)).rejects.toThrow('碳水应在 0–300 克之间')
+      await expect(records.logTreatment(meal, { ...bg, value: 40 }, NOW)).rejects.toThrow('血糖应在 1.1–33.3 之间')
+      await expect(records.logTreatment(meal, { ...bg, time: NOW + 6 * 60000 }, NOW)).rejects.toThrow('时间不能晚于现在')
+      expect(await useRepository().listMeals(0, Infinity)).toHaveLength(0)
+      expect(await useRepository().listBg(0, Infinity)).toHaveLength(0)
+    })
+  })
+
   it('M2 new records get ids without crypto.randomUUID (insecure contexts)', async () => {
     vi.stubGlobal('crypto', {})
     try {
