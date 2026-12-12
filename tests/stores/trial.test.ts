@@ -359,14 +359,24 @@ describe('trial store', () => {
     })
 
     it('deleteExercise reverts the prediction', async () => {
-      trial.form = { ...trial.form, bg: 7, units: 0 }
-      trial.setExercise(jog())
-      await trial.confirm(NOW)
-      trial.resetForm(NOW)
-      trial.form = { ...trial.form, bg: 7, units: 0 }
-      expect(effectOf()).toBeLessThan(0)
-      await trial.deleteExercise(records.exercises[0]!.id)
-      expect(effectOf()).toBe(0)
+      // records.deleteExercise reloads with Date.now()：固定时钟，让记录留在 72 小时窗口内
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(NOW)
+      try {
+        trial.form = { ...trial.form, bg: 7, units: 0 }
+        trial.setExercise(jog())
+        await trial.confirm(NOW)
+        trial.resetForm(NOW)
+        trial.form = { ...trial.form, bg: 7, units: 0 }
+        expect(effectOf()).toBeLessThan(0)
+        const id = records.exercises[0]!.id
+        await trial.deleteExercise(id)
+        expect(await useRepository().listExercises(0, Number.MAX_SAFE_INTEGER)).toEqual([])
+        expect(records.exercises).toEqual([])
+        expect(effectOf()).toBe(0)
+      } finally {
+        vi.useRealTimers()
+      }
     })
 
     it('recentExercises, exerciseOverlap, exerciseNames', async () => {

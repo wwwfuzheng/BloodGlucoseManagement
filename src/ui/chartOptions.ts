@@ -9,8 +9,6 @@ const FLOOR = 2
 const shown = (bg: number) => Math.max(FLOOR, bg)
 const label = (bg: number) => (bg < FLOOR ? '<2' : bg.toFixed(1))
 
-const EXERCISE_FILL = 'rgba(124,92,255,0.14)'
-
 export function bgChartOption(
   points: PredictionPoint[], targets: Targets, min: PredictionPoint,
   exercises: { from: EpochMs; to: EpochMs; label: string }[] = [],
@@ -19,7 +17,7 @@ export function bgChartOption(
   const exerciseAreas = x0 === undefined || x1 === undefined ? [] : exercises
     .filter(e => e.to > x0 && e.from < x1)
     .map(e => [
-      { xAxis: Math.max(e.from, x0), name: e.label, itemStyle: { color: EXERCISE_FILL }, label: { show: true, position: 'top', fontSize: 11, color: COLORS.text2 } },
+      { xAxis: Math.max(e.from, x0), name: e.label, itemStyle: { color: COLORS.exerciseFill }, label: { show: true, position: 'top', fontSize: 11, color: COLORS.text2 } },
       { xAxis: Math.min(e.to, x1) },
     ])
   const minShown = shown(min.bg)
