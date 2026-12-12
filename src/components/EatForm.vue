@@ -11,6 +11,7 @@ const props = defineProps<{
   foods: Food[]; quick?: Food[]
   gramsAbsorptionMin?: number // 缺省 180
   initial?: { items: Item[] } | { grams: number }
+  hideTotal?: boolean // 总克数由外面显示（低血糖弹窗放在固定的底部）
 }>()
 const emit = defineEmits<{ change: [EatValue | undefined] }>()
 
@@ -43,7 +44,7 @@ watch(value, v => emit('change', v), { immediate: true })
     </label>
     <template v-else>
       <FoodPicker v-model="picked" :foods="foods" :quick="quick" />
-      <div v-if="value" class="hint">约 {{ value.totalCarbs }} 克碳水</div>
+      <div v-if="value && !hideTotal" class="hint">约 {{ value.totalCarbs }} 克碳水</div>
     </template>
   </div>
 </template>

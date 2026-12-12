@@ -617,6 +617,7 @@ describe('TrialPage', () => {
       }
       const a = await make()
       expect(a.wrapper.text()).toContain(`运动前建议先吃 ${a.x} 克`)
+      expect(a.wrapper.text()).not.toContain('运动前先吃约 10 克再去') // 卡片已说吃多少，不再出另一个克数
       await btn(a.wrapper, '确认并记录')!.trigger('click')
       await flushPromises()
       expect(btn(a.wrapper, `按建议记录 ${a.x} 克`)).toBeDefined()
@@ -632,6 +633,90 @@ describe('TrialPage', () => {
       await vi.waitFor(async () => expect(await useRepository().listMeals(0, Infinity)).toHaveLength(1))
       expect((await useRepository().listMeals(0, Infinity))[0]).toMatchObject({ totalCarbs: b.x })
       expect(await useRepository().listExercises(0, Infinity)).toHaveLength(1)
+    })
+
+    describe('exercise-only with insulin on board (snack is fast sugar eaten now)', () => {
+      // 30 分钟前打了 5 单位门冬、吃了 50 克；现在血糖 7，准备慢跑 45 分钟
+      const onBoard = async () => {
+        const repo = useRepository()
+        await repo.saveDose({ id: 'b', time: NOW - 30 * MIN, insulinId: 'aspart', units: 5, role: 'bolus', source: 'manual' })
+        await repo.saveMeal({ id: 'm', time: NOW - 30 * MIN, items: [{ name: '饭', portions: 1, carbs: 50 }], totalCarbs: 50, absorptionMin: 180 })
+      }
+      const make = async () => {
+        const ctx = await setup({ beforeMount: onBoard })
+        await fillBg(ctx.wrapper, '7')
+        const trial = useTrialStore()
+        expect(trial.form.units).toBe(0) // 刚打过短效：预填 0
+        trial.form = { ...trial.form, mealOffsetMin: 30 } // 吃饭时间不影响运动前补糖
+        await btn(ctx.wrapper, '慢跑')!.trigger('click')
+        await btn(ctx.wrapper, '45')!.trigger('click')
+        await flushPromises()
+        const r = trial.result
+        if (r.status !== 'ok' || r.carbAdvice?.kind !== 'range') throw new Error('expected a snack range')
+        expect(r.snackAbsorptionMin).toBe(60)
+        const x = Math.min(r.carbAdvice.high, Math.max(r.carbAdvice.low, Math.round((r.carbAdvice.low + r.carbAdvice.high) / 2 / 5) * 5))
+        return { ...ctx, trial, x }
+      }
+
+      it('按建议吃 applies the grams as 60-min sugar now; the recomputed card agrees', async () => {
+        const { wrapper, trial, x } = await make()
+        expect(wrapper.find('.plan-card').text()).toContain(`运动前建议先吃 ${x} 克`)
+        await btn(wrapper, `按建议吃 ${x} 克`)!.trigger('click')
+        await flushPromises()
+        expect(trial.form).toMatchObject({ carbs: x, absorptionMin: 60, mealOffsetMin: 0 })
+        const card = wrapper.find('.plan-card').text()
+        expect(card).not.toContain('运动前建议先吃')
+        expect(card).not.toContain('可能会低血糖')
+      })
+
+      it('the confirm sheet records the suggested grams as 60-min sugar now', async () => {
+        const { wrapper, x } = await make()
+        dialog.show.mockResolvedValue('confirm')
+        await btn(wrapper, '确认并记录')!.trigger('click')
+        await flushPromises()
+        await btn(wrapper, `按建议记录 ${x} 克`)!.trigger('click')
+        await vi.waitFor(async () => expect(await useRepository().listMeals(0, Infinity)).toHaveLength(2))
+        const meal = (await useRepository().listMeals(0, Infinity)).find(m => m.id !== 'm')!
+        expect(meal).toMatchObject({ time: NOW, totalCarbs: x, absorptionMin: 60, items: [{ name: '按建议', carbs: x }] })
+        expect(dialog.show).not.toHaveBeenCalledWith({ message: '预测会出现低血糖，确定记录吗？' })
+      })
+    })
+
+    it('an emptied dose field counts as 0: exercise-only asks 不吃，只记运动', async () => {
+      const { wrapper } = await setup()
+      await fillBg(wrapper, '6')
+      const trial = useTrialStore()
+      trial.form = { ...trial.form, units: NaN }
+      await btn(wrapper, '慢跑')!.trigger('click')
+      await flushPromises()
+      await btn(wrapper, '确认并记录')!.trigger('click')
+      await flushPromises()
+      expect(btn(wrapper, '不吃，只记运动')).toBeDefined()
+    })
+
+    it('a bolus without food and with an exercise offers 只记打针和运动', async () => {
+      const { wrapper } = await setup()
+      await fillBg(wrapper, '7')
+      expect(useTrialStore().form.units).toBe(6)
+      await btn(wrapper, '走路')!.trigger('click')
+      await flushPromises()
+      await btn(wrapper, '确认并记录')!.trigger('click')
+      await flushPromises()
+      expect(btn(wrapper, '只记打针和运动')).toBeDefined()
+      expect(btn(wrapper, '只记录打针')).toBeUndefined()
+    })
+
+    it('a blocked low hides the whole exercise card, recorded rows included', async () => {
+      const { wrapper } = await setup({ beforeMount: () => saveEx(NOW + 30 * MIN) })
+      await btn(wrapper, '慢跑')!.trigger('click')
+      await fillBg(wrapper, '3.4')
+      expect(useTrialStore().result.status).toBe('blocked')
+      expect(wrapper.find('.exercise').exists()).toBe(false)
+      expect(wrapper.text()).not.toContain('准备运动')
+      expect(wrapper.text()).not.toContain('已记：')
+      await fillBg(wrapper, '7')
+      expect(wrapper.text()).toContain('准备运动')
+      expect(wrapper.text()).toContain('已记：12:30 慢跑 30 分钟')
     })
 
     it('basal insulin still shows the exercise block', async () => {
@@ -759,7 +844,7 @@ describe('TrialPage', () => {
     it('blocked low shows equivalents and records the sugar with the glucose', async () => {
       const { wrapper } = await setup()
       await fillBg(wrapper, '3.4')
-      expect(wrapper.text()).toContain('15 克快糖约等于：葡萄糖 3½ 份、可乐 ½ 罐、蜂蜜 1 汤匙')
+      expect(wrapper.text()).toContain('15 克快糖约等于：葡萄糖约 16 克、可乐 ½ 罐、蜂蜜 1 汤匙')
       await openSheet(wrapper)
       expect(wrapper.text()).toContain('会同时记下当前血糖 3.4')
       expect(exact(wrapper, '记录')!.attributes('disabled')).toBeDefined()
@@ -785,15 +870,39 @@ describe('TrialPage', () => {
       const m = (await useRepository().listMeals(0, NOW + 1e9))[0]
       expect(m).toMatchObject({ totalCarbs: 15, absorptionMin: 60 })
     })
-    it('a failed save shows the error and keeps the sheet open', async () => {
+    it('a failed save shows the error and keeps the sheet open; the retry saves one meal with the edits', async () => {
       const { wrapper } = await setup()
       await openSheet(wrapper)
-      vi.spyOn(useRecordsStore(), 'addMeal').mockRejectedValueOnce(new Error('坏了'))
+      const spy = vi.spyOn(useRecordsStore(), 'logTreatment').mockRejectedValueOnce(new Error('坏了'))
       await wrapper.findAll('button.match').find(b => b.text().includes('可乐'))!.trigger('click')
       await exact(wrapper, '记录')!.trigger('click')
       await flushPromises()
       expect(dialog.fail).toHaveBeenCalledWith('坏了')
       expect(wrapper.text()).toContain('会同时记下当前血糖 3.4')
+      // 重试前改一下：再加一份可乐
+      await wrapper.findAll('button.match').find(b => b.text().includes('可乐'))!.trigger('click')
+      await exact(wrapper, '记录')!.trigger('click')
+      await vi.waitFor(() => expect(dialog.success).toHaveBeenCalledWith('已记录，15 分钟后复测'), { timeout: 5000 })
+      expect(spy).toHaveBeenCalledTimes(2)
+      const meals = await useRepository().listMeals(0, NOW + 1e9)
+      expect(meals).toHaveLength(1)
+      expect(meals[0].items[0]).toMatchObject({ foodId: 'cola', portions: 2 })
+      expect(await useRepository().listBg(0, NOW + 1e9)).toHaveLength(1)
+    })
+
+    it('picked sugar shows above the quick list; the total, the glucose line and 记录 sit in a sticky footer', async () => {
+      const { wrapper } = await setup()
+      await openSheet(wrapper)
+      await wrapper.findAll('button.match').find(b => b.text().includes('可乐'))!.trigger('click')
+      const sheet = wrapper.find('.low-sheet')
+      const picked = sheet.find('.picked').element
+      const quickList = sheet.find('.matches').element
+      expect(picked.compareDocumentPosition(quickList) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      const foot = sheet.find('.low-foot')
+      expect(foot.text()).toContain('约 35.3 克碳水')
+      expect(foot.text()).toContain('会同时记下当前血糖 3.4')
+      expect(foot.findAll('button').some(b => b.text() === '记录')).toBe(true)
+      expect(sheet.text().match(/约 35\.3 克碳水/g)).toHaveLength(1) // 总量只显示在底部
     })
   })
 })

@@ -42,6 +42,8 @@ describe('chartOptions', () => {
     expect(areas[1][0]).toMatchObject({ xAxis: end - 60000, name: '慢跑' })
     expect(areas[1][1]).toMatchObject({ xAxis: end })
     expect(o.series[0].markArea.data).toHaveLength(4)
+    // 运动时段的文字放在色带里、顶边往下约 16px，不和图顶的「现在」标签挤在一起
+    expect(areas[0][0].label).toMatchObject({ show: true, position: 'insideTop', distance: 16 })
     expect((bgChartOption(pts, DEFAULT_TARGETS, pts[0]) as any).series[0].markArea.data).toHaveLength(2)
   })
   it('bg tooltip shows <2 for impossible values', () => {

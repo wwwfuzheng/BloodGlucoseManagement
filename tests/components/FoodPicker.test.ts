@@ -123,6 +123,22 @@ describe('FoodPicker', () => {
     expect(heads[0]).toBe('快速升糖')
     expect(heads).toEqual(expect.arrayContaining(['调料', '菜']))
   })
+  it('with quick foods, picked items show above the list; without, below it', () => {
+    const cola = mk('cola', '可乐', { category: '快速升糖' })
+    const follows = (w: ReturnType<typeof mount_>, first: string, second: string) =>
+      !!(w.find(first).element.compareDocumentPosition(w.find(second).element) & Node.DOCUMENT_POSITION_FOLLOWING)
+    const quick = mount(FoodPicker, { props: { foods: [cola], quick: [cola], modelValue: [{ food: cola, portions: 1 }] }, global: { plugins: [Vant] } })
+    expect(follows(quick, '.picked', '.matches')).toBe(true)
+    expect(follows(quick, '.van-search', '.picked')).toBe(true)
+    const plain = mount(FoodPicker, { props: { foods: [cola], modelValue: [{ food: cola, portions: 1 }] }, global: { plugins: [Vant] } })
+    expect(plain.find('.matches').exists()).toBe(false)
+    expect(follows(plain, '.van-search', '.picked')).toBe(true)
+  })
+  it('without quick foods, search results stay above the picked items', async () => {
+    const w = mount_([{ food: foods[0], portions: 1 }])
+    await w.find('input').setValue('甲')
+    expect(!!(w.find('.matches').element.compareDocumentPosition(w.find('.picked').element) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true)
+  })
   it('keeps the portion text of a picked row on its own line', () => {
     const w = mount_([{ food: foods[0], portions: 1 }])
     expect(w.find('.picked .portion').text()).toBe('1 份，约 100 克')

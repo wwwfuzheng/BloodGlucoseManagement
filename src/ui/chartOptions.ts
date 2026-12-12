@@ -14,10 +14,11 @@ export function bgChartOption(
   exercises: { from: EpochMs; to: EpochMs; label: string }[] = [],
 ) {
   const x0 = points[0]?.t, x1 = points[points.length - 1]?.t
+  // 运动时段：浅色竖条；文字放在条内、顶边往下 16px，避开图顶的「现在」标签
   const exerciseAreas = x0 === undefined || x1 === undefined ? [] : exercises
     .filter(e => e.to > x0 && e.from < x1)
     .map(e => [
-      { xAxis: Math.max(e.from, x0), name: e.label, itemStyle: { color: COLORS.exerciseFill }, label: { show: true, position: 'top', fontSize: 11, color: COLORS.text2 } },
+      { xAxis: Math.max(e.from, x0), name: e.label, itemStyle: { color: COLORS.exerciseFill }, label: { show: true, position: 'insideTop', distance: 16, fontSize: 11, color: COLORS.text2 } },
       { xAxis: Math.min(e.to, x1) },
     ])
   const minShown = shown(min.bg)

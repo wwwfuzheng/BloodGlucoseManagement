@@ -47,6 +47,13 @@ describe('EatForm', () => {
     expect((b.find('.f-carbs').element as HTMLInputElement).value).toBe('42')
     expect(last(b)!.totalCarbs).toBe(42)
   })
+  it('hideTotal leaves the carb total to the parent', async () => {
+    const shown = mk({ quick, initial: { items: [{ food: cola, portions: 1 }] } })
+    expect(shown.text()).toContain('约 35.3 克碳水')
+    const hidden = mk({ quick, hideTotal: true, initial: { items: [{ food: cola, portions: 1 }] } })
+    expect(hidden.text()).not.toContain('克碳水')
+    expect(last(hidden)!.totalCarbs).toBe(35.3)
+  })
   it('mode can default to food via initial empty items', async () => {
     const w = mk({ initial: { items: [] } })
     expect(w.find('.f-carbs').exists()).toBe(false)

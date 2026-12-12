@@ -16,7 +16,7 @@ import BgInput from '../components/BgInput.vue'
 import PlanCard from '../components/PlanCard.vue'
 import PageHeader from '../components/ui/PageHeader.vue'
 import EmptyState from '../components/ui/EmptyState.vue'
-import { bgZone, summarizePlan, type PlanAdjustment } from '../ui/planSummary'
+import { bgZone, suggestedGrams, summarizePlan, type PlanAdjustment } from '../ui/planSummary'
 import WarningList from '../components/WarningList.vue'
 import Banners from '../components/Banners.vue'
 import { isIosBrowser } from '../platform'
@@ -120,14 +120,18 @@ const summary = computed(() => {
     exercise: trial.planExercise,
   })
 })
+/** 按建议的克数填进表单：运动前补糖按"现在吃快糖"算的，用同样的吸收时间、现在吃，重算的卡片才与建议一致 */
+function applyGrams(grams: number, absorptionMin: number, snackAbsorptionMin: number | undefined) {
+  mealMode.value = 'grams'
+  carbsText.value = String(grams)
+  if (snackAbsorptionMin !== undefined) trial.applySuggestedCarbs(grams, snackAbsorptionMin, 0)
+  else trial.applySuggestedCarbs(grams, absorptionMin)
+}
 /** 一键调整只改表单：不记录，之后仍走原有确认流程 */
 function onApply(a: PlanAdjustment) {
   if (a.kind === 'carbs') {
     // 先记下当前吸收时间（选了食物时来自食物），否则慢餐会被当成中速餐，结果反而更乐观
-    const absorptionMin = trial.effectiveForm.absorptionMin
-    mealMode.value = 'grams'
-    carbsText.value = String(a.value)
-    trial.applySuggestedCarbs(a.value, absorptionMin)
+    applyGrams(a.value, trial.effectiveForm.absorptionMin, ok.value?.snackAbsorptionMin)
   } else {
     trial.setUnits(a.value)
   }
@@ -146,10 +150,11 @@ const confirmReason = computed(() => {
 type NoFoodChoice = 'meal' | 'dose' | 'cancel'
 const sheet = reactive({ show: false, actions: [] as { name: string; value: NoFoodChoice }[] })
 let sheetResolve: ((c: NoFoodChoice) => void) | undefined
-function askNoFood(grams: number, exerciseOnly = false): Promise<NoFoodChoice> {
+function askNoFood(grams: number, exerciseOnly: boolean, withExercise: boolean): Promise<NoFoodChoice> {
+  const other = exerciseOnly ? '不吃，只记运动' : withExercise ? '只记打针和运动' : '只记录打针'
   return new Promise(resolve => {
     sheetResolve = resolve
-    sheet.actions = [{ name: `按建议记录 ${grams} 克`, value: 'meal' }, { name: exerciseOnly ? '不吃，只记运动' : '只记录打针', value: 'dose' }]
+    sheet.actions = [{ name: `按建议记录 ${grams} 克`, value: 'meal' }, { name: other, value: 'dose' }]
     sheet.show = true
   })
 }
@@ -159,9 +164,6 @@ function settleSheet(c: NoFoodChoice) {
   sheet.show = false
   resolve?.(c)
 }
-const round5 = (x: number) => Math.round(x / 5) * 5
-/** 和计划卡片里的「按建议吃 X 克」同一规则：中点取整到 5，夹在 [low, high] 内 */
-const adviceGrams = (low: number, high: number) => Math.min(high, Math.max(low, round5((low + high) / 2)))
 
 // 运动块
 const KIND_LABEL = { walk: '走路', jog: '慢跑' } as const
@@ -216,19 +218,18 @@ async function onConfirm() {
     if (r.status !== 'ok') return
     const units = trial.form.units
     const advice = r.carbAdvice
-    const exerciseOnly = !isBasal.value && units === 0 && !!trial.form.exercise
+    // 剂量清空（NaN）按 0 算，和试算一致
+    const exerciseOnly = !isBasal.value && !(units > 0) && !!trial.form.exercise
     if (!isBasal.value && !carbsKnown.value && advice?.kind === 'range' && advice.low > 0
-      && ((Number.isFinite(units) && units > 0) || exerciseOnly)) {
-      const grams = adviceGrams(advice.low, advice.high)
-      const choice = await askNoFood(grams, exerciseOnly)
+      && (units > 0 || exerciseOnly)) {
+      // 和计划卡片里的「按建议吃 X 克」同一个克数
+      const grams = suggestedGrams(advice.low, advice.high)
+      const snackAbsorptionMin = r.snackAbsorptionMin
+      const choice = await askNoFood(grams, exerciseOnly, !!trial.form.exercise)
       if (choice === 'cancel') return
       // 选择期间结果可能已失效（例如血糖过时被清空）：什么都不改、不记录
       if (result.value.status !== 'ok') return
-      if (choice === 'meal') {
-        mealMode.value = 'grams'
-        carbsText.value = String(grams)
-        trial.applySuggestedCarbs(grams)
-      }
+      if (choice === 'meal') applyGrams(grams, 180, snackAbsorptionMin)
       r = result.value // 按新的一餐（或选择期间更新的时间）重新计算
       if (r.status !== 'ok') return
     }
@@ -251,7 +252,7 @@ async function onConfirm() {
   }
 }
 // 低血糖时记下吃了什么（同时记下当前血糖）
-const low = reactive({ show: false, timeText: '', key: 0, saving: false, bgSaved: false })
+const low = reactive({ show: false, timeText: '', key: 0, saving: false })
 const lowValue = ref<EatValue | undefined>()
 const quickFoods = computed(() => profile.allFoods.filter(f => f.category === '快速升糖'))
 const quickLine = computed(() => quickEquivalents(15, profile.allFoods))
@@ -261,7 +262,7 @@ const toLocalInput = (t: number) => {
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`
 }
 function openLow() {
-  low.timeText = toLocalInput(Date.now()); low.key++; low.bgSaved = false
+  low.timeText = toLocalInput(Date.now()); low.key++
   lowValue.value = undefined
   low.show = true
 }
@@ -274,10 +275,8 @@ async function saveLow() {
   low.saving = true
   try {
     const now = Date.now()
-    // 血糖只记一次：血糖那步失败后重试，不再重复记这一餐
-    if (!low.bgSaved) await records.addMeal({ time, ...v }, now)
-    low.bgSaved = true
-    await records.addBg({ time: now, value: bg, trend: trial.form.trend, source: 'manual' }, now)
+    // 吃的和当前血糖一起保存：要么都存下、要么都不存，失败后重试不会多记一餐
+    await records.logTreatment({ time, ...v }, { time: now, value: bg, trend: trial.form.trend, source: 'manual' }, now)
     low.show = false
     showSuccessToast('已记录，15 分钟后复测')
   } catch (err) {
@@ -354,7 +353,8 @@ const deviation = computed(() => {
       </template>
     </section>
 
-    <section class="card exercise">
+    <!-- 当前低血糖时整页拦截，不出现任何运动内容 -->
+    <section v-if="result.status !== 'blocked'" class="card exercise">
       <div v-for="e in trial.recentExercises" :key="e.id" class="row logged">
         <span class="logged-text">已记：{{ fmtTime(e.time) }} {{ KIND_LABEL[e.kind] }} {{ e.durationMin }} 分钟（已算进预测）</span>
         <button type="button" class="link" @click="removeExercise(e.id)">没去，删掉</button>
@@ -374,11 +374,13 @@ const deviation = computed(() => {
               @click="setDuration(d)"
             >{{ d }}</button>
           </div>
-          <van-stepper
-            :key="stepperKey" :model-value="exercise.durationMin" :step="5" :min="5" :max="180" integer allow-empty
-            aria-label="运动分钟数" @update:model-value="onStepperInput" @blur="onStepperBlur"
-          />
-          <span class="unit">分钟</span>
+          <span class="dur-custom">
+            <van-stepper
+              :key="stepperKey" :model-value="exercise.durationMin" :step="5" :min="5" :max="180" integer allow-empty
+              aria-label="运动分钟数" @update:model-value="onStepperInput" @blur="onStepperBlur"
+            />
+            <span class="unit">分钟</span>
+          </span>
         </div>
         <div class="row"><span class="lbl">什么时候</span>
           <div class="seg">
@@ -445,10 +447,14 @@ const deviation = computed(() => {
         <label class="low-line">时间<input v-model="low.timeText" class="low-time" type="datetime-local"></label>
         <EatForm
           :key="low.key" :foods="profile.allFoods" :quick="quickFoods" :grams-absorption-min="60" :initial="{ items: [] }"
-          @change="v => (lowValue = v)"
+          hide-total @change="v => (lowValue = v)"
         />
-        <div v-if="trial.form.bg !== undefined" class="hint">会同时记下当前血糖 {{ trial.form.bg.toFixed(1) }}</div>
-        <van-button block type="primary" class="low-save" :disabled="!lowValue || low.saving" @click="saveLow">记录</van-button>
+        <!-- 固定在弹窗底部：快糖按钮很多，点选后不用往下滚也能看到总量和「记录」 -->
+        <div class="low-foot">
+          <div v-if="lowValue" class="low-total">约 {{ lowValue.totalCarbs }} 克碳水</div>
+          <div v-if="trial.form.bg !== undefined" class="hint">会同时记下当前血糖 {{ trial.form.bg.toFixed(1) }}</div>
+          <van-button block type="primary" class="low-save" :disabled="!lowValue || low.saving" @click="saveLow">记录</van-button>
+        </div>
       </div>
     </van-popup>
 
@@ -473,17 +479,23 @@ const deviation = computed(() => {
 .logged-text { font-size: 14px; color: var(--c-text-2); min-width: 0; }
 .link { flex: none; min-height: 44px; border: 0; background: none; color: var(--c-primary); font-size: 14px; padding: 0 4px; }
 .overlap { color: var(--c-hypo-text); }
-.exercise .seg button { padding: 0 10px; }
+.exercise .lbl { white-space: nowrap; }
+/* 375px：按钮按文字宽度排、不折行（"1 小时后"不再断成两行），每个至少 44px 宽 */
+.exercise .seg button { flex: 1 0 auto; min-width: 44px; padding: 0 8px; white-space: nowrap; }
+.dur-custom { display: inline-flex; align-items: center; gap: 8px; }
 .iob { padding: 4px 0; color: var(--c-primary); font-size: 14px; }
 .hint { padding: 4px 0 8px; color: var(--c-text-2); }
 .slow-cue { padding: 0 0 8px; font-size: 13px; color: var(--c-text-2); }
 .quick-line { padding: 4px 0 8px; font-size: 15px; color: var(--c-text); }
 .low-btn { min-height: 44px; margin-bottom: 8px; }
-.low-body { padding: 16px; }
+.low-body { padding: 16px 16px 0; }
+/* 底部安全区算在固定的底部里：滚动时它贴着弹窗底边，「记录」也不会被 iPhone 的横条挡住 */
+.low-foot { position: sticky; bottom: 0; background: var(--c-card); padding: 8px 0 calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--c-border); }
+.low-total { padding-top: 4px; color: var(--c-text); font-size: 15px; }
 .low-body h3 { margin: 0 0 8px; font-size: 18px; font-weight: 600; color: var(--c-text); }
 .low-line { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 10px 0; font-size: 15px; color: var(--c-text); }
 .low-line input { flex: 1; min-width: 0; min-height: 44px; box-sizing: border-box; padding: 6px 8px; font-size: 16px; border: 1px solid var(--c-border); border-radius: 8px; background: var(--c-card); color: var(--c-text); }
-.low-save { margin-top: 12px; min-height: 44px; }
+.low-save { margin-top: 4px; min-height: 44px; }
 .foot { font-size: 12px; color: var(--c-text-3); padding-bottom: 8px; }
 .ios-banner { background: var(--c-hypo-bg); color: var(--c-hypo-text); border: 1px solid var(--c-hypo-border); border-radius: 8px; padding: 8px 12px; margin-bottom: 12px; font-size: 14px; }
 .dev { background: var(--c-high-bg); color: var(--c-high-text); border: 1px solid var(--c-high-border); border-radius: 8px; padding: 10px 12px; margin: 12px 0; font-size: 15px; }

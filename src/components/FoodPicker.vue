@@ -27,6 +27,8 @@ const groups = computed(() => {
   // 每组最多 6 条，避免某一类把其他类挤掉
   return ORDER.filter(c => map.has(c)).map(c => ({ name: c, foods: map.get(c)!.slice(0, 6), more: Math.max(0, map.get(c)!.length - 6) }))
 })
+// 有快速列表时（低血糖弹窗），已选的放在列表上面：点了之后马上看得到，不用滚到十几个按钮下面
+const sections = computed<('picked' | 'matches')[]>(() => (props.quick?.length ? ['picked', 'matches'] : ['matches', 'picked']))
 function aliasHit(f: Food): string | undefined {
   const q = query.value.trim()
   return f.name.includes(q) ? undefined : (f.aliases ?? []).find(a => a.includes(q))
@@ -51,28 +53,32 @@ function remove(index: number) {
 <template>
   <div class="food-picker">
     <van-search v-model="query" placeholder="搜索食物，如 米饭" shape="round" :clearable="true" />
-    <div v-if="groups.length" class="matches">
-      <template v-for="g in groups" :key="g.name">
-        <div class="group-head" role="heading" aria-level="3">{{ g.name }}</div>
-        <button v-for="f in g.foods" :key="f.id" type="button" class="match" @click="add(f)">
-          {{ f.name }}<small>{{ f.portionDesc }}</small>
-          <small v-if="aliasHit(f)" class="alias-note">含 {{ aliasHit(f) }}</small>
-        </button>
-        <div v-if="g.more > 0" class="more">还有 {{ g.more }} 个，输入更具体的名字</div>
-      </template>
-    </div>
-    <div v-for="(it, i) in modelValue" :key="it.food.id" class="picked">
-      <div class="name">
-        {{ it.food.name }}
-        <div class="portion">{{ it.food.portionDesc }}</div>
-        <div v-if="it.food.hint" class="hint">{{ it.food.hint }}</div>
+    <template v-for="sec in sections" :key="sec">
+      <div v-if="sec === 'matches' && groups.length" class="matches">
+        <template v-for="g in groups" :key="g.name">
+          <div class="group-head" role="heading" aria-level="3">{{ g.name }}</div>
+          <button v-for="f in g.foods" :key="f.id" type="button" class="match" @click="add(f)">
+            {{ f.name }}<small>{{ f.portionDesc }}</small>
+            <small v-if="aliasHit(f)" class="alias-note">含 {{ aliasHit(f) }}</small>
+          </button>
+          <div v-if="g.more > 0" class="more">还有 {{ g.more }} 个，输入更具体的名字</div>
+        </template>
       </div>
-      <van-stepper
-        :model-value="it.portions" :step="0.5" :min="0" :decimal-length="1" :integer="false"
-        @update:model-value="(v: number | string) => setPortions(i, v)"
-      />
-      <button type="button" class="del" aria-label="移除" @click="remove(i)">×</button>
-    </div>
+      <template v-if="sec === 'picked'">
+        <div v-for="(it, i) in modelValue" :key="it.food.id" class="picked">
+          <div class="name">
+            {{ it.food.name }}
+            <div class="portion">{{ it.food.portionDesc }}</div>
+            <div v-if="it.food.hint" class="hint">{{ it.food.hint }}</div>
+          </div>
+          <van-stepper
+            :model-value="it.portions" :step="0.5" :min="0" :decimal-length="1" :integer="false"
+            @update:model-value="(v: number | string) => setPortions(i, v)"
+          />
+          <button type="button" class="del" aria-label="移除" @click="remove(i)">×</button>
+        </div>
+      </template>
+    </template>
   </div>
 </template>
 
