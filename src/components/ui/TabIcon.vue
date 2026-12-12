@@ -1,9 +1,9 @@
 <script setup lang="ts">
-defineProps<{ name: 'trial' | 'records' | 'review' | 'settings'; active?: boolean }>()
+defineProps<{ name: 'trial' | 'records' | 'review' | 'settings' }>()
 </script>
 
 <template>
-  <svg class="tab-icon" :class="{ active }" width="24" height="24" viewBox="0 0 24 24" fill="none"
+  <svg class="tab-icon" width="24" height="24" viewBox="0 0 24 24" fill="none"
     stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
     <template v-if="name === 'trial'">
       <path d="M12 3c3.4 4.2 6 7 6 10.2a6 6 0 0 1-12 0C6 10 8.6 7.2 12 3z" />

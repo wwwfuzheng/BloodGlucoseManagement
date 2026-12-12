@@ -20,19 +20,19 @@ watch(() => route.path, async () => {
   <router-view />
   <van-tabbar v-if="route.path !== '/setup'" route fixed placeholder>
     <van-tabbar-item to="/trial">
-      <template #icon="{ active }"><TabIcon name="trial" :active="active" /></template>
+      <template #icon><TabIcon name="trial" /></template>
       试算
     </van-tabbar-item>
     <van-tabbar-item to="/records">
-      <template #icon="{ active }"><TabIcon name="records" :active="active" /></template>
+      <template #icon><TabIcon name="records" /></template>
       记录
     </van-tabbar-item>
     <van-tabbar-item to="/review" :badge="dueReviews || undefined">
-      <template #icon="{ active }"><TabIcon name="review" :active="active" /></template>
+      <template #icon><TabIcon name="review" /></template>
       复盘
     </van-tabbar-item>
     <van-tabbar-item to="/settings">
-      <template #icon="{ active }"><TabIcon name="settings" :active="active" /></template>
+      <template #icon><TabIcon name="settings" /></template>
       设置
     </van-tabbar-item>
   </van-tabbar>

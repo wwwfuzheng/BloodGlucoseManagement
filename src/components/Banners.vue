@@ -89,6 +89,6 @@ async function backupNow() {
 
 <style scoped>
 .banners { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
-.banner { background: var(--c-high-bg); border: 1px solid var(--c-high); border-radius: 10px; padding: 10px 12px; color: var(--c-high); }
+.banner { background: var(--c-high-bg); border: 1px solid var(--c-high-border); border-radius: 10px; padding: 10px 12px; color: var(--c-high-text); }
 .actions { display: flex; gap: 8px; margin-top: 8px; }
 </style>

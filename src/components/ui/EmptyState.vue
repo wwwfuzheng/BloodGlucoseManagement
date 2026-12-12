@@ -17,5 +17,5 @@ defineProps<{ title: string; desc?: string }>()
 <style scoped>
 .empty-state { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 32px 16px; color: var(--c-text-3); }
 .empty-title { margin-top: 8px; font-size: 16px; font-weight: 600; color: var(--c-text-2); }
-.empty-desc { margin-top: 4px; font-size: 14px; line-height: 1.5; }
+.empty-desc { margin-top: 4px; font-size: 14px; line-height: 1.5; color: var(--c-text-2); }
 </style>

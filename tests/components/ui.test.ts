@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -21,6 +22,11 @@ describe('ui components', () => {
     const w = mount(EmptyState, { props: { title: '没有数据', desc: '说明' } })
     expect(w.text()).toContain('没有数据')
     expect(w.text()).toContain('说明')
+  })
+  it('zone text tokens are defined with readable values', () => {
+    const css = readFileSync('src/style.css', 'utf8')
+    for (const [k, v] of Object.entries({ hypo: '#c4161c', low: '#b25b00', high: '#8a5a00', ok: '#237a35' }))
+      expect(css).toContain(`--c-${k}-text: ${v};`)
   })
   it('every tab has an svg icon', async () => {
     setRepository(freshRepo())

@@ -14,6 +14,14 @@
   --c-low-bg: rgba(240, 140, 0, 0.1);
   --c-ok-bg: rgba(47, 158, 68, 0.1);
   --c-high-bg: rgba(201, 148, 0, 0.1);
+  --c-hypo-text: #c4161c;
+  --c-low-text: #b25b00;
+  --c-high-text: #8a5a00;
+  --c-ok-text: #237a35;
+  --c-hypo-border: rgba(229, 72, 77, 0.3);
+  --c-low-border: rgba(240, 140, 0, 0.3);
+  --c-high-border: rgba(201, 148, 0, 0.3);
+  --c-ok-border: rgba(47, 158, 68, 0.3);
   --radius: 14px;
   --van-primary-color: var(--c-primary);
   --van-step-active-color: var(--c-primary);
