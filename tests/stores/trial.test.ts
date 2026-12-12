@@ -347,16 +347,19 @@ describe('trial store', () => {
       expect((await repo.getTrial(id!))!.exerciseId).toBeDefined()
     })
 
-    it('a confirmed planned exercise counts once in the next trial', async () => {
-      trial.form = { ...trial.form, bg: 7, units: 0 }
-      trial.setExercise(jog())
-      const before = effectOf()
-      expect(before).toBeLessThan(0)
-      await trial.confirm(NOW)
-      trial.resetForm(NOW)
-      trial.form = { ...trial.form, bg: 7, units: 0 }
-      expect(effectOf()).toBeCloseTo(before, 2)
-    })
+    for (const offset of [0, 30, 60] as const) {
+      it(`a confirmed planned exercise counts once in the next trial (start +${offset} min)`, async () => {
+        trial.form = { ...trial.form, bg: 7, units: 0 }
+        trial.setExercise(jog(offset))
+        const before = effectOf()
+        expect(before).toBeLessThan(0)
+        await trial.confirm(NOW)
+        expect(records.exercises.map(e => e.time)).toEqual([NOW + offset * MIN]) // 重新读取后仍在历史里
+        trial.resetForm(NOW)
+        trial.form = { ...trial.form, bg: 7, units: 0 }
+        expect(effectOf()).toBeCloseTo(before, 2)
+      })
+    }
 
     it('deleteExercise reverts the prediction', async () => {
       // records.deleteExercise reloads with Date.now()：固定时钟，让记录留在 72 小时窗口内
@@ -410,10 +413,32 @@ describe('trial store', () => {
       expect(trial.planExercise.names).toHaveLength(1)
     })
 
+    it('planExercise.recent also counts ongoing and upcoming recorded exercises, not ones over 15 h ago', async () => {
+      const add = (time: number) => records.addExercise({ time, kind: 'walk', durationMin: 30, source: 'manual' }, NOW)
+      await add(NOW - 16 * HOUR) // 15.5 小时前结束
+      expect(trial.planExercise.recent).toBe(false)
+      await add(NOW - 10 * MIN) // 正在进行
+      expect(trial.planExercise.recent).toBe(true)
+      await records.deleteExercise(records.exercises.find(e => e.time === NOW - 10 * MIN)!.id)
+      await records.loadRecent(NOW)
+      expect(trial.planExercise.recent).toBe(false)
+      await add(NOW + 40 * MIN) // 还没开始
+      expect(trial.planExercise.recent).toBe(true)
+    })
+
     it('profile exercise setting feeds the context', async () => {
       expect(trial.context?.exerciseScale).toBe(1)
       await useProfileStore().updateProfile({ exerciseLevel: 'high' })
       expect(trial.context?.exerciseScale).toBe(1.5)
+    })
+
+    it('applySuggestedCarbs can set the absorption and the meal time (snack eaten now)', () => {
+      trial.form = { ...trial.form, mealOffsetMin: 30 }
+      trial.applySuggestedCarbs(25, 60, 0)
+      expect(trial.form).toMatchObject({ carbs: 25, absorptionMin: 60, mealOffsetMin: 0 })
+      trial.form = { ...trial.form, mealOffsetMin: 15 }
+      trial.applySuggestedCarbs(30)
+      expect(trial.form).toMatchObject({ carbs: 30, absorptionMin: 180, mealOffsetMin: 15 })
     })
 
     it('applySuggestedCarbs and setUnits keep the exercise', () => {

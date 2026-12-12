@@ -6,6 +6,7 @@ export type WarningCode = 'LOW_NOW' | 'LOW_FALLING' | 'PRED_HYPO' | 'PRED_LOW' |
 export interface Warning { code: WarningCode; level: 'block' | 'red' | 'yellow' | 'confirm'; message: string }
 
 const provided = (x: number | undefined): x is number => x !== undefined && !Number.isNaN(x)
+export const EXERCISE_DURATION_ERROR = '运动时长应在 5–180 分钟之间'
 
 /** 输入校验：只检查已提供（非 undefined、非 NaN）的字段；范围闭区间；返回顺序为 血糖、碳水、剂量、运动时长 */
 export function validateInputs(i: { bg?: number; carbs?: number; units?: number; exerciseMin?: number }): string[] {
@@ -13,7 +14,7 @@ export function validateInputs(i: { bg?: number; carbs?: number; units?: number;
   if (provided(i.bg) && (i.bg < 1.1 || i.bg > 33.3)) errors.push('血糖应在 1.1–33.3 之间')
   if (provided(i.carbs) && (i.carbs < 0 || i.carbs > 300)) errors.push('碳水应在 0–300 克之间')
   if (provided(i.units) && (i.units < 0 || i.units > 50)) errors.push('剂量应在 0–50 单位之间')
-  if (provided(i.exerciseMin) && (i.exerciseMin < 5 || i.exerciseMin > 180)) errors.push('运动时长应在 5–180 分钟之间')
+  if (provided(i.exerciseMin) && (i.exerciseMin < 5 || i.exerciseMin > 180)) errors.push(EXERCISE_DURATION_ERROR)
   return errors
 }
 
@@ -66,15 +67,19 @@ export function assessSafety(a: {
   return out
 }
 
-/** 运动前提示：有运动、没吃东西时按血糖给补糖提示；血糖高于 15 时提示查酮体（与是否吃无关） */
+/**
+ * 运动前提示：有运动、没吃东西时按血糖给补糖提示；血糖高于 15 时提示查酮体（与是否吃无关）。
+ * snackAdvised：试算已经针对这次运动给了吃多少（或"吃多少都难免低血糖"），不再给另一个克数的补糖提示。
+ */
 export function exerciseWarnings(a: {
-  bg: number; targets: Targets; exercisePlanned: boolean; mealPlanned: boolean
+  bg: number; targets: Targets; exercisePlanned: boolean; mealPlanned: boolean; snackAdvised?: boolean
 }): Warning[] {
   if (!a.exercisePlanned) return []
   const out: Warning[] = []
-  if (!a.mealPlanned && a.bg >= a.targets.hypo && a.bg < 5.0) {
+  const tips = !a.mealPlanned && !a.snackAdvised
+  if (tips && a.bg >= a.targets.hypo && a.bg < 5.0) {
     out.push({ code: 'EX_LOW_START', level: 'yellow', message: '运动前血糖偏低：先吃 10–20 克，升到 5.0 以上再去' })
-  } else if (!a.mealPlanned && a.bg >= 5.0 && a.bg < 7.0) {
+  } else if (tips && a.bg >= 5.0 && a.bg < 7.0) {
     out.push({ code: 'EX_SNACK', level: 'yellow', message: '运动前先吃约 10 克再去' })
   }
   if (a.bg > 15) {

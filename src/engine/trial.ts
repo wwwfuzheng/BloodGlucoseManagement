@@ -5,10 +5,11 @@ import { activitySeries, bolusIob } from './insulinCurve'
 import { basalDeviationEffect, withAssumedBasal } from './basal'
 import { predict } from './predict'
 import type { PredictInput } from './predict'
-import { assessSafety, exerciseWarnings, validateInputs } from './safety'
+import { EXERCISE_DURATION_ERROR, assessSafety, exerciseWarnings, validateInputs } from './safety'
 import type { Warning } from './safety'
 import { adviseCarbs, adviseDose } from './advise'
 import type { CarbAdvice, DoseAdvice } from './advise'
+import { ABSORPTION } from './carbs'
 
 const MIN = 60000
 const HOUR = 3_600_000
@@ -33,7 +34,9 @@ export type TrialResult =
   | { status: 'blocked'; warnings: Warning[] }
   | { status: 'ok'; prediction: Prediction; iob: number; warnings: Warning[]; basalDeviation: number; exerciseEffect: number
       insulinSeries: { t: EpochMs; basalUph: number; bolusUph: number }[]
-      carbAdvice?: CarbAdvice; doseAdvice?: DoseAdvice }
+      carbAdvice?: CarbAdvice; doseAdvice?: DoseAdvice
+      /** 只运动时的补糖建议按"现在吃、这么快吸收"算的（分钟）；按建议记录时用同一个吸收时间 */
+      snackAbsorptionMin?: number }
 
 /** 只运动、没吃没打时的补糖下限（克）：血糖 < 5 → 15；5–7 → 10；否则 0 */
 export function exerciseSnackFloor(bg: number): number {
@@ -50,9 +53,12 @@ export function runTrial(form: TrialForm, ctx: TrialContext): TrialResult {
   const carbs = form.carbs !== undefined && Number.isFinite(form.carbs) ? form.carbs : undefined
   const absorptionMin = Number.isFinite(form.absorptionMin) && form.absorptionMin > 0 ? form.absorptionMin : 180
 
-  const errors = validateInputs({
-    bg, carbs, units, exerciseMin: form.exercise ? form.exercise.durationMin : undefined,
-  })
+  const exerciseMin = form.exercise?.durationMin
+  const errors = validateInputs({ bg, carbs, units })
+  // 运动时长空着或不是有限数也不行（不像血糖、碳水那样当成"还没填"）
+  if (form.exercise && !(Number.isFinite(exerciseMin) && validateInputs({ exerciseMin }).length === 0)) {
+    errors.push(EXERCISE_DURATION_ERROR)
+  }
   if (errors.length > 0) return { status: 'invalid', errors }
 
   const known = ctx.history.doses.filter(d => catalog[d.insulinId] !== undefined)
@@ -94,30 +100,37 @@ export function runTrial(form: TrialForm, ctx: TrialContext): TrialResult {
     bolusWithoutFood: plannedBolus !== undefined && plannedMeal === undefined,
   })
   if (warnings.some(w => w.code === 'LOW_NOW')) return { status: 'blocked', warnings }
-  warnings.push(...exerciseWarnings({
-    bg, targets: ctx.targets, exercisePlanned: plannedExercise !== undefined, mealPlanned: plannedMeal !== undefined,
-  }))
 
   let carbAdvice: CarbAdvice | undefined
   let doseAdvice: DoseAdvice | undefined
+  let snackAbsorptionMin: number | undefined
   if (!isBasal) {
     if (plannedBolus) carbAdvice = adviseCarbs(base, plannedBolus, { time: mealTime, absorptionMin }, ctx.targets)
     if (plannedMeal) {
       doseAdvice = adviseDose(base, plannedMeal, { time: now, insulinId: form.insulinId }, ctx.targets, ctx.penStep, ctx.maxBolus)
     }
     if (plannedExercise && !plannedBolus && !plannedMeal) {
-      const adv = adviseCarbs(base, { time: now, insulinId: form.insulinId, units: 0 }, { time: mealTime, absorptionMin }, ctx.targets)
-      const floor = exerciseSnackFloor(bg)
+      // 运动前补糖按"现在吃快糖"算（与表单里的吃饭时间、吸收时间无关）：慢吸收的碳水赶不上运动带来的下降。
+      // 取能让预测最低不低于 min(安全下限, 当前血糖) 的最少克数，之后偏高一些也接受。
+      const snack = { time: now, absorptionMin: ABSORPTION.veryFast }
+      const adv = adviseCarbs(base, { time: now, insulinId: form.insulinId, units: 0 }, snack, ctx.targets, { allowHighEventual: true })
       if (adv.kind === 'range') {
-        const low = Math.max(adv.low, floor)
+        const low = Math.max(adv.low, exerciseSnackFloor(bg))
         const flags = adv.flags.filter(f => f === 'safetyRaisedLow' || f === 'safetyOverBand')
-        if (low > 0) carbAdvice = { kind: 'range', low, high: Math.max(adv.high, low), flags }
-      } else if (floor > 0) {
-        // 模型给不出范围（如吃多了会冲高）时，仍保留运动前的共识下限
-        carbAdvice = { kind: 'range', low: floor, high: floor, flags: ['safetyRaisedLow'] }
+        if (low > 0) {
+          carbAdvice = { kind: 'range', low, high: Math.max(adv.high, low), flags }
+          snackAbsorptionMin = snack.absorptionMin
+        }
+      } else {
+        // 吃到上限也避免不了低血糖：不给克数，计划卡片提示先吃快糖、复测，或缩短、改走路
+        carbAdvice = adv
       }
     }
   }
+  warnings.push(...exerciseWarnings({
+    bg, targets: ctx.targets, exercisePlanned: plannedExercise !== undefined, mealPlanned: plannedMeal !== undefined,
+    snackAdvised: !plannedBolus && !plannedMeal && carbAdvice !== undefined,
+  }))
 
   const insulinSeries = activitySeries(
     [...(plannedBolus ? [...histBolus, plannedBolus] : histBolus), ...basalDoses],
@@ -128,5 +141,6 @@ export function runTrial(form: TrialForm, ctx: TrialContext): TrialResult {
   const result: TrialResult = { status: 'ok', prediction, iob, warnings, basalDeviation, exerciseEffect: prediction.exerciseDelta ?? 0, insulinSeries }
   if (carbAdvice) result.carbAdvice = carbAdvice
   if (doseAdvice) result.doseAdvice = doseAdvice
+  if (snackAbsorptionMin !== undefined) result.snackAbsorptionMin = snackAbsorptionMin
   return result
 }

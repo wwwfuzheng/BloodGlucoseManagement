@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { validateInputs, assessSafety, exerciseWarnings } from '../../src/engine/safety'
+import { validateInputs, assessSafety, exerciseWarnings, EXERCISE_DURATION_ERROR } from '../../src/engine/safety'
 import { DEFAULT_TARGETS as T } from '../../src/engine/params'
 import type { Prediction } from '../../src/engine/types'
 
@@ -84,6 +84,13 @@ describe('safety rules', () => {
     expect(w(5.0, { mealPlanned: true })).toEqual([])
     expect(w(5.0, { exercisePlanned: false })).toEqual([])
     expect(exerciseWarnings({ bg: 5, targets: T, exercisePlanned: true, mealPlanned: false })[0]).toEqual({ code: 'EX_SNACK', level: 'yellow', message: '运动前先吃约 10 克再去' })
+    // 试算已经给了运动前吃多少：不再给另一个克数；酮体提示照旧
+    expect(w(4.0, { snackAdvised: true })).toEqual([])
+    expect(w(6.0, { snackAdvised: true })).toEqual([])
+    expect(w(15.1, { snackAdvised: true })).toEqual(['EX_KETONES'])
+  })
+  it('validateInputs exercise duration message is exported', () => {
+    expect(validateInputs({ exerciseMin: 200 })).toEqual([EXERCISE_DURATION_ERROR])
   })
   it('validateInputs exercise duration', () => {
     expect(validateInputs({ exerciseMin: 4 })).toEqual(['运动时长应在 5–180 分钟之间'])

@@ -39,6 +39,16 @@ export const ADVICE_COPY: {
   doseNone: '血糖可能会偏低，先不要打短效，按低血糖处理',
 }
 
+/** 只运动时，吃到上限也避免不了低血糖 */
+export const EXERCISE_HYPO_ALERT = '运动可能让血糖降到低血糖：先吃 15 克快糖、复测后再决定，或这次缩短时间、改成走路'
+/** 只运动、血糖低于 5.0 时（取代黄色的运动前补糖提示） */
+export const EXERCISE_LOW_START_NOTE = '血糖升到 5.0 以上再去运动'
+
+/** 建议范围里取一个克数：中点取整到 5，夹在 [low, high] 内（计划卡片的按钮和确认前的选择共用） */
+export function suggestedGrams(low: number, high: number): number {
+  return Math.min(high, Math.max(low, Math.round((low + high) / 2 / 5) * 5))
+}
+
 const fmt = (v: number): string => (v < 2 ? '<2' : v.toFixed(1))
 const range = (low: number, high: number): string => (low === high ? `${low}` : `${low}–${high}`)
 
@@ -58,10 +68,11 @@ export function summarizePlan(a: {
   const ca = result.carbAdvice
   const da = result.doseAdvice
 
-  // 只运动（不打短效、不吃东西）时，建议运动前先吃一点
-  const snackAdvice = role === 'bolus' && units === 0 && !hasCarbs && form.exercise !== undefined
-    && ca?.kind === 'range' && ca.low > 0 ? ca : undefined
-  const snackX = snackAdvice ? Math.min(snackAdvice.high, Math.max(snackAdvice.low, Math.round((snackAdvice.low + snackAdvice.high) / 2 / 5) * 5)) : 0
+  // 只运动（不打短效、不吃东西）时，建议运动前先吃一点；吃多少都避免不了低血糖时给提醒
+  const exerciseOnly = role === 'bolus' && units === 0 && !hasCarbs && form.exercise !== undefined
+  const snackAdvice = exerciseOnly && ca?.kind === 'range' && ca.low > 0 ? ca : undefined
+  const exerciseHypo = exerciseOnly && ca?.kind === 'none'
+  const snackX = snackAdvice ? suggestedGrams(snackAdvice.low, snackAdvice.high) : 0
 
   let level: PlanLevel
   let title: string
@@ -83,7 +94,7 @@ export function summarizePlan(a: {
   }
   if (role === 'bolus') {
     if (units > 0 && ca?.kind === 'range' && ca.high > 0) {
-      const x = Math.min(ca.high, Math.max(ca.low, Math.round((ca.low + ca.high) / 2 / 5) * 5))
+      const x = suggestedGrams(ca.low, ca.high)
       if (x <= 0) { /* 没有可建议的克数 */ }
       else if (!hasCarbs) adjustments.push({ kind: 'carbs', value: x, label: `按建议吃 ${x} 克` })
       else if (form.carbs! < ca.low || form.carbs! > ca.high) adjustments.push({ kind: 'carbs', value: x, label: `改为吃 ${x} 克` })
@@ -113,13 +124,15 @@ export function summarizePlan(a: {
         if (f === 'peakHigh' && lowSide) return // 已经偏低时不再说「可能偏高」
         notes.push(ADVICE_COPY.carbFlags[f])
       })
-    } else alerts.push(ADVICE_COPY.carbNone[ca.reason])
+    } else alerts.push(exerciseHypo ? EXERCISE_HYPO_ALERT : ADVICE_COPY.carbNone[ca.reason])
   }
   if (da) {
     if (da.kind === 'range') da.flags.forEach(f => notes.push(ADVICE_COPY.doseFlags[f]))
     else alerts.push(ADVICE_COPY.doseNone)
   }
 
+  // 卡片已经说了吃多少（或先吃快糖、复测），不再出黄色补糖提示；血糖低于 5.0 时补上"升到 5.0 以上再去"
+  if ((snackAdvice || exerciseHypo) && form.bg !== undefined && form.bg < 5.0) notes.push(EXERCISE_LOW_START_NOTE)
   if (form.exercise || exercise?.recent) notes.push('运动后 6–15 小时容易低血糖，睡前多测一次')
 
   let exerciseLine = ''

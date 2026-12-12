@@ -27,6 +27,19 @@ describe('adviseCarbs', () => {
   it('slow meal + rapid insulin → timing problem, not a carb amount', () => {
     expect(adviseCarbs(base(5), asp(5), { time: NOW, absorptionMin: 270 }, T)).toEqual({ kind: 'none', reason: 'timingMismatch' })
   })
+  it('allowHighEventual: the smallest safe amount instead of timingMismatch', () => {
+    const a = adviseCarbs(base(5), asp(5), { time: NOW, absorptionMin: 270 }, T, { allowHighEventual: true })
+    if (a.kind !== 'range') throw new Error('expected a range')
+    expect(a.low).toBe(a.high)
+    expect(a.flags).toEqual(expect.arrayContaining(['safetyRaisedLow', 'safetyOverBand']))
+    const run = (carbs: number) => predict({ ...base(5), doses: [asp(5)], meals: [{ time: NOW, absorptionMin: 270, carbs }] })
+    const floor = Math.min(T.safeLow, 5)
+    expect(run(a.low).min.bg).toBeGreaterThanOrEqual(floor)
+    expect(run(a.low - 5).min.bg).toBeLessThan(floor)
+    // 不影响原来能给出范围的情况
+    expect(adviseCarbs(base(7), asp(6), { time: NOW, absorptionMin: 180 }, T, { allowHighEventual: true }))
+      .toEqual(adviseCarbs(base(7), asp(6), { time: NOW, absorptionMin: 180 }, T))
+  })
   it('dose too small to need food', () => {
     expect(adviseCarbs(base(15), asp(1), { time: NOW, absorptionMin: 180 }, T)).toEqual({ kind: 'range', low: 0, high: 0, flags: ['noCarbsNeeded'] })
   })

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { summarizePlan, bgZone } from '../../src/ui/planSummary'
+import { summarizePlan, bgZone, suggestedGrams } from '../../src/ui/planSummary'
 import { DEFAULT_TARGETS } from '../../src/engine/params'
 import type { CarbAdvice, DoseAdvice } from '../../src/engine/advise'
 import type { FoodPortion } from '../../src/engine/types'
@@ -156,6 +156,36 @@ describe('summarizePlan exercise', () => {
     expect(s.adjustments).toEqual([{ kind: 'carbs', value: 25, label: '按建议吃 25 克' }])
     expect(summarizePlan(only(undefined)).title).not.toContain('运动前建议先吃')
     expect(summarizePlan(only({ kind: 'range', low: 0, high: 10, flags: [] })).title).not.toContain('运动前建议先吃')
+  })
+
+  it('exercise-only and no amount avoids the low: the exercise alert, not the dose copy', () => {
+    const alert = '运动可能让血糖降到低血糖：先吃 15 克快糖、复测后再决定，或这次缩短时间、改成走路'
+    const s = summarizePlan(only({ kind: 'none', reason: 'cannotAvoidHypo' }))
+    expect(s.alerts).toEqual([alert])
+    expect(s.title).not.toContain('运动前建议先吃')
+    expect(s.adjustments).toEqual([])
+    // 打了短效时仍是原来的提示
+    const bolus = summarizePlan({ ...mk({ units: 6, carbs: 60, carbAdvice: { kind: 'none', reason: 'cannotAvoidHypo' } }), exercise: ex })
+    expect(bolus.alerts).toEqual(['按这个剂量，吃多少都难以避免低血糖，建议减少剂量'])
+  })
+
+  it('exercise-only below 5.0: a note to go only after rising above 5.0', () => {
+    const note = '血糖升到 5.0 以上再去运动'
+    const low = (carbAdvice: CarbAdvice, bg = 4.5) => {
+      const m = only(carbAdvice)
+      return { ...m, form: { ...m.form, bg } }
+    }
+    expect(summarizePlan(low({ kind: 'range', low: 15, high: 20, flags: [] })).notes).toContain(note)
+    expect(summarizePlan(low({ kind: 'none', reason: 'cannotAvoidHypo' })).notes).toContain(note)
+    expect(summarizePlan(low({ kind: 'range', low: 15, high: 20, flags: [] }, 5.0)).notes).not.toContain(note)
+    expect(summarizePlan(only({ kind: 'range', low: 15, high: 20, flags: [] })).notes).not.toContain(note)
+  })
+
+  it('suggestedGrams: midpoint rounded to 5, clamped into the range', () => {
+    expect(suggestedGrams(20, 30)).toBe(25)
+    expect(suggestedGrams(72, 73)).toBe(73)
+    expect(suggestedGrams(15, 15)).toBe(15)
+    expect(suggestedGrams(10, 15)).toBe(15)
   })
 
   it('post-exercise note', () => {

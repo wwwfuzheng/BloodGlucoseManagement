@@ -118,12 +118,9 @@ export const useTrialStore = defineStore('trial', {
         ...this.countedExercises.map(e => ({ from: e.time, to: exerciseEnd(e), label: KIND_LABEL[e.kind] })),
       ]
     },
-    /** 交给 summarizePlan 的运动参数（单一来源）；recent = 15 小时内结束过已记录的运动 */
-    planExercise(s): { names: string[]; recent: boolean } {
-      return {
-        names: this.exerciseNames,
-        recent: useRecordsStore().exercises.some(e => exerciseEnd(e) <= s.now && s.now - exerciseEnd(e) <= EXERCISE_WINDOW_MS),
-      }
+    /** 交给 summarizePlan 的运动参数（单一来源）；recent = 15 小时内记过运动（含正在进行、还没开始的） */
+    planExercise(): { names: string[]; recent: boolean } {
+      return { names: this.exerciseNames, recent: this.countedExercises.length > 0 }
     },
     /** 当前短效剩余量（与是否填了血糖无关） */
     iobNow(s): number | undefined {
@@ -189,10 +186,13 @@ export const useTrialStore = defineStore('trial', {
       this.prefilledUnits = bolusPrefill(now)
       this.form = { ...this.form, units: this.prefilledUnits }
     },
-    /** 计划打短效但没填食物时，按建议的克数记一餐（没选食物时吸收 180 分钟；调整已选食物的克数时沿用原吸收时间） */
-    applySuggestedCarbs(carbs: number, absorptionMin = 180) {
+    /**
+     * 按建议的克数记一餐（没选食物时吸收 180 分钟；调整已选食物的克数时沿用原吸收时间）。
+     * 运动前补糖按"现在吃快糖"算的，传入它的吸收时间和吃饭时间 0，重算出的卡片才与建议一致。
+     */
+    applySuggestedCarbs(carbs: number, absorptionMin = 180, mealOffsetMin?: TrialForm['mealOffsetMin']) {
       this.mealItems = []
-      this.form = { ...this.form, carbs, absorptionMin }
+      this.form = { ...this.form, carbs, absorptionMin, ...(mealOffsetMin !== undefined ? { mealOffsetMin } : {}) }
       this.suggestedCarbs = carbs
     },
     /** 选择 / 取消计划运动；时长只存 5–180 的有限数（非法值沿用之前的时长，没有则 30） */

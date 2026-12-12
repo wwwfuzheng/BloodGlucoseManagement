@@ -12,10 +12,15 @@ export type DoseAdvice =
 const ceil5 = (x: number): number => Math.ceil(x / 5 - 1e-9) * 5
 const floor5 = (x: number): number => Math.floor(x / 5 + 1e-9) * 5
 
-/** 给定计划中的这一针，建议这一餐吃多少克碳水（base 不含计划剂量与这一餐） */
+/**
+ * 给定计划中的这一针，建议这一餐吃多少克碳水（base 不含计划剂量与这一餐）。
+ * allowHighEventual：为避免低血糖必须多吃、结果会高出目标区间时，仍给出最少的安全克数（标 safetyOverBand），
+ * 不返回 timingMismatch。运动前补糖用：先防低，偏高一些可以接受。
+ */
 export function adviseCarbs(
   base: PredictInput, plannedDose: DoseEvent,
   meal: { time: EpochMs; absorptionMin: number }, targets: Targets,
+  opts: { allowHighEventual?: boolean } = {},
 ): CarbAdvice {
   const run = (carbs: number) => predict({
     ...base,
@@ -39,7 +44,7 @@ export function adviseCarbs(
   if (raised) { flags.push('safetyRaisedLow'); low = c }
   if (low > high) {
     if (raised) {
-      if (run(low).eventual > targets.high) return { kind: 'none', reason: 'timingMismatch' }
+      if (!opts.allowHighEventual && run(low).eventual > targets.high) return { kind: 'none', reason: 'timingMismatch' }
       high = low
       flags.push('safetyOverBand')
     } else {
