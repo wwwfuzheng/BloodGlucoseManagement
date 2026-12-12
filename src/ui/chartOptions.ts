@@ -23,6 +23,21 @@ function exerciseMarkAreas(exercises: ExerciseSpan[], x0: EpochMs | undefined, x
     ])
 }
 
+function bandAreas(yMin: number, targets: Targets) {
+  return [
+    [{ yAxis: yMin, itemStyle: { color: 'rgba(229,72,77,0.12)' } }, { yAxis: targets.hypo }],
+    [{ yAxis: targets.hypo, itemStyle: { color: 'rgba(47,158,68,0.10)' } }, { yAxis: targets.high }],
+  ]
+}
+
+function safeLowLine(targets: Targets) {
+  return {
+    yAxis: targets.safeLow,
+    lineStyle: { color: COLORS.low, type: 'dashed' },
+    label: { formatter: `安全下限 ${targets.safeLow.toFixed(1)}`, position: 'insideStartTop', fontSize: 11, color: COLORS.lowText },
+  }
+}
+
 export function bgChartOption(
   points: PredictionPoint[], targets: Targets, min: PredictionPoint,
   exercises: { from: EpochMs; to: EpochMs; label: string }[] = [],
@@ -51,19 +66,14 @@ export function bgChartOption(
       markArea: {
         silent: true,
         data: [
-          [{ yAxis: yMin, itemStyle: { color: 'rgba(229,72,77,0.12)' } }, { yAxis: targets.hypo }],
-          [{ yAxis: targets.hypo, itemStyle: { color: 'rgba(47,158,68,0.10)' } }, { yAxis: targets.high }],
+          ...bandAreas(yMin, targets),
           ...exerciseAreas,
         ],
       },
       markLine: {
         silent: true, symbol: 'none',
         data: [
-          {
-            yAxis: targets.safeLow,
-            lineStyle: { color: COLORS.low, type: 'dashed' },
-            label: { formatter: `安全下限 ${targets.safeLow.toFixed(1)}`, position: 'insideStartTop', fontSize: 11, color: COLORS.lowText },
-          },
+          safeLowLine(targets),
           {
             xAxis: points[0]?.t,
             lineStyle: { color: COLORS.text3, type: 'solid' },
@@ -159,19 +169,14 @@ export function curveChartOption(a: {
     markArea: {
       silent: true,
       data: [
-        [{ yAxis: yMin, itemStyle: { color: 'rgba(229,72,77,0.12)' } }, { yAxis: targets.hypo }],
-        [{ yAxis: targets.hypo, itemStyle: { color: 'rgba(47,158,68,0.10)' } }, { yAxis: targets.high }],
+        ...bandAreas(yMin, targets),
         ...exerciseMarkAreas(a.exercises, from, to),
       ],
     },
     markLine: {
       silent: true, symbol: 'none',
       data: [
-        {
-          yAxis: targets.safeLow,
-          lineStyle: { color: COLORS.low, type: 'dashed' },
-          label: { formatter: `安全下限 ${targets.safeLow.toFixed(1)}`, position: 'insideStartTop', fontSize: 11, color: COLORS.lowText },
-        },
+        safeLowLine(targets),
         {
           xAxis: now,
           lineStyle: { color: COLORS.text3, type: 'solid' },
@@ -214,10 +219,32 @@ export function curveChartOption(a: {
     labelLayout: { hideOverlap: true },
   }
 
-  // 提示里的原始值（未抬到 2 的），按时间在各段里找
-  const rawAt = (t: EpochMs, shownV: number) => {
-    for (const s of segments) for (const p of s.points) if (p.t === t && shown(p.bg) === shownV) return p.bg
-    return shownV
+  // 提示按鼠标所在的时间算：贴近实测点（5 分钟内）显示实际值，否则显示所在段在该时刻的预测
+  const predictedAt = (pts: { t: EpochMs; bg: number }[], t: EpochMs) => {
+    for (let i = 1; i < pts.length; i++) {
+      const p0 = pts[i - 1]!, p1 = pts[i]!
+      if (t <= p1.t) return p1.t === p0.t ? p1.bg : p0.bg + (p1.bg - p0.bg) * (t - p0.t) / (p1.t - p0.t)
+    }
+    return pts[pts.length - 1]?.bg ?? NaN
+  }
+  const tooltipFormatter = (items: { axisValue?: number; value: [number, number] }[]) => {
+    const t = items?.[0]?.axisValue ?? items?.[0]?.value?.[0]
+    if (t === undefined || !Number.isFinite(t)) return ''
+    let near = -1
+    for (const si of anchorSeg) {
+      const d = Math.abs(segments[si]!.anchor.time - t)
+      if (d <= 5 * 60000 && (near < 0 || d < Math.abs(segments[near]!.anchor.time - t))) near = si
+    }
+    if (near >= 0) {
+      const seg = segments[near]!
+      const n = prevLabeled(near)
+      const tail = n ? `（预测 ${label(n.predicted)}，差 ${fmtError(n.error)}）` : ''
+      return `${formatHHmm(seg.anchor.time)}　实际 ${label(seg.anchor.value)}${tail}`
+    }
+    let cover: TimelineSegment | undefined
+    for (const s of segments) if (s.anchor.time <= t && t <= s.end) cover = s
+    if (!cover) return ''
+    return `${formatHHmm(t)}　约 ${label(predictedAt(cover.points, t))}`
   }
 
   return {
@@ -226,19 +253,7 @@ export function curveChartOption(a: {
     tooltip: {
       trigger: 'axis',
       confine: true,
-      formatter: (items: { seriesName: string; value: [number, number]; dataIndex: number }[]) => {
-        const dot = items.find(it => it.seriesName === '实测')
-        if (dot) {
-          const si = anchorSeg[dot.dataIndex]
-          const seg = si === undefined ? undefined : segments[si]
-          const actual = seg ? seg.anchor.value : dot.value[1]
-          const n = si === undefined ? undefined : prevLabeled(si)
-          const tail = n ? `（预测 ${label(n.predicted)}，差 ${fmtError(n.error)}）` : ''
-          return `${formatHHmm(dot.value[0])}　实际 ${label(actual)}${tail}`
-        }
-        const ln = items.find(it => it.seriesName === '推算' || it.seriesName === '推算（未来）') ?? items[0]!
-        return `${formatHHmm(ln.value[0])}　约 ${label(rawAt(ln.value[0], ln.value[1]))}`
-      },
+      formatter: tooltipFormatter,
     },
     xAxis: { type: 'time', min: from, max: to, axisLabel: { formatter: (v: number) => formatHHmm(v), hideOverlap: true }, splitLine: { show: false } },
     yAxis: { type: 'value', name: 'mmol/L', nameTextStyle: { fontSize: 11 }, min: yMin, max: yMax, splitLine: { lineStyle: { type: 'dashed' } } },

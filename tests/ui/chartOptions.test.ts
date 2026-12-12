@@ -102,29 +102,44 @@ describe('curveChartOption', () => {
     }
     expect(o.series.find((s: any) => s.name === '实测').data).toEqual([])
   })
-  it('curve: anchors clipped out of the window do not shift labels or tooltips', () => {
+  // 模拟 ECharts 的轴提示：所有系列都在列表里，axisValue 相同
+  const axisItems = (o: any, t: number) => o.series.map((s: any) => ({ seriesName: s.name, axisValue: t, value: [t, 0], dataIndex: 0 }))
+  it('curve: anchors clipped out of the window do not shift labels', () => {
     const o = opt(build([{ time: T0 - 1000 * MIN, value: 9 }, { time: T0 - 300 * MIN, value: 7 }, { time: T0 - 120 * MIN, value: 5.5 }]))
     const dots = o.series.find((s: any) => s.name === '实测')
     expect(dots.data).toEqual([[T0 - 300 * MIN, 7], [T0 - 120 * MIN, 5.5]])
     expect(dots.label.formatter({ dataIndex: 1 })).toBe('−1.5')
-    expect(o.tooltip.formatter([{ seriesName: '实测', value: [T0 - 120 * MIN, 5.5], dataIndex: 1 }]))
+    const t = T0 - 120 * MIN
+    expect(o.tooltip.formatter(axisItems(o, t + 2 * MIN))).toBe(`${formatHHmm(t)}　实际 5.5（预测 7.0，差 −1.5）`)
+  })
+  it('curve: tooltip mid-segment shows the prediction even with an 实测 item in the list', () => {
+    const o = opt(two())
+    const t = T0 - 200 * MIN
+    expect(o.tooltip.formatter(axisItems(o, t))).toBe(`${formatHHmm(t)}　约 7.0`)
+  })
+  it('curve: tooltip within 5 minutes of an anchor shows actual, predicted and the error', () => {
+    const o = opt(two())
+    expect(o.tooltip.formatter(axisItems(o, T0 - 120 * MIN - 4 * MIN)))
       .toBe(`${formatHHmm(T0 - 120 * MIN)}　实际 5.5（预测 7.0，差 −1.5）`)
+    expect(o.tooltip.formatter(axisItems(o, T0 - 300 * MIN)))
+      .toBe(`${formatHHmm(T0 - 300 * MIN)}　实际 7.0`)
+  })
+  it('curve: the tooltip shows the raw prediction, not the rounded drawn value', () => {
+    const o = opt(build([{ time: T0 - 300 * MIN, value: 6.849 }]))
+    const t = T0 - 100 * MIN
+    expect(o.tooltip.formatter(axisItems(o, t))).toBe(`${formatHHmm(t)}　约 6.8`)
   })
   it('curve: values below 2 are drawn at 2 and the tooltip says <2', () => {
     const o = opt(build([{ time: T0 - 60 * MIN, value: 2.5 }], [{ time: T0 - 60 * MIN, insulinId: 'aspart', units: 6 }]))
     const line = o.series.filter((s: any) => s.type === 'line').flatMap((s: any) => s.data)
     expect(Math.min(...line.map((d: number[]) => d[1]))).toBe(2)
     const low = line.find((d: number[]) => d[1] === 2)
-    expect(o.tooltip.formatter([{ seriesName: '推算（未来）', value: low, dataIndex: 0 }])).toBe(`${formatHHmm(low[0])}　约 <2`)
+    expect(o.tooltip.formatter(axisItems(o, low[0]))).toBe(`${formatHHmm(low[0])}　约 <2`)
   })
-  it('curve: tooltip on an anchor shows actual, predicted and the error', () => {
+  it('curve: tooltip with no items or no covering segment is empty', () => {
     const o = opt(two())
-    expect(o.tooltip.formatter([{ seriesName: '实测', value: [T0 - 120 * MIN, 5.5], dataIndex: 1 }]))
-      .toBe(`${formatHHmm(T0 - 120 * MIN)}　实际 5.5（预测 7.0，差 −1.5）`)
-    expect(o.tooltip.formatter([{ seriesName: '实测', value: [T0 - 300 * MIN, 7], dataIndex: 0 }]))
-      .toBe(`${formatHHmm(T0 - 300 * MIN)}　实际 7.0`)
-    expect(o.tooltip.formatter([{ seriesName: '推算', value: [T0 - 200 * MIN, 7], dataIndex: 3 }]))
-      .toBe(`${formatHHmm(T0 - 200 * MIN)}　约 7.0`)
+    expect(o.tooltip.formatter([])).toBe('')
+    expect(o.tooltip.formatter(axisItems(o, T0 - 400 * MIN))).toBe('')
   })
   it('curve: markers sit on the bottom edge with their text; exercise and bands reused', () => {
     const o = opt(two(), {
