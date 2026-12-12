@@ -36,6 +36,10 @@ const settle = () => new Promise(r => setTimeout(r, 40)).then(() => flushPromise
 const field = (w: W, name: string) => w.find(`input[name="${name}"]`)
 const btn = (w: W, text: string) => w.findAll('button').find(b => b.text().trim() === text)!
 const click = async (w: W, text: string) => { await btn(w, text).trigger('click'); await settle() }
+const open = async (w: W, title: string) => {
+  await w.findAll('.van-collapse-item__title').find(t => t.text().startsWith(title))!.trigger('click')
+  await settle()
+}
 async function feedFile(w: W, text: string) {
   const input = w.find('input[type="file"]')
   Object.defineProperty(input.element, 'files', { value: [new File([text], 'b.json')], configurable: true })
@@ -52,9 +56,11 @@ beforeEach(() => {
 describe('SettingsPage', () => {
   it('editing ICR creates a manual param version', async () => {
     const { w, profile } = await setup()
+    await open(w, '计算系数')
     expect(w.text()).toContain('按习惯估算：ICR 12.5 / ISF 2.5')
     await field(w, 'icr').setValue('11')
     await click(w, '保存系数')
+    await settle()
     const list = await useRepository().listParamVersions()
     expect(list[0]).toMatchObject({ icr: 11, source: 'manual' })
     expect(profile.params).toMatchObject({ icr: 11, source: 'manual' })
@@ -64,6 +70,7 @@ describe('SettingsPage', () => {
 
   it('rejects non-positive ICR', async () => {
     const { w } = await setup()
+    await open(w, '计算系数')
     await field(w, 'icr').setValue('0')
     await click(w, '保存系数')
     expect(ui.fail).toHaveBeenCalled()
@@ -72,6 +79,7 @@ describe('SettingsPage', () => {
 
   it('invalid curve tweak is rejected with the validator message', async () => {
     const { w, profile } = await setup()
+    await open(w, '高级：胰岛素曲线')
     await field(w, 'curve-aspart-tp').setValue('160')
     await w.find('[name="save-curve-aspart"]').trigger('click')
     await settle()
@@ -82,6 +90,7 @@ describe('SettingsPage', () => {
 
   it('valid curve tweak saves, reset deletes the override; trapezoid keeps p=1440', async () => {
     const { w, profile } = await setup()
+    await open(w, '高级：胰岛素曲线')
     await field(w, 'curve-aspart-tp').setValue('70')
     await w.find('[name="save-curve-aspart"]').trigger('click')
     await settle()
@@ -99,6 +108,7 @@ describe('SettingsPage', () => {
 
   it('target values: invalid ordering is rejected, valid saved', async () => {
     const { w, profile } = await setup()
+    await open(w, '目标值')
     await field(w, 't-safeLow').setValue('5.8') // within 3.9–6.0 but above the band's low end
     await click(w, '保存目标值')
     expect(ui.fail).toHaveBeenCalledWith('目标值不合理')
@@ -112,6 +122,7 @@ describe('SettingsPage', () => {
 
   it('FR-I5 target bounds name the field and its range', async () => {
     const { w, profile } = await setup()
+    await open(w, '目标值')
     const cases: [string, string, string][] = [
       ['t-hypo', '5.5', '低血糖线应在 3.0–4.5 之间'],
       ['t-hypo', '2.9', '低血糖线应在 3.0–4.5 之间'],
@@ -133,6 +144,7 @@ describe('SettingsPage', () => {
 
   it('FR-I5 ICR/ISF bounds', async () => {
     const { w } = await setup()
+    await open(w, '计算系数')
     await field(w, 'icr').setValue('1.5')
     await click(w, '保存系数')
     expect(ui.fail).toHaveBeenLastCalledWith('ICR 应在 2–50 之间')
@@ -145,6 +157,7 @@ describe('SettingsPage', () => {
 
   it('FR-I5 ICR/ISF more than 2x away from the habit estimate asks first', async () => {
     const { w, profile } = await setup() // estimate ICR 12.5 / ISF 2.5
+    await open(w, '计算系数')
     await field(w, 'isf').setValue('6')
     ui.confirm.mockRejectedValueOnce('cancel')
     await click(w, '保存系数')
@@ -168,6 +181,7 @@ describe('SettingsPage', () => {
 
   it('FR-I5 max bolus 1–50', async () => {
     const { w, profile } = await setup()
+    await open(w, '用药与习惯')
     for (const v of ['0.5', '51']) {
       await field(w, 'maxBolus').setValue(v)
       await click(w, '保存用药与习惯')
@@ -178,6 +192,7 @@ describe('SettingsPage', () => {
 
   it('turning calibration off asks for confirmation', async () => {
     const { w, profile } = await setup()
+    await open(w, '目标值')
     ui.confirm.mockRejectedValueOnce('cancel')
     await w.find('.van-switch').trigger('click')
     await settle()
@@ -190,6 +205,7 @@ describe('SettingsPage', () => {
 
   it('habits: basal units must be > 0; saving updates profile', async () => {
     const { w, profile } = await setup()
+    await open(w, '用药与习惯')
     await field(w, 'basalUnits').setValue('0')
     await click(w, '保存用药与习惯')
     expect(ui.fail).toHaveBeenCalledWith('长效单位必须大于 0')
@@ -203,6 +219,7 @@ describe('SettingsPage', () => {
 
   it('custom foods: add, edit, delete; staples toggle', async () => {
     const { w, profile } = await setup()
+    await open(w, '食物')
     await field(w, 'food-name').setValue('燕麦')
     await field(w, 'food-unit').setValue('碗')
     await field(w, 'food-carbs').setValue('0')
@@ -225,6 +242,7 @@ describe('SettingsPage', () => {
 
   it('backup interval must be an integer >= 1; review delay saves', async () => {
     const { w, profile } = await setup()
+    await open(w, '复盘与备份')
     await field(w, 'backupInterval').setValue('0.5')
     await click(w, '保存提醒间隔')
     expect(ui.fail).toHaveBeenCalled()
@@ -239,6 +257,7 @@ describe('SettingsPage', () => {
 
   it('importing a bad file shows the error and keeps data', async () => {
     const { w } = await setup()
+    await open(w, '复盘与备份')
     await useRepository().saveDose(dose('keep'))
     await feedFile(w, '{oops')
     expect(ui.fail).toHaveBeenCalledWith('不是有效的备份文件')
@@ -247,6 +266,7 @@ describe('SettingsPage', () => {
 
   it('importing a newer-version backup is rejected and keeps data', async () => {
     const { w } = await setup()
+    await open(w, '复盘与备份')
     await useRepository().saveDose(dose('keep'))
     await feedFile(w, JSON.stringify({ app: 'bg-trial', schemaVersion: 99, exportedAt: 1, data: {} }))
     expect(ui.fail).toHaveBeenCalledWith('备份来自更新版本的应用，请先升级')
@@ -255,6 +275,7 @@ describe('SettingsPage', () => {
 
   it('import: replace needs both confirmations, then reloads', async () => {
     const { w } = await setup()
+    await open(w, '复盘与备份')
     const repo = useRepository()
     await repo.saveDose(dose('inBackup'))
     const file = await buildBackup(repo, 5)
@@ -270,6 +291,7 @@ describe('SettingsPage', () => {
 
   it('import: merge keeps local data; declining the final confirm imports nothing', async () => {
     const { w } = await setup()
+    await open(w, '复盘与备份')
     const repo = useRepository()
     await repo.saveDose(dose('inBackup'))
     const file = await buildBackup(repo, 5)
@@ -288,6 +310,7 @@ describe('SettingsPage', () => {
 
   it('export marks lastBackupAt only after delivery', async () => {
     const { w } = await setup()
+    await open(w, '复盘与备份')
     const share = vi.fn().mockRejectedValueOnce(new DOMException('x', 'AbortError')).mockResolvedValueOnce(undefined)
     vi.stubGlobal('navigator', { canShare: () => true, share, storage: undefined })
     await click(w, '导出备份')
@@ -299,6 +322,7 @@ describe('SettingsPage', () => {
 
   it('disclaimer view shows the shared text; rerun wizard confirms then navigates', async () => {
     const { w, router } = await setup()
+    await open(w, '其他')
     await w.findAll('.van-cell').find(c => c.text().includes('查看免责声明'))!.trigger('click')
     expect(ui.dialog.mock.calls[0]![0].message).toBe(DISCLAIMER)
     ui.confirm.mockRejectedValueOnce('cancel')
@@ -307,5 +331,47 @@ describe('SettingsPage', () => {
     expect(router.currentRoute.value.path).not.toBe('/setup')
     await rerun(); await settle()
     expect(router.currentRoute.value.path).toBe('/setup')
+  })
+
+  it('group summaries are human readable', async () => {
+    const { w } = await setup()
+    const t = w.text()
+    expect(t).toContain('1 单位抵 12.5 克碳水 · 降 2.5')
+    expect(t).toContain('目标 6.5 · 安全下限 5.0')
+    expect(t).toContain('门冬 + 来优时 08:00 × 20')
+    expect(t).toContain('常吃：米饭、馒头')
+    expect(t).toContain('复盘 3 小时后 · 每 7 天提醒备份')
+  })
+
+  it('plain-language labels', async () => {
+    const { w } = await setup()
+    await open(w, '计算系数')
+    expect(w.text()).toContain('碳水系数：1 单位胰岛素抵多少克碳水')
+    expect(w.text()).not.toContain('ICR（')
+    await open(w, '高级：胰岛素曲线')
+    expect(w.text()).toContain('一般不需要改，除非医生或说明书给了不同的数值')
+    expect(w.text()).toContain('起效到最强（分钟）')
+    expect(w.text()).toContain('平台持续到 24 小时（固定）')
+  })
+
+  it('validation toast still appears from a collapsed-then-expanded group', async () => {
+    const { w } = await setup()
+    await open(w, '计算系数')
+    await open(w, '计算系数')
+    await open(w, '计算系数')
+    await field(w, 'isf').setValue('0.2')
+    await click(w, '保存系数')
+    expect(ui.fail).toHaveBeenLastCalledWith('ISF 应在 0.5–10 之间')
+  })
+
+  it('staples popup edits the selection', async () => {
+    const { w, profile } = await setup()
+    await open(w, '食物')
+    await click(w, '修改')
+    await w.findAll('.van-checkbox').find(c => c.text().startsWith('面条'))!.trigger('click')
+    await settle()
+    await click(w, '完成')
+    expect(profile.profile!.stapleFoodIds).toContain('noodles')
+    expect(w.findAll('.van-tag').some(t => t.text().startsWith('面条'))).toBe(true)
   })
 })

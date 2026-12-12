@@ -1,0 +1,116 @@
+<script setup lang="ts">
+import { computed, reactive, ref } from 'vue'
+import { showConfirmDialog, showFailToast } from 'vant'
+import { newId, useRepository } from '../../data/repo'
+import type { Food } from '../../data/schema'
+import { useProfileStore } from '../../stores/profile'
+import { msg, parse, saved } from './shared'
+
+const store = useProfileStore()
+
+// ---- 常吃主食 ----
+const staples = computed(() => store.profile?.stapleFoodIds ?? [])
+const stapleFoods = computed(() => store.allFoods.filter(f => staples.value.includes(f.id)))
+const popup = ref(false)
+const draft = ref<string[]>([])
+const search = ref('')
+const shown = computed(() => {
+  const q = search.value.trim()
+  return q === '' ? store.allFoods : store.allFoods.filter(f => f.name.includes(q))
+})
+function openPopup() { draft.value = [...staples.value]; search.value = ''; popup.value = true }
+async function saveStaples(ids: string[]) {
+  try { await store.updateProfile({ stapleFoodIds: ids }) } catch (e) { showFailToast(msg(e, '保存失败')) }
+}
+async function done() { await saveStaples(draft.value); popup.value = false }
+
+// ---- 自定义食物 ----
+const TIERS: { v: 120 | 180 | 270; label: string }[] = [{ v: 120, label: '快（约 2 小时）' }, { v: 180, label: '中（约 3 小时）' }, { v: 270, label: '慢（约 4.5 小时）' }]
+const food = reactive({ id: '', name: '', unit: '', carbs: '', tier: 180 as 120 | 180 | 270 })
+const editingFood = ref(false)
+function resetFood() { Object.assign(food, { id: '', name: '', unit: '', carbs: '', tier: 180 }); editingFood.value = false }
+function editFood(f: Food) {
+  Object.assign(food, { id: f.id, name: f.name, unit: f.unit, carbs: String(f.carbsPerPortion), tier: f.absorptionMin })
+  editingFood.value = true
+}
+async function saveFood() {
+  const carbs = parse(food.carbs)
+  if (food.name.trim() === '' || food.unit.trim() === '') { showFailToast('请填写食物名称和份量单位'); return }
+  if (!(Number.isFinite(carbs) && carbs > 0)) { showFailToast('每份碳水必须大于 0'); return }
+  try {
+    const existing = store.customFoods.find(f => f.id === food.id)
+    const f: Food = {
+      ...(existing ?? {}), id: existing ? existing.id : newId(), name: food.name.trim(), unit: food.unit.trim(),
+      portionDesc: existing?.portionDesc ?? `每${food.unit.trim()}`, carbsPerPortion: carbs, absorptionMin: food.tier, builtin: false,
+    }
+    await useRepository().saveFood(f)
+    await store.reloadFoods()
+    resetFood()
+    saved()
+  } catch (e) { showFailToast(msg(e, '保存失败')) }
+}
+async function deleteFood(f: Food) {
+  try { await showConfirmDialog({ title: '删除食物', message: `删除「${f.name}」？` }) } catch { return }
+  try {
+    await useRepository().deleteFood(f.id)
+    if (store.profile?.stapleFoodIds.includes(f.id)) await saveStaples(store.profile.stapleFoodIds.filter(x => x !== f.id))
+    await store.reloadFoods()
+  } catch (e) { showFailToast(msg(e, '删除失败')) }
+}
+</script>
+
+<template>
+  <div class="sec">
+    <h3>常吃主食</h3>
+    <div class="tags">
+      <van-tag v-for="f in stapleFoods" :key="f.id" size="large" type="primary" plain>{{ f.name }}</van-tag>
+      <span v-if="stapleFoods.length === 0" class="muted">还没有选</span>
+      <van-button size="small" @click="openPopup">修改</van-button>
+    </div>
+    <van-popup v-model:show="popup" round position="bottom" closeable close-icon-position="top-left">
+      <div class="popup">
+        <div class="popup-head">
+          <span class="popup-title">常吃主食</span>
+          <van-button type="primary" size="small" @click="done">完成</van-button>
+        </div>
+        <van-search v-model="search" placeholder="搜索食物" shape="round" />
+        <div class="popup-list">
+          <van-checkbox-group v-model="draft">
+            <van-checkbox v-for="f in shown" :key="f.id" :name="f.id" shape="square" class="opt">{{ f.name }}</van-checkbox>
+          </van-checkbox-group>
+        </div>
+      </div>
+    </van-popup>
+    <h3>自定义食物</h3>
+    <van-cell v-for="f in store.customFoods" :key="f.id" :title="f.name" :label="`每${f.unit} ${f.carbsPerPortion} 克碳水`">
+      <van-button size="small" @click="editFood(f)">编辑</van-button>
+      <van-button size="small" type="danger" @click="deleteFood(f)">删除</van-button>
+    </van-cell>
+    <p v-if="store.customFoods.length === 0">还没有自定义食物。内置食物不能修改。</p>
+    <van-cell-group inset>
+      <van-field v-model="food.name" name="food-name" label="名称" />
+      <van-field v-model="food.unit" name="food-unit" label="份量单位" placeholder="如 个、碗" />
+      <van-field v-model="food.carbs" name="food-carbs" label="每份碳水（克）" type="number" />
+    </van-cell-group>
+    <van-radio-group v-model="food.tier" direction="horizontal">
+      <van-radio v-for="t in TIERS" :key="t.v" :name="t.v" class="opt">{{ t.label }}</van-radio>
+    </van-radio-group>
+    <div class="row">
+      <van-button class="save" type="primary" @click="saveFood">{{ editingFood ? '保存修改' : '添加食物' }}</van-button>
+      <van-button v-if="editingFood" @click="resetFood">取消编辑</van-button>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.opt { padding: 10px 0; font-size: 16px; }
+.save { margin-top: 12px; }
+.row { display: flex; gap: 8px; margin-top: 12px; }
+.tags { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.muted { color: var(--c-text-3); font-size: 14px; }
+.popup { padding: 12px 16px 16px; }
+.popup-head { display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding-left: 36px; }
+.popup-title { font-size: 16px; font-weight: 600; color: var(--c-text); }
+.popup-list { max-height: 50vh; overflow-y: auto; }
+h3 { margin: 12px 0 4px; font-size: 15px; }
+</style>
