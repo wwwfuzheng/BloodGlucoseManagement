@@ -12,7 +12,8 @@ const matches = computed(() => {
   if (!q) return []
   const byName = props.foods.filter(f => f.name.includes(q))
   const byAlias = props.foods.filter(f => !f.name.includes(q) && (f.aliases ?? []).some(a => a.includes(q)))
-  return [...byName, ...byAlias] // 名称命中在前，别名命中在后
+  const customFirst = (list: Food[]) => [...list.filter(f => !f.builtin), ...list.filter(f => f.builtin)]
+  return [...customFirst(byName), ...customFirst(byAlias)] // 名称命中在前，别名命中在后；各自内部自己加的食物在前
 })
 const ORDER = ['主食', '菜', '调料', '水果', '奶', '零食', '其他']
 const groups = computed(() => {
@@ -22,7 +23,7 @@ const groups = computed(() => {
     map.set(c, [...(map.get(c) ?? []), f])
   }
   // 每组最多 6 条，避免某一类把其他类挤掉
-  return ORDER.filter(c => map.has(c)).map(c => ({ name: c, foods: map.get(c)!.slice(0, 6) }))
+  return ORDER.filter(c => map.has(c)).map(c => ({ name: c, foods: map.get(c)!.slice(0, 6), more: Math.max(0, map.get(c)!.length - 6) }))
 })
 function aliasHit(f: Food): string | undefined {
   const q = query.value.trim()
@@ -55,11 +56,13 @@ function remove(index: number) {
           {{ f.name }}<small>{{ f.portionDesc }}</small>
           <small v-if="aliasHit(f)" class="alias-note">含 {{ aliasHit(f) }}</small>
         </button>
+        <div v-if="g.more > 0" class="more">还有 {{ g.more }} 个，输入更具体的名字</div>
       </template>
     </div>
     <div v-for="(it, i) in modelValue" :key="it.food.id" class="picked">
       <div class="name">
-        {{ it.food.name }}<small>{{ it.food.portionDesc }}</small>
+        {{ it.food.name }}
+        <div class="portion">{{ it.food.portionDesc }}</div>
         <div v-if="it.food.hint" class="hint">{{ it.food.hint }}</div>
       </div>
       <van-stepper
@@ -76,7 +79,10 @@ function remove(index: number) {
 .match { text-align: left; min-height: 44px; padding: 10px 12px; border: 1px solid var(--c-border); border-radius: 8px; background: var(--c-card); color: var(--c-text); font-size: 15px; }
 .group-head { margin-top: 4px; font-size: 13px; color: var(--c-text-2); }
 .hint { margin-top: 2px; font-size: 13px; color: var(--c-high-text); }
-.match small, .name small { margin-left: 8px; color: var(--c-text-2); font-size: 12px; }
+.more { font-size: 13px; color: var(--c-text-3); padding: 2px 4px; }
+.portion { margin-top: 2px; font-size: 12px; color: var(--c-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.name { min-width: 0; }
+.match small { margin-left: 8px; color: var(--c-text-2); font-size: 12px; }
 .match small.alias-note { color: var(--c-text-3); }
 .picked { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
 .name { flex: 1; font-size: 15px; }

@@ -64,4 +64,35 @@ describe('FoodPicker', () => {
     const notes = w.findAll('.alias-note').map(n => n.text())
     expect(notes).toEqual(['含 茄子'])
   })
+  it('says how many more matches are hidden by the per-group cap', async () => {
+    const many = Array.from({ length: 9 }, (_, i) => mk(`m${i}`, `菜${i}`, { category: '菜' }))
+    const w = mount(FoodPicker, { props: { foods: many, modelValue: [] }, global: { plugins: [Vant] } })
+    await w.find('input').setValue('菜')
+    expect(w.findAll('.match').length).toBe(6)
+    expect(w.find('.more').text()).toBe('还有 3 个，输入更具体的名字')
+    await w.find('input').setValue('菜1')
+    expect(w.find('.more').exists()).toBe(false)
+  })
+  it('puts custom foods before builtin ones within each match tier', async () => {
+    const list = [
+      mk('b1', '内置茄子菜', { category: '菜' }), mk('b2', '内置茄子菜二', { category: '菜' }),
+      mk('c1', '我的茄子菜', { category: '菜', builtin: false }),
+      mk('b3', '地三鲜', { category: '菜', aliases: ['茄子'] }),
+      mk('c2', '我家三鲜', { category: '菜', builtin: false, aliases: ['茄子'] }),
+    ]
+    const w = mount(FoodPicker, { props: { foods: list, modelValue: [] }, global: { plugins: [Vant] } })
+    await w.find('input').setValue('茄子')
+    const names = w.findAll('.match').map(b => b.text())
+    const at = (p: string) => names.findIndex(n => n.startsWith(p))
+    expect(names.length).toBe(5)
+    expect(at('我的茄子菜')).toBe(0)
+    expect(at('内置茄子菜二')).toBeGreaterThan(at('内置茄子菜'))
+    expect(Math.max(at('内置茄子菜'), at('内置茄子菜二'))).toBe(2)
+    expect(at('我家三鲜')).toBe(3)
+    expect(at('地三鲜')).toBe(4)
+  })
+  it('keeps the portion text of a picked row on its own line', () => {
+    const w = mount_([{ food: foods[0], portions: 1 }])
+    expect(w.find('.picked .portion').text()).toBe('1 份，约 100 克')
+  })
 })

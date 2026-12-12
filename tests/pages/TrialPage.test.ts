@@ -104,6 +104,21 @@ describe('TrialPage', () => {
     expect(btn(wrapper, '按建议吃')).toBeUndefined()
   })
 
+  it('shows the slow-meal cue only when a rich item makes the meal slow', async () => {
+    const { wrapper } = await setup()
+    await fillBg(wrapper, '7')
+    await btn(wrapper, '选食物')!.trigger('click')
+    const search = wrapper.find('input[type="search"]')
+    await search.setValue('米饭')
+    await wrapper.findAll('.match').find(b => b.text().startsWith('米饭'))!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.slow-cue').exists()).toBe(false)
+    await search.setValue('红烧肉')
+    await wrapper.findAll('.match').find(b => b.text().startsWith('红烧肉'))!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.slow-cue').text()).toBe('含油多或肉多的食物（红烧肉），整餐按慢吸收约 4.5 小时估算')
+  })
+
   it('M9: after a one-tap the confirm dialogs still guard recording', async () => {
     const { wrapper } = await setup()
     await useProfileStore().updateProfile({ maxBolus: 5 })

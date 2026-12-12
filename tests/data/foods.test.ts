@@ -94,6 +94,10 @@ describe('foods', () => {
       expect(d?.category, id).toBe('菜')
       expect(d?.hint, id).toContain('白糖')
     }
+    const sweet = BUILTIN_FOODS.filter(f => f.category === '菜' && f.hint?.includes('白糖'))
+    expect(sweet.length).toBe(23)
+    for (const d of sweet) expect(d.hint, d.id).toBe('做得偏甜，可以另外加"白糖（小勺）"')
+    expect(BUILTIN_FOODS.some(f => f.name === '白糖（小勺）')).toBe(true)
     expect(BUILTIN_FOODS.find(f => f.id === 'stir-fried-greens')?.hint).toBeUndefined()
   })
   it('every dish cooked with white or rock sugar carries the sugar hint', () => {
@@ -198,20 +202,31 @@ describe('foods', () => {
     expect(hits('红萝卜')).toContain('carrot-shreds')
     expect(hits('干豆腐')).toContain('tofu-skin-salad')
   })
+  it('dumplings are searchable as 饺子/水饺 and the chestnut pumpkin warns about sweetness', () => {
+    expect(BUILTIN_FOODS.find(f => f.id === 'jiaozi-pork-cabbage')!.aliases).toEqual(['饺子', '水饺'])
+    expect(BUILTIN_FOODS.find(f => f.id === 'steamed-chestnut-pumpkin')!.hint)
+      .toBe('板栗南瓜、贝贝南瓜往往更面更甜，实际碳水可能更高，仅供参考')
+  })
   it('builtin rich flags are pinned', () => {
     const rich = BUILTIN_FOODS.filter(f => f.rich).map(f => f.id).sort()
     expect(rich).toEqual([
-      'baozi-pork', 'baozi-sanxian', 'beef-potato-stew', 'braised-eggplant', 'braised-fish', 'braised-pork-belly',
-      'cola-chicken-wings', 'croissant', 'di-san-xian', 'dry-fried-green-beans', 'instant-noodles', 'jiaozi-pork-cabbage',
+      'beef-potato-stew', 'braised-eggplant', 'braised-fish', 'braised-pork-belly',
+      'cola-chicken-wings', 'di-san-xian', 'dry-fried-green-beans', 'instant-noodles', 'jiaozi-pork-cabbage',
       'chive-egg', 'corn-ribs-soup',
-      'kung-pao-chicken', 'mapo-tofu', 'minced-pork-eggplant', 'muxu-pork', 'pork-vermicelli-stew', 'potato-chips',
+      'kung-pao-chicken', 'mapo-tofu', 'minced-pork-eggplant', 'muxu-pork', 'pork-vermicelli-stew', 
       'ribs-potato-stew', 'spring-roll', 'steamed-fish', 'sweet-sour-ribs', 'tomato-beef-brisket', 'twice-cooked-pork',
-      'youbing', 'youtiao', 'yuxiang-pork',
+      'youbing', 'yuxiang-pork',
       'dry-pot-cauliflower', 'taro-pork', 'edamame-pork', 'cowpea-pork', 'braised-bamboo-shoots', 'tiger-skin-peppers',
       'tofu-skin-salad'].sort())
     for (const id of ['tomato-egg', 'green-pepper-pork', 'stir-fried-greens', 'cucumber-salad', 'steamed-egg-custard',
       'steamed-pumpkin', 'stir-fried-lotus-root', 'garlic-scape-pork', 'radish-beef-brisket', 'yuba-salad'])
       expect(BUILTIN_FOODS.find(f => f.id === id)!.rich, id).toBeUndefined()
     expect(BUILTIN_FOODS.find(f => f.id === 'rice')!.rich).toBeUndefined()
+    // O9: fat per portion < 15 g and meat share < 40 %, so these are slow by their own tier only
+    for (const id of ['baozi-pork', 'baozi-sanxian', 'youtiao', 'croissant', 'potato-chips']) {
+      const f = BUILTIN_FOODS.find(x => x.id === id)!
+      expect(f.rich, id).toBeUndefined()
+      expect(f.absorptionMin, id).toBe(270)
+    }
   })
 })

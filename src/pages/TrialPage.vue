@@ -90,6 +90,14 @@ const penStep = computed(() => profile.profile?.penStep ?? 1)
 const isBasal = computed(() => INSULINS[trial.form.insulinId].role === 'basal')
 const effCarbs = computed(() => trial.effectiveForm.carbs)
 const carbsKnown = computed(() => effCarbs.value !== undefined && Number.isFinite(effCarbs.value) && effCarbs.value > 0)
+const slowCue = computed(() => {
+  if (mealMode.value !== 'food') return ''
+  const rich = trial.mealItems.filter(i => i.food.rich)
+  if (!rich.length) return ''
+  const names = rich.slice(0, 2).map(i => i.food.name).join('、') + (rich.length > 2 ? '等' : '')
+  const h = Math.round(trial.effectiveForm.absorptionMin / 60 * 10) / 10
+  return `含油多或肉多的食物（${names}），整餐按慢吸收约 ${h} 小时估算`
+})
 const warnings = computed(() => (result.value.status === 'ok' ? result.value.warnings : []))
 const blockMessages = computed(() => (result.value.status === 'blocked' ? result.value.warnings : []))
 const canConfirm = computed(() => !loadFailed.value && result.value.status === 'ok' && !trial.confirming && !busy.value)
@@ -256,6 +264,7 @@ const deviation = computed(() => {
         />
         <FoodPicker v-else v-model="trial.mealItems" :foods="profile.allFoods" />
         <div v-if="mealMode === 'food' && carbsKnown" class="hint">约 {{ effCarbs }} 克碳水</div>
+        <div v-if="slowCue" class="slow-cue">{{ slowCue }}</div>
       </template>
     </section>
 
@@ -321,6 +330,7 @@ const deviation = computed(() => {
 .unit { color: var(--c-text-2); white-space: nowrap; }
 .iob { padding: 4px 0; color: var(--c-primary); font-size: 14px; }
 .hint { padding: 4px 0 8px; color: var(--c-text-2); }
+.slow-cue { padding: 0 0 8px; font-size: 13px; color: var(--c-text-2); }
 .foot { font-size: 12px; color: var(--c-text-3); padding-bottom: 8px; }
 .ios-banner { background: var(--c-hypo-bg); color: var(--c-hypo-text); border: 1px solid var(--c-hypo-border); border-radius: 8px; padding: 8px 12px; margin-bottom: 12px; font-size: 14px; }
 .dev { background: var(--c-high-bg); color: var(--c-high-text); border: 1px solid var(--c-high-border); border-radius: 8px; padding: 10px 12px; margin: 12px 0; font-size: 15px; }
