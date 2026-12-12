@@ -183,9 +183,18 @@ function setDuration(v: string | number) {
   trial.setExercise({ ...cur, durationMin: n })
 }
 const stepperKey = ref(0)
-/** 输入框清空后失焦：把显示恢复成仓库里的时长（清空不改值） */
+/** 打字过程中只接受 5–180 内的值；范围外的中间值（如输入 15 时的 1）不动仓库，等失焦再定 */
+function onStepperInput(v: string | number) {
+  const n = Number(v)
+  if (v === '' || !Number.isFinite(n) || n < 5 || n > 180) return
+  setDuration(n)
+}
+/** 失焦：范围外的数字夹到 5–180 后提交；清空则不改值；最后把显示同步成仓库里的时长 */
 function onStepperBlur(e: Event) {
-  if ((e.target as HTMLInputElement | null)?.value === '') stepperKey.value++
+  const raw = (e.target as HTMLInputElement | null)?.value ?? ''
+  const n = Number(raw)
+  if (raw !== '' && Number.isFinite(n)) setDuration(Math.min(180, Math.max(5, n)))
+  stepperKey.value++
 }
 function setOffset(v: 0 | 30 | 60) {
   const cur = trial.form.exercise
@@ -329,7 +338,7 @@ const deviation = computed(() => {
           </div>
           <van-stepper
             :key="stepperKey" :model-value="exercise.durationMin" :step="5" :min="5" :max="180" integer allow-empty
-            aria-label="运动分钟数" @update:model-value="setDuration" @blur="onStepperBlur"
+            aria-label="运动分钟数" @update:model-value="onStepperInput" @blur="onStepperBlur"
           />
           <span class="unit">分钟</span>
         </div>

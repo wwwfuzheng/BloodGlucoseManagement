@@ -521,6 +521,36 @@ describe('TrialPage', () => {
       expect(trial.form.exercise).toEqual({ kind: 'walk', durationMin: 45, offsetMin: 30 })
     })
 
+    it('typing into the stepper is not clamped mid-way: 1 then 15 gives 15', async () => {
+      const { wrapper } = await setup()
+      await btn(wrapper, '慢跑')!.trigger('click')
+      const input = () => wrapper.find('.exercise .van-stepper input')
+      await input().setValue('1')
+      await flushPromises()
+      expect(useTrialStore().form.exercise!.durationMin).toBe(30)
+      expect((input().element as HTMLInputElement).value).toBe('1')
+      await input().setValue('15')
+      await flushPromises()
+      expect(useTrialStore().form.exercise!.durationMin).toBe(15)
+      expect((input().element as HTMLInputElement).value).toBe('15')
+    })
+
+    it('out-of-range typed values are clamped on blur: 200 gives 180, 3 gives 5', async () => {
+      const { wrapper } = await setup()
+      await btn(wrapper, '慢跑')!.trigger('click')
+      const input = () => wrapper.find('.exercise .van-stepper input')
+      await input().setValue('200')
+      await input().trigger('blur')
+      await flushPromises()
+      expect(useTrialStore().form.exercise!.durationMin).toBe(180)
+      expect((input().element as HTMLInputElement).value).toBe('180')
+      await input().setValue('3')
+      await input().trigger('blur')
+      await flushPromises()
+      expect(useTrialStore().form.exercise!.durationMin).toBe(5)
+      expect((input().element as HTMLInputElement).value).toBe('5')
+    })
+
     it('confirming with a jog records the exercise and resets to 不运动', async () => {
       const { wrapper } = await setup()
       await fillBg(wrapper, '7')
