@@ -33,6 +33,7 @@ export function createAppRouter(opts: { reload?: () => void } = {}): Router {
       { path: '/', redirect: '/trial' },
       { path: '/setup', component: () => import('./pages/SetupWizard.vue'), meta: { title: '首次设置' } },
       { path: '/trial', component: () => import('./pages/TrialPage.vue'), meta: { title: '试算' } },
+      { path: '/curve', component: () => import('./pages/CurvePage.vue'), meta: { title: '曲线' } },
       { path: '/records', component: () => import('./pages/RecordsPage.vue'), meta: { title: '记录' } },
       { path: '/review', component: () => import('./pages/ReviewPage.vue'), meta: { title: '复盘' } },
       { path: '/settings', component: () => import('./pages/SettingsPage.vue'), meta: { title: '设置' } },

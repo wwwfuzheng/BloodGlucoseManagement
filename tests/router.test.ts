@@ -28,6 +28,8 @@ describe('router guard', () => {
     expect(router.currentRoute.value.path).toBe('/trial')
     await router.push('/settings')
     expect(router.currentRoute.value.path).toBe('/settings')
+    await router.push('/curve')
+    expect(router.currentRoute.value.path).toBe('/curve')
   })
 })
 

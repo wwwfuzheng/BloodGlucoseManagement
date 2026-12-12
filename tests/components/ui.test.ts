@@ -41,6 +41,6 @@ describe('ui components', () => {
     await router.isReady()
     const wrapper = mount(App, { global: { plugins: [pinia, router, Vant], stubs: { BgChart: true, InsulinChart: true } } })
     await flushPromises()
-    expect(wrapper.findAll('.van-tabbar-item svg')).toHaveLength(4)
+    expect(wrapper.findAll('.van-tabbar-item svg')).toHaveLength(5)
   })
 })

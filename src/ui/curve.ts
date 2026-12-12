@@ -27,3 +27,19 @@ export function curveMarkers(
   }
   return out.sort((a, b) => a.t - b.t)
 }
+
+/** 距上次读数多久：向下取整，'35 分钟' | '1 小时' | '2 小时 10 分' */
+export function fmtSince(min: number): string {
+  const m = Math.max(0, Math.floor(min))
+  const h = Math.floor(m / 60)
+  if (h === 0) return `${m} 分钟`
+  return m % 60 === 0 ? `${h} 小时` : `${h} 小时 ${m % 60} 分`
+}
+
+/** 推算与动态血糖仪的对比摘要 */
+export function statsLine(s: { count: number; meanError: number; mae: number }): string {
+  const x = Math.abs(s.meanError).toFixed(1)
+  const head = Math.abs(s.meanError) < 0.3 ? '预测和实际差不多'
+    : s.meanError > 0 ? `预测平均比实际低 ${x}` : `预测平均比实际高 ${x}`
+  return `最近 24 小时对比 ${s.count} 次：${head}，平均相差 ${s.mae.toFixed(1)}`
+}

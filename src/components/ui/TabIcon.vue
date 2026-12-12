@@ -1,5 +1,5 @@
 <script setup lang="ts">
-defineProps<{ name: 'trial' | 'records' | 'review' | 'settings' }>()
+defineProps<{ name: 'trial' | 'curve' | 'records' | 'review' | 'settings' }>()
 </script>
 
 <template>
@@ -8,6 +8,10 @@ defineProps<{ name: 'trial' | 'records' | 'review' | 'settings' }>()
     <template v-if="name === 'trial'">
       <path d="M12 3c3.4 4.2 6 7 6 10.2a6 6 0 0 1-12 0C6 10 8.6 7.2 12 3z" />
       <path d="M8.8 15.2l2-1.8 1.6 1.2 2.2-2.4" />
+    </template>
+    <template v-else-if="name === 'curve'">
+      <path d="M3 20h18" />
+      <path d="M4 16l4.5-5 4 3 7.5-8" />
     </template>
     <template v-else-if="name === 'records'">
       <rect x="5" y="3.5" width="14" height="17" rx="2.5" />

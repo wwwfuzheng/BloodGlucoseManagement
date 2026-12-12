@@ -23,6 +23,10 @@ watch(() => route.path, async () => {
       <template #icon><TabIcon name="trial" /></template>
       试算
     </van-tabbar-item>
+    <van-tabbar-item to="/curve">
+      <template #icon><TabIcon name="curve" /></template>
+      曲线
+    </van-tabbar-item>
     <van-tabbar-item to="/records">
       <template #icon><TabIcon name="records" /></template>
       记录
