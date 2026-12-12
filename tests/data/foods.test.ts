@@ -59,9 +59,53 @@ describe('foods', () => {
   it('every builtin food has a category', () => {
     for (const f of BUILTIN_FOODS) expect(['主食', '菜', '水果', '奶', '零食', '调料'], f.id).toContain(f.category)
   })
+  it('dishes and condiments are present and well-formed', () => {
+    const dishes = BUILTIN_FOODS.filter(f => f.category === '菜')
+    const condiments = BUILTIN_FOODS.filter(f => f.category === '调料')
+    expect(dishes.length).toBeGreaterThanOrEqual(25)
+    expect(condiments.length).toBeGreaterThanOrEqual(6)
+    expect(new Set(BUILTIN_FOODS.map(f => f.id)).size).toBe(BUILTIN_FOODS.length)
+    for (const f of [...dishes, ...condiments]) {
+      expect(f.id, f.id).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/)
+      expect(f.portionDesc, f.id).toContain('克')
+      expect(f.source, f.id).toMatch(/nlc\.chinanutri\.cn\/fq\/foodinfo\/\d+\.html/)
+      expect(Math.round(f.carbsPerPortion * 10) / 10, f.id).toBe(f.carbsPerPortion)
+    }
+    for (const d of dishes) {
+      expect(d.source, d.id).toContain('按常见做法估算')
+      expect(d.portionDesc, d.id).toMatch(/^1 人份，约 \d+ 克/)
+      expect(d.absorptionMin, d.id).toBe(180)
+    }
+    const sugarTsp = BUILTIN_FOODS.find(f => f.id === 'sugar-tsp')!
+    expect(sugarTsp.category).toBe('调料')
+    expect(sugarTsp.carbsPerPortion).toBeGreaterThanOrEqual(4.5)
+    expect(sugarTsp.carbsPerPortion).toBeLessThanOrEqual(5.1)
+    expect(sugarTsp.absorptionMin).toBe(120)
+    const sugarTbsp = BUILTIN_FOODS.find(f => f.id === 'sugar-tbsp')!
+    expect(sugarTbsp.carbsPerPortion).toBeGreaterThanOrEqual(13.5)
+    expect(sugarTbsp.carbsPerPortion).toBeLessThanOrEqual(15.1)
+    // 蚝油 is not on the nlc.chinanutri.cn platform, so it is deliberately absent
+    for (const id of ['rock-sugar', 'starch-tbsp', 'tomato-paste', 'ketchup', 'sweet-bean-sauce', 'dark-soy-sauce'])
+      expect(BUILTIN_FOODS.find(f => f.id === id)?.category, id).toBe('调料')
+  })
+  it('sweet dishes carry the sugar hint', () => {
+    for (const id of ['sweet-sour-ribs', 'yuxiang-pork', 'braised-pork-belly', 'cola-chicken-wings', 'braised-fish']) {
+      const d = BUILTIN_FOODS.find(f => f.id === id)
+      expect(d?.category, id).toBe('菜')
+      expect(d?.hint, id).toContain('白糖')
+    }
+    expect(BUILTIN_FOODS.find(f => f.id === 'stir-fried-greens')?.hint).toBeUndefined()
+  })
   it('builtin rich flags are pinned', () => {
     const rich = BUILTIN_FOODS.filter(f => f.rich).map(f => f.id).sort()
-    expect(rich).toEqual(['baozi-pork', 'baozi-sanxian', 'croissant', 'instant-noodles', 'jiaozi-pork-cabbage', 'potato-chips', 'spring-roll', 'youbing', 'youtiao'])
+    expect(rich).toEqual([
+      'baozi-pork', 'baozi-sanxian', 'beef-potato-stew', 'braised-eggplant', 'braised-fish', 'braised-pork-belly',
+      'cola-chicken-wings', 'croissant', 'di-san-xian', 'dry-fried-green-beans', 'instant-noodles', 'jiaozi-pork-cabbage',
+      'kung-pao-chicken', 'mapo-tofu', 'minced-pork-eggplant', 'muxu-pork', 'pork-vermicelli-stew', 'potato-chips',
+      'ribs-potato-stew', 'spring-roll', 'steamed-fish', 'sweet-sour-ribs', 'tomato-beef-brisket', 'twice-cooked-pork',
+      'youbing', 'youtiao', 'yuxiang-pork'])
+    for (const id of ['tomato-egg', 'stir-fried-greens', 'cucumber-salad', 'steamed-egg-custard', 'corn-ribs-soup'])
+      expect(BUILTIN_FOODS.find(f => f.id === id)!.rich, id).toBeUndefined()
     expect(BUILTIN_FOODS.find(f => f.id === 'rice')!.rich).toBeUndefined()
   })
 })
