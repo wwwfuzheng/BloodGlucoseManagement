@@ -24,6 +24,10 @@ const groups = computed(() => {
   // 每组最多 6 条，避免某一类把其他类挤掉
   return ORDER.filter(c => map.has(c)).map(c => ({ name: c, foods: map.get(c)!.slice(0, 6) }))
 })
+function aliasHit(f: Food): string | undefined {
+  const q = query.value.trim()
+  return f.name.includes(q) ? undefined : (f.aliases ?? []).find(a => a.includes(q))
+}
 function add(food: Food) {
   const existing = props.modelValue.find(i => i.food.id === food.id)
   emit('update:modelValue', existing
@@ -49,6 +53,7 @@ function remove(index: number) {
         <div class="group-head" role="heading" aria-level="3">{{ g.name }}</div>
         <button v-for="f in g.foods" :key="f.id" type="button" class="match" @click="add(f)">
           {{ f.name }}<small>{{ f.portionDesc }}</small>
+          <small v-if="aliasHit(f)" class="alias-note">含 {{ aliasHit(f) }}</small>
         </button>
       </template>
     </div>
@@ -72,6 +77,7 @@ function remove(index: number) {
 .group-head { margin-top: 4px; font-size: 13px; color: var(--c-text-2); }
 .hint { margin-top: 2px; font-size: 13px; color: var(--c-high-text); }
 .match small, .name small { margin-left: 8px; color: var(--c-text-2); font-size: 12px; }
+.match small.alias-note { color: var(--c-text-3); }
 .picked { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
 .name { flex: 1; font-size: 15px; }
 .del { border: 0; background: none; font-size: 22px; color: var(--c-text-2); min-width: 44px; min-height: 44px; }

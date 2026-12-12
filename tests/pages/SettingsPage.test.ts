@@ -394,6 +394,17 @@ describe('SettingsPage', () => {
     expect(w.findAll('.van-tag').some(t => t.text().startsWith('面条'))).toBe(true)
   })
 
+  it('staples popup search also matches aliases', async () => {
+    const { w, profile } = await setup()
+    await useRepository().saveFood({ id: 'al', name: '某主食', unit: '份', portionDesc: '每份', carbsPerPortion: 10, absorptionMin: 180, builtin: false, category: '主食', aliases: ['马铃薯'] })
+    await profile.reloadFoods()
+    await open(w, '食物')
+    await click(w, '修改')
+    await w.find('.popup input[type="search"]').setValue('马铃薯')
+    await settle()
+    expect(w.findAll('.van-checkbox').map(c => c.text())).toEqual(['某主食'])
+  })
+
   it('staples popup lists only 主食', async () => {
     const { w } = await setup()
     await open(w, '食物')

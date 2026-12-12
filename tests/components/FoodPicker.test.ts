@@ -61,5 +61,7 @@ describe('FoodPicker', () => {
     expect(names).toHaveLength(2)
     expect(names[0].startsWith('红烧茄子')).toBe(true)
     expect(names[1].startsWith('地三鲜')).toBe(true)
+    const notes = w.findAll('.alias-note').map(n => n.text())
+    expect(notes).toEqual(['含 茄子'])
   })
 })
