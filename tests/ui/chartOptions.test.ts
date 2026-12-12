@@ -136,6 +136,22 @@ describe('curveChartOption', () => {
     const low = line.find((d: number[]) => d[1] === 2)
     expect(o.tooltip.formatter(axisItems(o, low[0]))).toBe(`${formatHHmm(low[0])}　约 <2`)
   })
+  it('curve: a real reading below 2 shows its value, not <2', () => {
+    const o = opt(build([{ time: T0 - 60 * MIN, value: 1.8 }]))
+    expect(o.tooltip.formatter(axisItems(o, T0 - 60 * MIN))).toBe(`${formatHHmm(T0 - 60 * MIN)}　实际 1.8`)
+    expect(o.series.find((s: any) => s.name === '实测').data).toEqual([[T0 - 60 * MIN, 2]])
+  })
+  it('curve: the line joins exactly at now, and a clipped segment starts at from', () => {
+    const o = opt(two())
+    const lines = o.series.filter((s: any) => s.type === 'line')
+    const solid = lines[1], dashed = lines[2]
+    expect(solid.data[solid.data.length - 1][0]).toBe(T0)
+    expect(dashed.data[0][0]).toBe(T0)
+    expect(solid.data[solid.data.length - 1][1]).toBe(dashed.data[0][1])
+    expect(lines.every((s: any) => s.smoothMonotone === 'x')).toBe(true)
+    const c = opt(build([{ time: T0 - 1000 * MIN, value: 7 }]))
+    expect(c.series.filter((s: any) => s.type === 'line')[0].data[0][0]).toBe(from)
+  })
   it('curve: tooltip with no items or no covering segment is empty', () => {
     const o = opt(two())
     expect(o.tooltip.formatter([])).toBe('')

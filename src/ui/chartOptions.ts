@@ -1,5 +1,6 @@
 import type { EpochMs, PredictionPoint, Targets } from '../engine/types'
 import type { TimelineSegment } from '../engine/timeline'
+import { predictedAt } from '../engine/review'
 import { fmtError, type CurveMarker } from './curve'
 import { formatHHmm } from '../engine/time'
 import { COLORS } from './colors'
@@ -61,7 +62,7 @@ export function bgChartOption(
     xAxis: { type: 'time', axisLabel: { formatter: (v: number) => formatHHmm(v), hideOverlap: true }, splitLine: { show: false } },
     yAxis: { type: 'value', name: 'mmol/L', nameTextStyle: { fontSize: 11 }, min: yMin, max: yMax, splitLine: { lineStyle: { type: 'dashed' } } },
     series: [{
-      type: 'line', showSymbol: false, smooth: true, lineStyle: { width: 2.5, color: COLORS.primary },
+      type: 'line', showSymbol: false, smooth: true, smoothMonotone: 'x', lineStyle: { width: 2.5, color: COLORS.primary },
       data: points.map(p => [p.t, Math.round(shown(p.bg) * 100) / 100]),
       markArea: {
         silent: true,
@@ -147,7 +148,14 @@ export function curveChartOption(a: {
   // 线：每段一条实线（t ≤ now），最后一段再加一条虚线（t ≥ now）；窗口外的点裁掉
   const lineDefs: { name: string; dashed: boolean; pts: { t: EpochMs; bg: number }[] }[] = []
   segments.forEach((s, i) => {
+    const at = (t: EpochMs) => ({ t, bg: predictedAt(s.points, t) })
     const win = s.points.filter(p => inWin(p.t))
+    const first = s.points[0]!, last = s.points[s.points.length - 1]!
+    // 段从窗口左边之前开始：补一个正好在 from 的点；段跨过现在：在 now 处补点，实线虚线无缝相接
+    if (first.t < from && last.t >= from && !win.some(p => p.t === from)) win.unshift(at(from))
+    if (first.t < now && last.t > now && inWin(now) && !win.some(p => p.t === now)) {
+      win.push(at(now)); win.sort((x, y) => x.t - y.t)
+    }
     const past = win.filter(p => p.t <= now)
     if (past.length) lineDefs.push({ name: '推算', dashed: false, pts: past })
     if (i === lastIdx) {
@@ -187,7 +195,7 @@ export function curveChartOption(a: {
   }
 
   const lineSeries = lineDefs.map((l, i) => ({
-    name: l.name, type: 'line', showSymbol: false, smooth: true,
+    name: l.name, type: 'line', showSymbol: false, smooth: true, smoothMonotone: 'x',
     lineStyle: { width: 2.5, color: COLORS.primary, type: l.dashed ? 'dashed' : 'solid' },
     itemStyle: { color: COLORS.primary },
     data: toData(l.pts),
@@ -220,13 +228,6 @@ export function curveChartOption(a: {
   }
 
   // 提示按鼠标所在的时间算：贴近实测点（5 分钟内）显示实际值，否则显示所在段在该时刻的预测
-  const predictedAt = (pts: { t: EpochMs; bg: number }[], t: EpochMs) => {
-    for (let i = 1; i < pts.length; i++) {
-      const p0 = pts[i - 1]!, p1 = pts[i]!
-      if (t <= p1.t) return p1.t === p0.t ? p1.bg : p0.bg + (p1.bg - p0.bg) * (t - p0.t) / (p1.t - p0.t)
-    }
-    return pts[pts.length - 1]?.bg ?? NaN
-  }
   const tooltipFormatter = (items: { axisValue?: number; value: [number, number] }[]) => {
     const t = items?.[0]?.axisValue ?? items?.[0]?.value?.[0]
     if (t === undefined || !Number.isFinite(t)) return ''
@@ -239,7 +240,7 @@ export function curveChartOption(a: {
       const seg = segments[near]!
       const n = prevLabeled(near)
       const tail = n ? `（预测 ${label(n.predicted)}，差 ${fmtError(n.error)}）` : ''
-      return `${formatHHmm(seg.anchor.time)}　实际 ${label(seg.anchor.value)}${tail}`
+      return `${formatHHmm(seg.anchor.time)}　实际 ${seg.anchor.value.toFixed(1)}${tail}`
     }
     let cover: TimelineSegment | undefined
     for (const s of segments) if (s.anchor.time <= t && t <= s.end) cover = s

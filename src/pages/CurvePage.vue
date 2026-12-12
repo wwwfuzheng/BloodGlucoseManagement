@@ -105,11 +105,13 @@ async function saveCorrect() {
   if (correct.bgText.trim() === '' || !Number.isFinite(value) || value < 1.1 || value > 33.3) {
     showFailToast('血糖应在 1.1–33.3 之间'); return
   }
-  const time = new Date(correct.timeText).getTime()
-  if (!Number.isFinite(time)) { showFailToast('请选择时间'); return }
+  const picked = new Date(correct.timeText).getTime()
+  if (!Number.isFinite(picked)) { showFailToast('请选择时间'); return }
   const at = Date.now()
-  if (time > at) { showFailToast('时间不能晚于现在'); return }
-  if (time < at - 1440 * MIN) { showFailToast('只能订正 24 小时以内的血糖'); return }
+  if (picked > at) { showFailToast('时间不能晚于现在'); return }
+  if (picked <= at - TIMELINE.anchorWindowMin * MIN) { showFailToast('只能订正 24 小时以内的血糖'); return }
+  // 输入框只到分钟：落在当前这一分钟就按保存时刻存，这样后存的订正总比同一分钟里先存的读数晚
+  const time = Math.floor(picked / MIN) === Math.floor(at / MIN) ? at : picked
   correct.saving = true
   try {
     await records.addBg({ time, value, trend: correct.trend, source: 'manual' }, Date.now())

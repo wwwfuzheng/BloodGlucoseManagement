@@ -175,6 +175,7 @@ describe('CurvePage', () => {
     ['', null, '血糖应在 1.1–33.3 之间'],
     ['6', '2026-01-05T12:10', '时间不能晚于现在'],
     ['6', '2026-01-04T11:59', '只能订正 24 小时以内的血糖'],
+    ['6', '2026-01-04T12:00', '只能订正 24 小时以内的血糖'],
   ])('rejects bg %s at %s', async (bg, time, message) => {
     const { wrapper } = await setup()
     await openSheet(wrapper)
@@ -184,6 +185,32 @@ describe('CurvePage', () => {
     expect(ui.fail).toHaveBeenCalledWith(message)
     expect(ui.success).not.toHaveBeenCalled()
     expect(await useRepository().listBg(NOW - 2 * DAY, NOW + DAY)).toHaveLength(0)
+  })
+  it('a later correction in the same minute wins over an earlier one', async () => {
+    const { wrapper } = await setup()
+    await openSheet(wrapper)
+    await wrapper.find('.c-bg').setValue('6.2')
+    await btn(wrapper, '保存')!.trigger('click'); await flushPromises()
+    await vi.waitFor(() => expect(ui.success).toHaveBeenCalledTimes(1))
+    vi.setSystemTime(NOW + 10_000)
+    await openSheet(wrapper)
+    await wrapper.find('.c-bg').setValue('3.2')
+    await btn(wrapper, '保存')!.trigger('click'); await flushPromises()
+    await vi.waitFor(() => expect(ui.success).toHaveBeenCalledTimes(2))
+    await flushPromises()
+    const saved = await useRepository().listBg(NOW - DAY, NOW + DAY)
+    expect(saved.map(r => r.time).sort()).toEqual([NOW, NOW + 10_000])
+    expect(wrapper.text()).toContain('的 3.2 推算')
+  })
+  it('a correction beats a trial reading saved earlier in the same minute', async () => {
+    const { wrapper } = await setup({ beforeMount: () => saveBg(NOW + 5_000, 7.7) })
+    vi.setSystemTime(NOW + 20_000)
+    await openSheet(wrapper)
+    await wrapper.find('.c-bg').setValue('4.0')
+    await btn(wrapper, '保存')!.trigger('click'); await flushPromises()
+    await vi.waitFor(() => expect(ui.success).toHaveBeenCalledTimes(1))
+    await flushPromises()
+    expect(wrapper.text()).toContain('的 4.0 推算')
   })
   it('a double tap saves once', async () => {
     const { wrapper } = await setup()
