@@ -394,4 +394,20 @@ describe('RecordsPage eat form', () => {
     expect(w.find('.f-carbs').exists()).toBe(false)
     expect(w.find('.record-form').text()).toContain('可乐')
   })
+  for (const [label, carbs] of [['different total', 20], ['same total as the old one', 35.3]] as const) {
+    it(`legacy gram meal switched to 选食物 saves the picked foods (${label})`, async () => {
+      const pinia = await setup()
+      await useRepository().saveMeal({ id: 'm1', time: at(5, 8, 10), items: [{ name: '手动记录', portions: 1, carbs }], totalCarbs: carbs, absorptionMin: 180 })
+      const w = await mountPage(pinia)
+      await w.find('.occ-item, .record-row').trigger('click')
+      await w.findAll('.seg button').find(b => b.text() === '选食物')!.trigger('click')
+      await w.find('.record-form input[type="search"]').setValue('可乐')
+      await w.findAll('button.match').find(b => b.text().includes('可乐'))!.trigger('click')
+      await btn(w, '保存')!.trigger('click')
+      await vi.waitFor(async () => expect((await useRepository().listMeals(0, NOW + 1e9))[0].items[0].foodId).toBe('cola'), { timeout: 5000 })
+      const m = (await useRepository().listMeals(0, NOW + 1e9))[0]
+      expect(m.totalCarbs).toBe(35.3)
+      expect(m.absorptionMin).toBeCloseTo(60, 6)
+    })
+  }
 })

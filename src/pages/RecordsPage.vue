@@ -237,7 +237,8 @@ async function save() {
       if (!v) { formError.value = '请填写碳水克数或选择食物'; showFailToast(formError.value); return }
       if (e?.kind === 'meal') {
         // 以克数打开：保留原来的吸收时间；克数没改时连明细一起保留
-        const fromGrams = !!eatInitial.value && 'grams' in eatInitial.value
+        // 只按保存时表单所处的模式判断（克数模式发出的是单条「手动记录」），不看打开时的模式
+        const fromGrams = !!eatInitial.value && 'grams' in eatInitial.value && v.items.length === 1 && !v.items[0].foodId
         const next = fromGrams
           ? (v.totalCarbs === e.rec.totalCarbs ? { items: e.rec.items, totalCarbs: e.rec.totalCarbs } : { ...v, absorptionMin: e.rec.absorptionMin })
           : v
