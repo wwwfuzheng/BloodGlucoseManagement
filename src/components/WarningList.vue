@@ -16,7 +16,7 @@ defineProps<{ warnings: Warning[] }>()
 .warnings { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
 .warning { padding: 10px 12px; border-radius: 8px; font-size: 15px; line-height: 1.4; }
 .icon { margin-right: 6px; }
-.red, .block { background: #fff1f0; color: #c4161c; border: 1px solid #ffccc7; }
-.yellow { background: #fffbe8; color: #8a5a00; border: 1px solid #ffe58f; }
-.confirm { background: #fff7e8; color: #b25b00; border: 1px solid #ffd591; }
+.red, .block { background: var(--c-hypo-bg); color: var(--c-hypo); border: 1px solid var(--c-hypo); }
+.yellow { background: var(--c-high-bg); color: var(--c-high); border: 1px solid var(--c-high); }
+.confirm { background: var(--c-low-bg); color: var(--c-low); border: 1px solid var(--c-low); }
 </style>
