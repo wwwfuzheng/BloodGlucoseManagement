@@ -10,6 +10,11 @@ import CurveChart from '../../src/components/CurveChart.vue'
 import CurvePage from '../../src/pages/CurvePage.vue'
 import { freshRepo } from '../helpers'
 
+const ui = vi.hoisted(() => ({ fail: vi.fn(), success: vi.fn() }))
+vi.mock('vant', async (orig) => ({
+  ...(await orig<typeof import('vant')>()), showFailToast: ui.fail, showSuccessToast: ui.success,
+}))
+
 const MIN = 60_000
 const DAY = 86_400_000
 const NOW = new Date(2026, 0, 5, 12, 0).getTime()
@@ -34,9 +39,17 @@ async function setup(opts: { beforeMount?: () => void | Promise<void>; noFlush?:
 }
 
 beforeEach(() => {
+  vi.restoreAllMocks()
+  ui.fail.mockReset(); ui.success.mockReset()
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
+
+type Wrapper = Awaited<ReturnType<typeof setup>>['wrapper']
+const btn = (w: Wrapper, text: string) => w.findAll('button').find(b => b.text().includes(text))
+async function openSheet(w: Wrapper) {
+  await btn(w, '订正血糖')!.trigger('click'); await flushPromises()
+}
 
 describe('CurvePage', () => {
   it('no reading in 24 h → empty-state copy, insulin chart shown', async () => {
@@ -141,5 +154,61 @@ describe('CurvePage', () => {
     expect(texts).toContain('吃 45 克')
     expect(texts.some(t => t.endsWith(' 4'))).toBe(true)
     expect(props.exercises).toEqual([{ from: NOW - 20 * MIN, to: NOW + 10 * MIN, label: '走路' }])
+  })
+
+  it('saves a manual reading with time and trend, then recomputes', async () => {
+    const { wrapper } = await setup()
+    await btn(wrapper, '订正血糖')!.trigger('click'); await flushPromises()
+    await wrapper.find('.c-bg').setValue('6.2')
+    await wrapper.find('button[aria-label="下降"]').trigger('click')
+    await btn(wrapper, '保存')!.trigger('click'); await flushPromises()
+    await vi.waitFor(() => expect(ui.success).toHaveBeenCalledWith('已订正'))
+    await flushPromises()
+    const saved = await useRepository().listBg(NOW - DAY, NOW + DAY)
+    expect(saved).toHaveLength(1)
+    expect(saved[0]).toMatchObject({ time: NOW, value: 6.2, trend: 'down', source: 'manual' })
+    expect(wrapper.text()).toContain('按 12:00 的 6.2 推算')
+  })
+  it.each([
+    ['0.5', null, '血糖应在 1.1–33.3 之间'],
+    ['', null, '血糖应在 1.1–33.3 之间'],
+    ['6', '2026-01-05T12:10', '时间不能晚于现在'],
+    ['6', '2026-01-04T11:59', '只能订正 24 小时以内的血糖'],
+  ])('rejects bg %s at %s', async (bg, time, message) => {
+    const { wrapper } = await setup()
+    await openSheet(wrapper)
+    await wrapper.find('.c-bg').setValue(bg)
+    if (time) await wrapper.find('.c-time').setValue(time)
+    await btn(wrapper, '保存')!.trigger('click'); await flushPromises()
+    expect(ui.fail).toHaveBeenCalledWith(message)
+    expect(ui.success).not.toHaveBeenCalled()
+    expect(await useRepository().listBg(NOW - 2 * DAY, NOW + DAY)).toHaveLength(0)
+  })
+  it('a double tap saves once', async () => {
+    const { wrapper } = await setup()
+    await openSheet(wrapper)
+    await wrapper.find('.c-bg').setValue('6.2')
+    const save = btn(wrapper, '保存')!
+    void save.trigger('click'); void save.trigger('click')
+    await vi.waitFor(() => expect(ui.success).toHaveBeenCalledTimes(1))
+    await flushPromises()
+    expect(await useRepository().listBg(NOW - DAY, NOW + DAY)).toHaveLength(1)
+  })
+  it('the sheet opens empty, at the current time, flat', async () => {
+    const { wrapper } = await setup()
+    await openSheet(wrapper)
+    expect((wrapper.find('.c-bg').element as HTMLInputElement).value).toBe('')
+    expect((wrapper.find('.c-time').element as HTMLInputElement).value).toBe('2026-01-05T12:00')
+    expect(wrapper.find('button[aria-label="平稳"]').attributes('aria-pressed')).toBe('true')
+  })
+  it('a failed save keeps the sheet open and shows the error', async () => {
+    const { wrapper } = await setup()
+    vi.spyOn(useRecordsStore(), 'addBg').mockRejectedValue(new Error('boom'))
+    await openSheet(wrapper)
+    await wrapper.find('.c-bg').setValue('6.2')
+    await btn(wrapper, '保存')!.trigger('click'); await flushPromises()
+    expect(ui.fail).toHaveBeenCalledWith('boom')
+    expect(wrapper.find('.c-bg').exists()).toBe(true)
+    expect(ui.success).not.toHaveBeenCalled()
   })
 })

@@ -1,14 +1,18 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { showFailToast, showSuccessToast } from 'vant'
 import { useRepository } from '../data/repo'
 import { buildTimeline, TIMELINE } from '../engine/timeline'
 import { formatHHmm } from '../engine/time'
 import { useProfileStore } from '../stores/profile'
 import { useRecordsStore } from '../stores/records'
 import { curveMarkers, fmtSince, statsLine } from '../ui/curve'
+import { toLocalInput } from '../ui/localTime'
+import type { Trend } from '../engine/types'
 import CurveChart from '../components/CurveChart.vue'
 import InsulinChart from '../components/InsulinChart.vue'
 import PageHeader from '../components/ui/PageHeader.vue'
+import TrendPicker from '../components/TrendPicker.vue'
 
 const MIN = 60_000
 const KIND_LABEL = { walk: '走路', jog: '慢跑' } as const
@@ -86,6 +90,38 @@ const estText = computed(() => {
 })
 const isStale = computed(() => (current.value?.sinceMin ?? 0) > TIMELINE.staleMin)
 const isLow = computed(() => current.value !== undefined && current.value.bg < profile.targets.safeLow)
+
+// ---- 订正血糖 ----
+const correct = reactive({ show: false, bgText: '', timeText: '', trend: 'flat' as Trend, saving: false })
+function openCorrect() {
+  correct.bgText = ''
+  correct.timeText = toLocalInput(Date.now())
+  correct.trend = 'flat'
+  correct.show = true
+}
+async function saveCorrect() {
+  if (correct.saving) return
+  const value = Number(correct.bgText)
+  if (correct.bgText.trim() === '' || !Number.isFinite(value) || value < 1.1 || value > 33.3) {
+    showFailToast('血糖应在 1.1–33.3 之间'); return
+  }
+  const time = new Date(correct.timeText).getTime()
+  if (!Number.isFinite(time)) { showFailToast('请选择时间'); return }
+  const at = Date.now()
+  if (time > at) { showFailToast('时间不能晚于现在'); return }
+  if (time < at - 1440 * MIN) { showFailToast('只能订正 24 小时以内的血糖'); return }
+  correct.saving = true
+  try {
+    await records.addBg({ time, value, trend: correct.trend, source: 'manual' }, Date.now())
+    correct.show = false
+    now.value = Date.now()
+    showSuccessToast('已订正')
+  } catch (err) {
+    showFailToast((err as Error).message || '保存失败，请重试')
+  } finally {
+    correct.saving = false
+  }
+}
 const activeTab = computed(() => chartTab.value ?? (current.value ? 'bg' : 'insulin'))
 </script>
 
@@ -104,7 +140,7 @@ const activeTab = computed(() => chartTab.value ?? (current.value ? 'bg' : 'insu
           <div v-if="isLow" class="est-note low-note">估计偏低，看一下动态血糖仪</div>
         </template>
         <div v-else class="est-empty">最近 24 小时没有血糖记录。点「订正血糖」，填一个动态血糖仪的读数就能开始推算</div>
-        <van-button type="primary" size="small" class="correct-btn">订正血糖</van-button>
+        <van-button type="primary" size="small" class="correct-btn" @click="openCorrect">订正血糖</van-button>
       </section>
 
       <section class="card">
@@ -124,6 +160,16 @@ const activeTab = computed(() => chartTab.value ?? (current.value ? 'bg' : 'insu
 
       <section v-if="stats" class="card stats">{{ statsLine(stats) }}</section>
     </template>
+
+    <van-popup v-model:show="correct.show" position="bottom" round class="correct-sheet">
+      <div class="correct-body">
+        <h3>订正血糖</h3>
+        <label class="c-line">血糖<span class="c-field"><input v-model="correct.bgText" class="c-bg" inputmode="decimal"><span class="c-suffix">mmol/L</span></span></label>
+        <label class="c-line">时间<input v-model="correct.timeText" class="c-time" type="datetime-local"></label>
+        <div class="c-line">趋势<TrendPicker v-model="correct.trend" /></div>
+        <van-button block type="primary" class="c-save" :disabled="correct.saving" @click="saveCorrect">保存</van-button>
+      </div>
+    </van-popup>
   </main>
 </template>
 
@@ -140,6 +186,13 @@ const activeTab = computed(() => chartTab.value ?? (current.value ? 'bg' : 'insu
 .empty { padding: 24px 0; text-align: center; color: var(--c-text-2); }
 .stats { font-size: 14px; color: var(--c-text); }
 .error { color: var(--c-text-2); }
+.correct-body { padding: 16px 16px calc(12px + env(safe-area-inset-bottom)); }
+.correct-body h3 { margin: 0 0 8px; font-size: 18px; font-weight: 600; color: var(--c-text); }
+.c-line { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 10px 0; font-size: 15px; color: var(--c-text); }
+.c-field { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.c-line input { flex: 1; min-width: 0; min-height: 44px; box-sizing: border-box; padding: 6px 8px; font-size: 16px; border: 1px solid var(--c-border); border-radius: 8px; background: var(--c-card); color: var(--c-text); }
+.c-suffix { font-size: 14px; color: var(--c-text-2); white-space: nowrap; }
+.c-save { margin-top: 4px; min-height: 44px; }
 .seg { display: inline-flex; border: 1px solid var(--c-primary); border-radius: 8px; overflow: hidden; }
 .seg.wide { display: flex; margin: 4px 0 8px; }
 .seg button { flex: 1; min-height: 44px; border: 0; background: var(--c-card); color: var(--c-primary); padding: 0 12px; font-size: 14px; }

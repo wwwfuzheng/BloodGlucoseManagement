@@ -20,6 +20,7 @@ import { bgZone, suggestedGrams, summarizePlan, type PlanAdjustment } from '../u
 import WarningList from '../components/WarningList.vue'
 import Banners from '../components/Banners.vue'
 import { isIosBrowser } from '../platform'
+import { toLocalInput } from '../ui/localTime'
 
 const profile = useProfileStore()
 const records = useRecordsStore()
@@ -256,11 +257,6 @@ const low = reactive({ show: false, timeText: '', key: 0, saving: false })
 const lowValue = ref<EatValue | undefined>()
 const quickFoods = computed(() => profile.allFoods.filter(f => f.category === '快速升糖'))
 const quickLine = computed(() => quickEquivalents(15, profile.allFoods))
-const pad2 = (n: number) => String(n).padStart(2, '0')
-const toLocalInput = (t: number) => {
-  const d = new Date(t)
-  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`
-}
 function openLow() {
   low.timeText = toLocalInput(Date.now()); low.key++
   lowValue.value = undefined

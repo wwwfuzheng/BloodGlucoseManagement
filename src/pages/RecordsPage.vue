@@ -16,6 +16,7 @@ import type { Food } from '../data/schema'
 import { daySummary, type SummaryItem } from '../ui/daySummary'
 import { shortInsulinName } from '../ui/insulinLabel'
 import { buildOccasions, type Occasion, type Single } from '../ui/occasions'
+import { toLocalInput } from '../ui/localTime'
 
 type Kind = 'dose' | 'meal' | 'exercise' | 'bg'
 type Row =
@@ -138,11 +139,6 @@ function label(r: Row): string {
 }
 
 // ---- 表单 ----
-const pad = (n: number) => String(n).padStart(2, '0')
-const toLocalInput = (t: EpochMs) => {
-  const d = new Date(t)
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
 const show = ref(false)
 const editing = ref<Row | undefined>()
 const kind = ref<Kind>('dose')
