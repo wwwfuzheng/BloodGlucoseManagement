@@ -185,4 +185,44 @@ describe('RecordsPage', () => {
     await settle()
     expect(dialog.fail).toHaveBeenCalledWith('读取失败')
   })
+
+  it('day header shows the summary', async () => {
+    const pinia = await setup()
+    const repo = useRepository()
+    await repo.saveDose({ id: 'd1', time: at(5, 8, 5), insulinId: 'aspart', units: 6, role: 'bolus', source: 'manual' })
+    await repo.saveBg({ id: 'b1', time: at(5, 9, 0), value: 7.0, source: 'manual' })
+    const w = await mountPage(pinia)
+    expect(w.find('.day-title').text()).toContain('打针 6 单位 · 血糖 1 次')
+  })
+
+  it('add form has a cancel button that closes it', async () => {
+    const pinia = await setup()
+    const w = await mountPage(pinia)
+    await btn(w, '补记')!.trigger('click')
+    expect(w.find('.f-units').exists()).toBe(true)
+    await btn(w, '取消')!.trigger('click')
+    await settle()
+    expect(w.find('.record-form').isVisible()).toBe(false)
+    expect(await useRepository().listDoses(0, NOW + 1e9)).toHaveLength(0)
+  })
+
+  it('dose units default to the habit', async () => {
+    const pinia = await setup()
+    const w = await mountPage(pinia)
+    await btn(w, '补记')!.trigger('click')
+    expect((w.find('.f-units').element as HTMLInputElement).value).toBe('6')
+    await w.find('.f-insulin').setValue('glargineU300')
+    expect((w.find('.f-units').element as HTMLInputElement).value).toBe('20')
+  })
+
+  it('save error is shown inline', async () => {
+    const pinia = await setup()
+    const w = await mountPage(pinia)
+    await btn(w, '补记')!.trigger('click')
+    await w.find('.f-units').setValue('51')
+    await btn(w, '保存')!.trigger('click')
+    await settle()
+    expect(w.find('.form-error').text()).toBe('剂量应在 0–50 单位之间')
+    expect(dialog.fail).toHaveBeenCalledWith('剂量应在 0–50 单位之间')
+  })
 })
