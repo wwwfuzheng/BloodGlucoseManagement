@@ -1,0 +1,80 @@
+import { describe, expect, it } from 'vitest'
+import { summarizePlan, bgZone } from '../../src/ui/planSummary'
+import { DEFAULT_TARGETS } from '../../src/engine/params'
+import type { CarbAdvice, DoseAdvice } from '../../src/engine/advise'
+import type { FoodPortion } from '../../src/engine/types'
+
+const T = { ...DEFAULT_TARGETS, safeLow: 5.0 }
+const NOW = new Date(2026, 0, 5, 12, 0).getTime()
+const MIN = 60000
+const staples: FoodPortion[] = [
+  { name: '米饭', unit: '碗', carbsPerPortion: 35 },
+  { name: '馒头', unit: '个', carbsPerPortion: 45 },
+]
+
+function mk(o: {
+  min?: number; start?: number; maxAfter?: number; units?: number; carbs?: number
+  role?: 'bolus' | 'basal'; penStep?: number; carbAdvice?: CarbAdvice; doseAdvice?: DoseAdvice
+}) {
+  const { min = 6, start = 7, maxAfter = 8, units = 0, carbs, role = 'bolus', penStep = 1, carbAdvice, doseAdvice } = o
+  const points = [
+    { t: NOW, bg: start }, { t: NOW + 60 * MIN, bg: maxAfter }, { t: NOW + 120 * MIN, bg: min },
+  ]
+  const max = points.reduce((a, b) => (b.bg > a.bg ? b : a))
+  return {
+    result: {
+      status: 'ok' as const,
+      prediction: { points, min: points[2], max, eventual: min, horizonMin: 300 },
+      iob: 0, warnings: [], basalDeviation: 0, insulinSeries: [], carbAdvice, doseAdvice,
+    },
+    form: { bg: start, trend: 'flat' as const, insulinId: 'aspart' as const, units, mealOffsetMin: 0 as const, carbs, absorptionMin: 180 },
+    role, targets: T, penStep, staples,
+  }
+}
+
+describe('summarizePlan', () => {
+  it('levels', () => {
+    expect(summarizePlan(mk({ min: 3.5 })).level).toBe('hypo')
+    expect(summarizePlan(mk({ min: 4.2 })).title).toBe('可能偏低')
+    expect(summarizePlan(mk({ min: 6, maxAfter: 11.2 })).title).toBe('餐后可能偏高')
+    expect(summarizePlan(mk({ min: 6, start: 12, maxAfter: 9 })).level).toBe('ok')
+    expect(summarizePlan(mk({ role: 'basal' })).title).toBe('长效试算')
+  })
+  it('needFood offers the midpoint', () => {
+    const s = summarizePlan(mk({ units: 6, carbAdvice: { kind: 'range', low: 70, high: 80, flags: [] } }))
+    expect([s.level, s.title]).toEqual(['needFood', '还没填吃什么'])
+    expect(s.adjustments).toEqual([{ kind: 'carbs', value: 75, label: '按建议吃 75 克' }])
+  })
+  it('out-of-range carbs and dose', () => {
+    const s = summarizePlan(mk({ units: 6, carbs: 60, penStep: 1,
+      carbAdvice: { kind: 'range', low: 70, high: 80, flags: [] }, doseAdvice: { kind: 'range', low: 4, high: 5, flags: [] } }))
+    expect(s.adjustments.map(a => a.label)).toEqual(['改为吃 75 克', '改打 4 单位'])
+    expect(summarizePlan(mk({ units: 6, carbs: 60, penStep: 0.5, doseAdvice: { kind: 'range', low: 4, high: 5, flags: [] } }))
+      .adjustments.find(a => a.kind === 'units')!.value).toBe(4.5)
+  })
+  it('in-range lines', () => {
+    const s = summarizePlan(mk({ units: 5, carbs: 75,
+      carbAdvice: { kind: 'range', low: 70, high: 80, flags: [] }, doseAdvice: { kind: 'range', low: 4, high: 5, flags: [] } }))
+    expect(s.inRange).toEqual(['✓ 饭量在建议范围内（70–80 克）', '✓ 剂量在参考范围内（4–5 单位）'])
+    expect(s.adjustments).toEqual([])
+  })
+  it('extreme values never print NaN or negatives', () => {
+    const s = summarizePlan(mk({ min: -20, start: 33.3, maxAfter: 33.3, units: 50, carbs: 300 }))
+    expect(s.stats).toMatch(/预测最低 <2（\d\d:\d\d）· 最高 33\.3/)
+    expect(JSON.stringify(s)).not.toMatch(/NaN|-\d/)
+  })
+  it('notes keep the original advice copy', () => {
+    const a = summarizePlan(mk({ units: 6, carbs: 60, carbAdvice: { kind: 'range', low: 70, high: 80, flags: ['peakHigh'] } }))
+    expect(a.notes).toContain('餐后可能偏高，可换慢一点的食物或提前打针')
+    const b = summarizePlan(mk({ units: 6, carbs: 60, doseAdvice: { kind: 'none', reason: 'hypoEvenAtZero' } }))
+    expect(b.notes).toContain('血糖可能会偏低，先不要打短效，按低血糖处理')
+  })
+})
+
+describe('bgZone', () => {
+  it('classifies', () => {
+    expect([7.2, 4.6, 3.5, 11].map(v => bgZone(v, T)?.label)).toEqual(['正常', '偏低', '低血糖', '偏高'])
+    expect(bgZone(NaN, T)).toBeUndefined()
+    expect(bgZone(undefined, T)).toBeUndefined()
+  })
+})

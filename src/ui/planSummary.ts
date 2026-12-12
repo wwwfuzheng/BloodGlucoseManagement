@@ -1,0 +1,107 @@
+import type { CarbFlag } from '../engine/advise'
+import type { TrialForm, TrialResult } from '../engine/trial'
+import type { FoodPortion, Targets } from '../engine/types'
+import { portionText } from '../engine/portions'
+import { formatHHmm } from '../engine/time'
+
+export type PlanLevel = 'hypo' | 'low' | 'high' | 'ok' | 'needFood' | 'basal'
+export interface PlanAdjustment { kind: 'carbs' | 'units'; value: number; label: string }
+export interface PlanSummary {
+  level: PlanLevel; title: string; stats: string
+  adjustments: PlanAdjustment[]; inRange: string[]; portion: string; notes: string[]
+}
+
+export const ADVICE_COPY: {
+  carbFlags: Record<CarbFlag, string>
+  carbNone: { timingMismatch: string; cannotAvoidHypo: string }
+  doseFlags: { safetyLowered: string; overMax: string }
+  doseNone: string
+} = {
+  carbFlags: {
+    safetyRaisedLow: '为避免低血糖，已提高最少碳水量',
+    safetyOverBand: '餐后可能偏高一些，但先避免低血糖',
+    peakHigh: '餐后可能偏高，可换慢一点的食物或提前打针',
+    noCarbsNeeded: '按这个剂量，不吃也不会降到目标，剂量可能偏少',
+    doseLarge: '这个剂量对一餐来说偏大，请再确认',
+  },
+  carbNone: {
+    timingMismatch: '这餐吸收较慢，打完马上吃会先降后升。可以考虑饭后再打、减少剂量，或换吸收快一点的食物',
+    cannotAvoidHypo: '按这个剂量，吃多少都难以避免低血糖，建议减少剂量',
+  },
+  doseFlags: {
+    safetyLowered: '为避免低血糖，已下调参考剂量',
+    overMax: '参考剂量超过单次上限，请再确认',
+  },
+  doseNone: '血糖可能会偏低，先不要打短效，按低血糖处理',
+}
+
+const fmt = (v: number): string => (v < 2 ? '<2' : v.toFixed(1))
+const range = (low: number, high: number): string => (low === high ? `${low}` : `${low}–${high}`)
+
+export function summarizePlan(a: {
+  result: Extract<TrialResult, { status: 'ok' }>; form: TrialForm; role: 'bolus' | 'basal'
+  targets: Targets; penStep: number; staples: FoodPortion[]
+}): PlanSummary {
+  const { result, form, role, targets, penStep, staples } = a
+  const { points, min } = result.prediction
+  const after = points.length > 1 ? points.slice(1) : points
+  const maxPt = after.reduce((m, p) => (p.bg > m.bg ? p : m), after[0])
+  const stats = `预测最低 ${fmt(min.bg)}（${formatHHmm(min.t)}）· 最高 ${fmt(maxPt.bg)}（${formatHHmm(maxPt.t)}）`
+
+  const units = Number.isFinite(form.units) ? form.units : 0
+  const hasCarbs = form.carbs !== undefined && form.carbs > 0
+  const ca = result.carbAdvice
+  const da = result.doseAdvice
+
+  let level: PlanLevel
+  let title: string
+  if (role === 'basal') { level = 'basal'; title = '长效试算' }
+  else if (units > 0 && !hasCarbs && ca?.kind === 'range' && ca.low > 0) { level = 'needFood'; title = '还没填吃什么' }
+  else if (min.bg < targets.hypo) { level = 'hypo'; title = '可能会低血糖' }
+  else if (min.bg < targets.safeLow) { level = 'low'; title = '可能偏低' }
+  else if (maxPt.bg > targets.high) { level = 'high'; title = '餐后可能偏高' }
+  else { level = 'ok'; title = '这个方案合适' }
+
+  const adjustments: PlanAdjustment[] = []
+  const inRange: string[] = []
+  let portion = ''
+
+  if (role === 'bolus') {
+    if (units > 0 && ca?.kind === 'range' && ca.high > 0) {
+      const x = Math.round((ca.low + ca.high) / 2 / 5) * 5
+      if (!hasCarbs) adjustments.push({ kind: 'carbs', value: x, label: `按建议吃 ${x} 克` })
+      else if (form.carbs! < ca.low || form.carbs! > ca.high) adjustments.push({ kind: 'carbs', value: x, label: `改为吃 ${x} 克` })
+      else inRange.push(`✓ 饭量在建议范围内（${range(ca.low, ca.high)} 克）`)
+      if (adjustments.length) portion = portionText(x, staples)
+    }
+    if (hasCarbs && da?.kind === 'range') {
+      const step = Number.isFinite(penStep) && penStep > 0 ? penStep : 1
+      const raw = Math.floor((da.low + da.high) / 2 / step + 1e-9) * step
+      const v = Math.round(raw * 100) / 100
+      if (units < da.low || units > da.high) adjustments.push({ kind: 'units', value: v, label: `改打 ${v} 单位` })
+      else inRange.push(`✓ 剂量在参考范围内（${range(da.low, da.high)} 单位）`)
+    }
+  }
+
+  const notes: string[] = []
+  if (ca) {
+    if (ca.kind === 'range') ca.flags.forEach(f => notes.push(ADVICE_COPY.carbFlags[f]))
+    else notes.push(ADVICE_COPY.carbNone[ca.reason])
+  }
+  if (da) {
+    if (da.kind === 'range') da.flags.forEach(f => notes.push(ADVICE_COPY.doseFlags[f]))
+    else notes.push(ADVICE_COPY.doseNone)
+  }
+
+  return { level, title, stats, adjustments, inRange, portion, notes }
+}
+
+export type BgZone = { level: 'hypo' | 'low' | 'ok' | 'high'; label: '低血糖' | '偏低' | '正常' | '偏高' }
+
+export function bgZone(bg: number | undefined, targets: Targets): BgZone | undefined {
+  if (bg === undefined || !Number.isFinite(bg)) return undefined
+  if (bg < targets.hypo) return { level: 'hypo', label: '低血糖' }
+  if (bg < targets.safeLow) return { level: 'low', label: '偏低' }
+  if (bg > targets.high) return { level: 'high', label: '偏高' }
+  return { level: 'ok', label: '正常' }
+}
