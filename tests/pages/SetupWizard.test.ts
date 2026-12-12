@@ -91,7 +91,7 @@ describe('SetupWizard rulings', () => {
     await inputs[1]!.setValue('20'); await inputs[2]!.setValue('6')
     await btn(wrapper, '下一步')!.trigger('click')
     await btn(wrapper, '下一步')!.trigger('click')
-    expect(wrapper.text()).toContain('默认目标血糖 6.5，餐后理想区间 5.5–7.8；校准期整体高 0.5')
+    expect(wrapper.text()).toContain('目标血糖 6.5，餐后理想区间 5.5–7.8')
   })
 })
 
@@ -179,5 +179,45 @@ describe('SetupWizard FR-I6 iOS install guide', () => {
     vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/156 Mobile Safari/537.36', platform: 'MacIntel', maxTouchPoints: 5 })
     vi.stubGlobal('matchMedia', () => ({ matches: false }))
     expect(setup().wrapper.text()).not.toContain('先添加到主屏幕')
+  })
+})
+
+describe('SetupWizard copy polish', () => {
+  async function toStep(n: number) {
+    const ctx = setup()
+    await ctx.wrapper.find('.van-checkbox').trigger('click')
+    await btn(ctx.wrapper, '下一步')!.trigger('click')
+    await btn(ctx.wrapper, '下一步')!.trigger('click')
+    if (n >= 4) {
+      const inputs = ctx.wrapper.findAll('input')
+      await inputs[1]!.setValue('20'); await inputs[2]!.setValue('6')
+      await btn(ctx.wrapper, '下一步')!.trigger('click')
+    }
+    if (n >= 5) await btn(ctx.wrapper, '下一步')!.trigger('click')
+    return ctx
+  }
+  it('shows the app name and purpose', () => {
+    const { wrapper } = setup()
+    expect(wrapper.text()).toContain('血糖试算')
+    expect(wrapper.text()).toContain('打针前先算一算：预测未来几小时的血糖，告诉你吃多少、打多少')
+  })
+  it('step 3 helper texts', async () => {
+    const { wrapper } = await toStep(3)
+    const t = wrapper.text()
+    expect(t).toContain('每天几点打长效，比如 08:00')
+    expect(t).toContain('每次打几个单位')
+    expect(t).toContain('平时这一餐大概打几个单位，不打填 0')
+    expect(t).toContain('只在上面都填 0 时用来估算')
+  })
+  it('step 4 uses plain-language labels', async () => {
+    const { wrapper } = await toStep(4)
+    expect(wrapper.text()).toContain('碳水系数：1 单位胰岛素抵多少克碳水')
+    expect(wrapper.text()).toContain('敏感系数：1 单位胰岛素降多少 mmol/L')
+  })
+  it('step 5 single calibration paragraph', async () => {
+    const { wrapper } = await toStep(5)
+    const t = wrapper.text()
+    expect(t).toContain('目标血糖 6.5，餐后理想区间 5.5–7.8；低于 5.0 会提醒你先处理低血糖。刚开始的校准期里目标会整体高一点、更保守，积累 10 次有效复盘后可以在设置里关闭。')
+    expect(t.split('校准期').length - 1).toBe(1)
   })
 })

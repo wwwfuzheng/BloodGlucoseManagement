@@ -45,7 +45,7 @@ const num = (s: string): number | undefined => {
 }
 const numOr0 = (s: string) => { const n = num(s); return n === undefined ? 0 : n }
 const SAFE_LOW = 5.0
-const targetsLine = `默认目标血糖 ${DEFAULT_TARGETS.target}，餐后理想区间 ${DEFAULT_TARGETS.bandLow}–${DEFAULT_TARGETS.bandHigh}；校准期整体高 0.5（目标 ${DEFAULT_TARGETS.target + 0.5}）。`
+const targetsLine = `目标血糖 ${DEFAULT_TARGETS.target}，餐后理想区间 ${DEFAULT_TARGETS.bandLow}–${DEFAULT_TARGETS.bandHigh}；低于 ${SAFE_LOW.toFixed(1)} 会提醒你先处理低血糖。刚开始的校准期里目标会整体高一点、更保守，积累 10 次有效复盘后可以在设置里关闭。`
 const timeOk = computed(() => /^([01]\d|2[0-3]):[0-5]\d$/.test(basalTime.value.trim()))
 
 const habits = computed(() => ({
@@ -123,7 +123,11 @@ async function finish() {
 
 <template>
   <main class="page wizard">
-    <van-steps :active="step" active-color="#07c160">
+    <header class="brand">
+      <h1>血糖试算</h1>
+      <p>打针前先算一算：预测未来几小时的血糖，告诉你吃多少、打多少</p>
+    </header>
+    <van-steps :active="step">
       <van-step>声明</van-step>
       <van-step>胰岛素</van-step>
       <van-step>习惯</van-step>
@@ -163,11 +167,15 @@ async function finish() {
       <h2>你的习惯</h2>
       <van-cell-group inset>
         <van-field v-model="basalTime" label="长效时间" placeholder="HH:mm，如 08:00" :error="!timeOk" />
+        <p class="hint">每天几点打长效，比如 08:00</p>
         <van-field v-model="basalUnits" label="长效单位" type="number" placeholder="每次几单位" />
+        <p class="hint">每次打几个单位</p>
         <van-field v-model="breakfast" label="早餐短效" type="number" placeholder="单位，没有填 0" />
         <van-field v-model="lunch" label="午餐短效" type="number" placeholder="单位，没有填 0" />
         <van-field v-model="dinner" label="晚餐短效" type="number" placeholder="单位，没有填 0" />
-        <van-field v-model="weight" label="体重（选填）" type="number" placeholder="公斤，没打过针时用来估算" />
+        <p class="hint">平时这一餐大概打几个单位，不打填 0</p>
+        <van-field v-model="weight" label="体重（选填）" type="number" placeholder="公斤" />
+        <p class="hint">只在上面都填 0 时用来估算</p>
       </van-cell-group>
       <h2>笔刻度</h2>
       <van-radio-group v-model="penStep" direction="horizontal">
@@ -187,8 +195,8 @@ async function finish() {
       </p>
       <p>这只是估算值，可以按医生建议或自己的经验修改；应用不会自动改动它。</p>
       <van-cell-group inset>
-        <van-field v-model="icrText" label="ICR（克/单位）" type="number" />
-        <van-field v-model="isfText" label="ISF（mmol/L/单位）" type="number" />
+        <van-field v-model="icrText" label="碳水系数：1 单位胰岛素抵多少克碳水" label-align="top" type="number" />
+        <van-field v-model="isfText" label="敏感系数：1 单位胰岛素降多少 mmol/L" label-align="top" type="number" />
       </van-cell-group>
       <p v-if="!paramsValid" class="warn">请填写大于 0 的数字。</p>
     </section>
@@ -196,8 +204,6 @@ async function finish() {
     <section v-else class="card">
       <h2>目标值</h2>
       <p class="big">{{ targetsLine }}</p>
-      <p class="big">血糖安全下限默认 {{ SAFE_LOW.toFixed(1) }} mmol/L，低于它时应用会提醒你先处理低血糖。</p>
-      <p>刚开始使用的校准期里，目标值会比常规稍高一点（目标 +0.5），更保守。积累几次复盘数据后，可以在设置里关闭校准期并调整目标值。</p>
       <div v-if="showInstallGuide" class="install">
         <h2>添加到主屏幕</h2>
         <p>点 Safari 底部的分享按钮，再选「添加到主屏幕」，之后就能像普通应用一样打开。</p>
@@ -216,9 +222,13 @@ async function finish() {
 .card { margin-top: 16px; }
 .big { font-size: 17px; line-height: 1.7; }
 .opt { padding: 12px 0; font-size: 17px; }
-.warn { color: #ee0a24; }
+.warn { color: var(--c-hypo-text); }
+.brand { text-align: center; margin-bottom: 12px; }
+.brand h1 { margin: 0; font-size: 22px; color: var(--c-primary); }
+.brand p { margin: 4px 0 0; font-size: 14px; color: var(--c-text-2); }
+.hint { margin: 0; padding: 4px 16px 8px; font-size: 14px; color: var(--c-text-2); }
 .actions { display: flex; gap: 12px; margin-top: 24px; }
 .actions .van-button { flex: 1; }
 .install-first ol { padding-left: 22px; }
-.install { margin-top: 16px; padding: 12px; background: #fff; border-radius: 8px; }
+.install { margin-top: 16px; padding: 12px; background: var(--c-card); border-radius: var(--radius); }
 </style>
