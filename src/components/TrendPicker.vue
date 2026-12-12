@@ -30,5 +30,5 @@ const OPTIONS: { value: Trend; arrow: string; word: string; text: string }[] = [
 }
 .arrow { font-size: 18px; line-height: 1.2; }
 .word { font-size: 14px; line-height: 1.2; }
-.trend-btn.active { background: var(--c-primary); border-color: var(--c-primary); color: #fff; }
+.trend-btn.active { background: var(--c-primary); border-color: var(--c-primary); color: var(--c-card); }
 </style>

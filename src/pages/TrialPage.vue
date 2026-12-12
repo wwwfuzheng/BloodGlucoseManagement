@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { showConfirmDialog, showFailToast, showSuccessToast, showToast } from 'vant'
 import { INSULINS } from '../engine/insulins'
+import { shortInsulinName } from '../ui/insulinLabel'
 import { useProfileStore } from '../stores/profile'
 import { useRecordsStore } from '../stores/records'
 import { useTrialStore } from '../stores/trial'
@@ -83,7 +84,7 @@ const insulinOptions = computed(() => {
   const p = profile.profile
   if (!p) return []
   const ids = [p.bolusInsulinId, p.basalHabit.insulinId]
-  return [...new Set(ids)].map(id => ({ id, label: INSULINS[id].name }))
+  return [...new Set(ids)].map(id => ({ id, label: shortInsulinName(INSULINS[id]) }))
 })
 const penStep = computed(() => profile.profile?.penStep ?? 1)
 const isBasal = computed(() => INSULINS[trial.form.insulinId].role === 'basal')
@@ -325,7 +326,7 @@ const deviation = computed(() => {
 .seg { display: inline-flex; border: 1px solid var(--c-primary); border-radius: 8px; overflow: hidden; }
 .seg.wide { display: flex; margin: 4px 0 8px; }
 .seg button { flex: 1; min-height: 44px; border: 0; background: var(--c-card); color: var(--c-primary); padding: 0 12px; font-size: 14px; }
-.seg button.on { background: var(--c-primary); color: #fff; }
+.seg button.on { background: var(--c-primary); color: var(--c-card); }
 .confirm { position: sticky; bottom: 56px; padding: 8px 0; background: linear-gradient(transparent, var(--c-bg) 30%); }
 .reason { text-align: center; font-size: 14px; color: var(--c-text-2); padding-bottom: 6px; }
 </style>

@@ -3,6 +3,22 @@ import type { BgZone } from '../ui/planSummary'
 
 defineProps<{ modelValue: string; zone?: BgZone }>()
 const emit = defineEmits<{ 'update:modelValue': [string] }>()
+/** 只保留数字和第一个小数点 */
+function clean(raw: string): string {
+  let seen = false
+  return raw.replace(/[^0-9.]/g, c => c).split('').filter(c => {
+    if (c !== '.') return /\d/.test(c)
+    if (seen) return false
+    seen = true
+    return true
+  }).join('')
+}
+function onInput(e: Event) {
+  const el = e.target as HTMLInputElement
+  const v = clean(el.value)
+  if (el.value !== v) el.value = v
+  emit('update:modelValue', v)
+}
 </script>
 
 <template>
@@ -10,8 +26,8 @@ const emit = defineEmits<{ 'update:modelValue': [string] }>()
     <label class="lbl" for="bg-field">当前血糖</label>
     <div class="line">
       <input
-        id="bg-field" class="num" type="text" inputmode="decimal" placeholder="0.0" autocomplete="off"
-        :value="modelValue" @input="emit('update:modelValue', ($event.target as HTMLInputElement).value)"
+        id="bg-field" class="num" type="text" inputmode="decimal" placeholder="--" autocomplete="off"
+        :value="modelValue" @input="onInput"
       >
       <span class="suffix">mmol/L</span>
       <span v-if="zone" class="zone" :class="`z-${zone.level}`">{{ zone.label }}</span>
@@ -28,6 +44,7 @@ const emit = defineEmits<{ 'update:modelValue': [string] }>()
   font-variant-numeric: tabular-nums; outline: none; border-radius: 0;
 }
 .num:focus { border-bottom-color: var(--c-primary); }
+.num::placeholder { color: var(--c-text-3); font-weight: 400; }
 .suffix { color: var(--c-text-2); font-size: 14px; }
 .zone { align-self: center; margin-left: auto; padding: 2px 10px; border-radius: 999px; font-size: 14px; font-weight: 600; }
 .z-hypo { background: var(--c-hypo-bg); color: var(--c-hypo-text); }

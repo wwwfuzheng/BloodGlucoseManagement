@@ -67,6 +67,13 @@ describe('TrialPage', () => {
     expect(wrapper.find('input[inputmode="decimal"]').exists()).toBe(true)
   })
 
+  it('glucose input keeps only digits and one dot', async () => {
+    const { wrapper } = await setup()
+    await wrapper.find('input').setValue('a7.2.')
+    expect((wrapper.find('input').element as HTMLInputElement).value).toBe('7.2')
+    expect(useTrialStore().form.bg).toBe(7.2)
+  })
+
   it('trend buttons show words', async () => {
     const { wrapper } = await setup()
     expect(wrapper.find('.trend').text()).toContain('平稳')
@@ -149,6 +156,7 @@ describe('TrialPage', () => {
     const { wrapper } = await setup()
     await fillBg(wrapper, '3.5')
     expect(wrapper.text()).toContain('先吃 15 克快糖')
+    expect(wrapper.find('.plan-card').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('怎么调')
     expect(btn(wrapper, '确认并记录')!.attributes('disabled')).toBeDefined()
   })
@@ -476,7 +484,8 @@ describe('TrialPage', () => {
       expect(wrapper.text()).toContain('记录加载失败，请刷新')
       expect(wrapper.text()).toContain('当前低血糖：先吃 15 克快糖，15 分钟后复测')
       expect(wrapper.text()).toContain('预测仅供参考，不能替代医生建议')
-      expect(wrapper.text()).not.toContain('怎么调')
+      expect(wrapper.find('.plan-card').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('怎么调')
       expect(btn(wrapper, '确认并记录')!.attributes('disabled')).toBeDefined()
     })
 
@@ -488,7 +497,8 @@ describe('TrialPage', () => {
       await fillBg(wrapper, '7')
       await fillCarbs(wrapper, '60')
       expect(useTrialStore().result.status).toBe('ok')
-      expect(wrapper.text()).not.toContain('怎么调')
+      expect(wrapper.find('.plan-card').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('怎么调')
       expect(wrapper.text()).not.toContain('参考')
       expect(wrapper.text()).not.toContain('短效剩余')
       expect(btn(wrapper, '确认并记录')!.attributes('disabled')).toBeDefined()
