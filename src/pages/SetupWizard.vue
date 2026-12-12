@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { showFailToast } from 'vant'
 import { INSULINS } from '../engine/insulins'
-import { DEFAULT_TARGETS, estimateParams } from '../engine/params'
+import { APP_DEFAULT_TARGETS, estimateParams } from '../engine/params'
 import { checkParams } from '../engine/bounds'
 import { isIosBrowser } from '../platform'
 import { confirmNearEstimate } from './confirmParams'
@@ -44,8 +44,8 @@ const num = (s: string): number | undefined => {
   return Number.isFinite(n) && n >= 0 ? n : NaN
 }
 const numOr0 = (s: string) => { const n = num(s); return n === undefined ? 0 : n }
-const SAFE_LOW = 5.0
-const targetsLine = `目标血糖 ${DEFAULT_TARGETS.target}，餐后理想区间 ${DEFAULT_TARGETS.bandLow}–${DEFAULT_TARGETS.bandHigh}；低于 ${SAFE_LOW.toFixed(1)} 会提醒你先处理低血糖。刚开始的校准期里目标会整体高一点、更保守，积累 10 次有效复盘后可以在设置里关闭。`
+const T = APP_DEFAULT_TARGETS
+const targetsLine = `目标血糖 ${T.target.toFixed(1)}，餐后理想区间 ${T.bandLow.toFixed(1)}–${T.bandHigh.toFixed(1)}；低于 ${T.safeLow.toFixed(1)} 会提醒你先处理低血糖。刚开始的校准期里目标会整体高一点、更保守，积累 10 次有效复盘后可以在设置里关闭。`
 const timeOk = computed(() => /^([01]\d|2[0-3]):[0-5]\d$/.test(basalTime.value.trim()))
 
 const habits = computed(() => ({

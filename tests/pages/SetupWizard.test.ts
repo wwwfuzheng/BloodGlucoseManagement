@@ -91,7 +91,7 @@ describe('SetupWizard rulings', () => {
     await inputs[1]!.setValue('20'); await inputs[2]!.setValue('6')
     await btn(wrapper, '下一步')!.trigger('click')
     await btn(wrapper, '下一步')!.trigger('click')
-    expect(wrapper.text()).toContain('目标血糖 6.5，餐后理想区间 5.5–7.8')
+    expect(wrapper.text()).toContain('目标血糖 8.0，餐后理想区间 7.0–9.0')
   })
 })
 
@@ -218,7 +218,7 @@ describe('SetupWizard copy polish', () => {
   it('step 5 single calibration paragraph', async () => {
     const { wrapper } = await toStep(5)
     const t = wrapper.text()
-    expect(t).toContain('目标血糖 6.5，餐后理想区间 5.5–7.8；低于 5.0 会提醒你先处理低血糖。刚开始的校准期里目标会整体高一点、更保守，积累 10 次有效复盘后可以在设置里关闭。')
+    expect(t).toContain('目标血糖 8.0，餐后理想区间 7.0–9.0；低于 5.0 会提醒你先处理低血糖。刚开始的校准期里目标会整体高一点、更保守，积累 10 次有效复盘后可以在设置里关闭。')
     expect(t.split('校准期').length - 1).toBe(1)
   })
 })

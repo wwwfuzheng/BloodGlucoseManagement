@@ -32,8 +32,8 @@ describe('profile store', () => {
     await store.completeSetup(input, 1000)
     expect(store.params).toMatchObject({ icr: 12.5, isf: 2.5, source: 'estimated' })
     expect(store.profile).toMatchObject({ maxBolus: 15, calibrationMode: true, reviewDelayMin: 180, backupIntervalDays: 7, stapleFoodIds: ['rice', 'mantou'], setupAt: 1000, disclaimerAcceptedAt: 1000 })
-    expect(store.targets.target).toBe(7.0)
-    expect(store.profile!.targets.safeLow).toBe(5.0)
+    expect(store.profile!.targets).toMatchObject({ target: 8.0, bandLow: 7.0, bandHigh: 9.0, safeLow: 5.0 })
+    expect(store.targets.target).toBe(8.5) // calibration adds 0.5
     expect(store.isSetup).toBe(true)
     expect(store.staples.map(f => f.id)).toEqual(['rice', 'mantou'])
   })

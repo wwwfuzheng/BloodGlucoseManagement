@@ -110,11 +110,10 @@ describe('SettingsPage', () => {
   it('target values: invalid ordering is rejected, valid saved', async () => {
     const { w, profile } = await setup()
     await open(w, '目标值')
-    await field(w, 't-safeLow').setValue('5.8') // within 3.9–6.0 but above the band's low end
+    await field(w, 't-high').setValue('8.5') // within 8.0–15.0 but below the band's high end
     await click(w, '保存目标值')
     expect(ui.fail).toHaveBeenCalledWith('目标值不合理')
-    expect(profile.profile!.targets.safeLow).toBe(5)
-    await field(w, 't-safeLow').setValue('5')
+    expect(profile.profile!.targets.high).toBe(10)
     await field(w, 't-hypo').setValue('4')
     await field(w, 't-high').setValue('11')
     await click(w, '保存目标值')
@@ -130,7 +129,7 @@ describe('SettingsPage', () => {
       ['t-safeLow', '6.5', '安全下限应在 3.9–6.0 之间'],
       ['t-bandLow', '3.5', '理想区间下界应在 4.0–12.0 之间'],
       ['t-bandHigh', '13', '理想区间上界应在 4.0–12.0 之间'],
-      ['t-target', '9', '目标血糖应在理想区间内（5.5–7.8）'],
+      ['t-target', '9.5', '目标血糖应在理想区间内（7–9）'],
       ['t-high', '20', '高血糖线应在 8.0–15.0 之间'],
     ]
     for (const [name, value, message] of cases) {
@@ -140,7 +139,7 @@ describe('SettingsPage', () => {
       expect(ui.fail).toHaveBeenLastCalledWith(message)
       await field(w, name).setValue(before)
     }
-    expect(profile.profile!.targets).toMatchObject({ hypo: 3.9, safeLow: 5, bandLow: 5.5, bandHigh: 7.8, target: 6.5, high: 10 })
+    expect(profile.profile!.targets).toMatchObject({ hypo: 3.9, safeLow: 5, bandLow: 7, bandHigh: 9, target: 8, high: 10 })
   })
 
   it('FR-I5 ICR/ISF bounds', async () => {
@@ -371,7 +370,7 @@ describe('SettingsPage', () => {
     const { w } = await setup()
     const t = w.text()
     expect(t).toContain('1 单位抵 12.5 克碳水 · 降 2.5')
-    expect(t).toContain('目标 6.5 · 安全下限 5.0')
+    expect(t).toContain('目标 8.0 · 安全下限 5.0')
     expect(t).toContain('门冬 + 来优时 08:00 × 20')
     expect(t).toContain('常吃：米饭、馒头')
     expect(t).toContain('复盘 3 小时后 · 每 7 天提醒备份')

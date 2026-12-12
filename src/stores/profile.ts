@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import type { BasalHabit, BolusHabit, EpochMs, InsulinId } from '../engine/types'
-import { DEFAULT_TARGETS, effectiveTargets, estimateParams } from '../engine/params'
+import { APP_DEFAULT_TARGETS, effectiveTargets, estimateParams } from '../engine/params'
 import { EXERCISE_SCALE } from '../engine/exercise'
 import { resolveCatalog } from '../engine/insulinCurve'
 import { INSULINS } from '../engine/insulins'
@@ -26,7 +26,7 @@ export const useProfileStore = defineStore('profile', {
   getters: {
     isSetup: (s): boolean => s.profile !== undefined && s.params !== undefined,
     catalog: (s) => resolveCatalog(s.profile?.curveOverrides),
-    targets: (s) => effectiveTargets(s.profile?.targets ?? { ...DEFAULT_TARGETS, safeLow: 5.0 }, s.profile?.calibrationMode ?? true),
+    targets: (s) => effectiveTargets(s.profile?.targets ?? APP_DEFAULT_TARGETS, s.profile?.calibrationMode ?? true),
     exerciseScale: (s): number => EXERCISE_SCALE[s.profile?.exerciseLevel ?? 'normal'],
     allFoods: (s): Food[] => [...BUILTIN_FOODS, ...s.customFoods],
     staples(): Food[] {
@@ -68,7 +68,7 @@ export const useProfileStore = defineStore('profile', {
         // re-running the wizard keeps everything the user already tuned
         ...(prev ?? {
           id: 'me' as const, setupAt: now, disclaimerAcceptedAt: now,
-          maxBolus: 15, targets: { ...DEFAULT_TARGETS, safeLow: 5.0 },
+          maxBolus: 15, targets: { ...APP_DEFAULT_TARGETS },
           calibrationMode: true, stapleFoodIds: ['rice', 'mantou'], reviewDelayMin: 180, backupIntervalDays: 7,
           curveOverrides: {},
         }),

@@ -3,9 +3,14 @@ import type { BasalHabit, BolusHabit, EpochMs, Targets } from './types'
 /** 估算结果：TDD、胰岛素敏感系数 ISF、碳水系数 ICR，以及 CSF = ISF / ICR */
 export interface ParamEstimate { tdd: number; icr: number; isf: number; csf: number; rule: '500/100' | '450/83' }
 
-/** 引擎通用默认目标值（应用首次设置会覆盖 safeLow 为 5.0） */
+/** 引擎通用默认目标值（应用首次设置用 APP_DEFAULT_TARGETS） */
 export const DEFAULT_TARGETS: Targets = {
   target: 6.5, bandLow: 5.5, bandHigh: 7.8, hypo: 3.9, safeLow: 4.4, high: 10.0,
+}
+
+/** 应用首次设置的目标值：容易低血糖，目标定在 8.0，理想区间 7.0–9.0，安全下限 5.0 */
+export const APP_DEFAULT_TARGETS: Targets = {
+  ...DEFAULT_TARGETS, target: 8.0, bandLow: 7.0, bandHigh: 9.0, safeLow: 5.0,
 }
 
 const round1 = (x: number): number => Math.round(x * 10) / 10
