@@ -47,3 +47,26 @@ describe('predict', () => {
     expect(p.eventual).toBeCloseTo(7 + basalDeviationEffect(doses, habit, INSULINS, 2.5, NOW, NOW + 300 * MIN), 6)
   })
 })
+
+describe('predict untilMin', () => {
+  it('without untilMin nothing changes', () => {
+    expect(predict({ ...base, untilMin: undefined })).toEqual(predict(base))
+  })
+  it('extends points to now + untilMin (rounded up to 5) without changing eventual/horizon', () => {
+    const a = predict(base), b = predict({ ...base, untilMin: 601 })
+    expect(b.points.at(-1)!.t).toBe(NOW + 605 * MIN)
+    expect(b.horizonMin).toBe(a.horizonMin); expect(b.eventual).toBe(a.eventual)
+    expect(b.points.slice(0, a.points.length)).toEqual(a.points)
+  })
+  it('a shorter untilMin keeps the normal length', () => {
+    expect(predict({ ...base, untilMin: 100 }).points).toHaveLength(73)
+  })
+  it('exercise effect still applies past the old display span', () => {
+    const ex = { events: [{ time: NOW + 400 * MIN, kind: 'jog' as const, durationMin: 30 }], scale: 1 }
+    const basal = { habit: { insulinId: 'glargineU300' as const, times: ['08:00'], unitsPerDose: 20 },
+      doses: [{ time: NOW - 4 * 3_600_000, insulinId: 'glargineU300' as const, units: 20 }] }
+    const p = predict({ ...base, basal, exercise: ex, untilMin: 600 })
+    const q = predict({ ...base, basal, untilMin: 600 })
+    expect(p.points.at(-1)!.bg).toBeLessThan(q.points.at(-1)!.bg)
+  })
+})

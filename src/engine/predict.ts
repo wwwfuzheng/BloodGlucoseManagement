@@ -15,6 +15,8 @@ export interface PredictInput {
   meals: MealEvent[]          // 含计划中的这一餐
   basal?: { habit: BasalHabit; doses: DoseEvent[] }  // 已含假定剂量（withAssumedBasal）；缺省时长效项为 0
   exercise?: { events: ExerciseEvent[]; scale: number }  // 运动让胰岛素更有效；缺省时无运动项
+  /** 曲线页：点至少延伸到 now + untilMin（向上取整到 5 分钟）；不改变 horizonMin / eventual */
+  untilMin?: number
 }
 
 export function predict(input: PredictInput): Prediction {
@@ -36,11 +38,13 @@ export function predict(input: PredictInput): Prediction {
     if (end > now) horizon = Math.max(horizon, (end - now) / MIN + 60)
   }
   const horizonMin = Math.ceil(horizon / 5 - 1e-9) * 5
+  const until = Math.ceil((input.untilMin ?? 0) / 5 - 1e-9) * 5
+  const spanMin = Math.max(horizonMin, display, until)
 
   const exFn = input.exercise
     ? exerciseEffectFn({
       events: input.exercise.events, scale: input.exercise.scale, catalog, isf: params.isf,
-      doses: [...boluses, ...(basal?.doses ?? [])], from: now, spanMin: Math.max(horizonMin, display),
+      doses: [...boluses, ...(basal?.doses ?? [])], from: now, spanMin,
     })
     : null
 
@@ -61,7 +65,7 @@ export function predict(input: PredictInput): Prediction {
     return v
   }
 
-  const steps = Math.max(horizonMin, display) / 5
+  const steps = spanMin / 5
   const points: PredictionPoint[] = []
   for (let k = 0; k <= steps; k++) {
     const t = now + k * 5 * MIN
