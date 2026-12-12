@@ -137,10 +137,10 @@ export const useTrialStore = defineStore('trial', {
       this.prefilledUnits = bolusPrefill(now)
       this.form = { ...this.form, units: this.prefilledUnits }
     },
-    /** 计划打短效但没填食物时，按建议的克数记一餐（单项「按建议」，吸收 180 分钟） */
-    applySuggestedCarbs(carbs: number) {
+    /** 计划打短效但没填食物时，按建议的克数记一餐（没选食物时吸收 180 分钟；调整已选食物的克数时沿用原吸收时间） */
+    applySuggestedCarbs(carbs: number, absorptionMin = 180) {
       this.mealItems = []
-      this.form = { ...this.form, carbs, absorptionMin: 180 }
+      this.form = { ...this.form, carbs, absorptionMin }
       this.suggestedCarbs = carbs
     },
     setUnits(units: number) {

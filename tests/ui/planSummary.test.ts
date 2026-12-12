@@ -74,7 +74,48 @@ describe('summarizePlan', () => {
     const a = summarizePlan(mk({ units: 6, carbs: 60, carbAdvice: { kind: 'range', low: 70, high: 80, flags: ['peakHigh'] } }))
     expect(a.notes).toContain('餐后可能偏高，可换慢一点的食物或提前打针')
     const b = summarizePlan(mk({ units: 6, carbs: 60, doseAdvice: { kind: 'none', reason: 'hypoEvenAtZero' } }))
-    expect(b.notes).toContain('血糖可能会偏低，先不要打短效，按低血糖处理')
+    expect(b.alerts).toContain('血糖可能会偏低，先不要打短效，按低血糖处理')
+    expect(b.notes).not.toContain('血糖可能会偏低，先不要打短效，按低血糖处理')
+  })
+
+  it('I3: the three strongest lines are alerts, not notes', () => {
+    const a = summarizePlan(mk({ units: 6, carbs: 60, carbAdvice: { kind: 'none', reason: 'cannotAvoidHypo' } }))
+    expect(a.alerts).toEqual(['按这个剂量，吃多少都难以避免低血糖，建议减少剂量'])
+    expect(a.notes).toEqual([])
+    const b = summarizePlan(mk({ units: 6, carbs: 60, carbAdvice: { kind: 'none', reason: 'timingMismatch' } }))
+    expect(b.alerts[0]).toContain('这餐吸收较慢')
+    expect(b.notes).toEqual([])
+    expect(summarizePlan(mk({})).alerts).toEqual([])
+  })
+
+  it('I1: basal trials show hypo/low honestly, else stay basal', () => {
+    expect(summarizePlan(mk({ role: 'basal', min: 3.5 })).level).toBe('hypo')
+    expect(summarizePlan(mk({ role: 'basal', min: 4.2 })).level).toBe('low')
+    expect(summarizePlan(mk({ role: 'basal' })).level).toBe('basal')
+  })
+
+  it('I1: precedence needFood > hypo > high', () => {
+    const needFood = summarizePlan(mk({ units: 6, min: 3.5, carbAdvice: { kind: 'range', low: 30, high: 50, flags: [] } }))
+    expect(needFood.level).toBe('needFood')
+    expect(summarizePlan(mk({ min: 3.5, maxAfter: 12 })).level).toBe('hypo')
+    expect(summarizePlan(mk({ min: 6, maxAfter: 12 })).level).toBe('high')
+  })
+
+  it('I2: no peakHigh note under hypo/low, kept otherwise', () => {
+    const ca: CarbAdvice = { kind: 'range', low: 70, high: 80, flags: ['peakHigh'] }
+    expect(summarizePlan(mk({ units: 6, carbs: 60, min: 3.5, carbAdvice: ca })).notes).toEqual([])
+    expect(summarizePlan(mk({ units: 6, carbs: 60, min: 4.2, carbAdvice: ca })).notes).toEqual([])
+    expect(summarizePlan(mk({ units: 6, carbs: 60, min: 6, maxAfter: 12, carbAdvice: ca })).notes)
+      .toContain('餐后可能偏高，可换慢一点的食物或提前打针')
+  })
+
+  it('M1: dose one-tap is skipped above the user max, M8: zero is worded plainly', () => {
+    const da: DoseAdvice = { kind: 'range', low: 15, high: 17, flags: [] }
+    const base = { units: 6, carbs: 60, doseAdvice: da }
+    expect(summarizePlan({ ...mk(base), maxBolus: 20 }).adjustments.map(x => x.label)).toEqual(['改打 16 单位'])
+    expect(summarizePlan({ ...mk(base), maxBolus: 15 }).adjustments).toEqual([])
+    const zero = summarizePlan(mk({ units: 3, carbs: 60, doseAdvice: { kind: 'range', low: 0, high: 0, flags: [] } }))
+    expect(zero.adjustments).toEqual([{ kind: 'units', value: 0, label: '这次先不打短效' }])
   })
 })
 

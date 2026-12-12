@@ -8,7 +8,7 @@ import type { PlanSummary } from '../../src/ui/planSummary'
 const base: PlanSummary = {
   level: 'low', title: '可能偏低', stats: '预测最低 4.2（14:44）· 最高 7.8（13:05）',
   adjustments: [{ kind: 'carbs', value: 75, label: '改为吃 75 克' }, { kind: 'units', value: 5, label: '改打 5 单位' }],
-  inRange: ['✓ 剂量在参考范围内（4–5 单位）'], portion: '≈ 2 碗米饭', notes: ['餐后可能偏高，可换慢一点的食物或提前打针'],
+  inRange: ['✓ 剂量在参考范围内（4–5 单位）'], portion: '≈ 2 碗米饭', notes: ['餐后可能偏高，可换慢一点的食物或提前打针'], alerts: [],
 }
 const mountCard = (summary: PlanSummary) => mount(PlanCard, { props: { summary }, global: { plugins: [Vant] } })
 
@@ -25,9 +25,27 @@ describe('PlanCard', () => {
     expect(w.emitted('apply')![0]).toEqual([base.adjustments[1]])
   })
   it('hides the 怎么调 area when nothing to show', () => {
-    const w = mountCard({ ...base, adjustments: [], inRange: [], portion: '', notes: [] })
+    const w = mountCard({ ...base, adjustments: [], inRange: [], portion: '', notes: [], alerts: [] })
     expect(w.text()).not.toContain('怎么调')
     expect(w.text()).toContain('预测仅供参考')
+  })
+  it('renders alerts first, strong and red', () => {
+    const w = mountCard({ ...base, level: 'hypo', alerts: ['血糖可能会偏低，先不要打短效，按低血糖处理'] })
+    const a = w.find('.alert-line')
+    expect(a.text()).toBe('血糖可能会偏低，先不要打短效，按低血糖处理')
+    expect(w.find('.adjust').element.firstElementChild!.classList.contains('section-title')).toBe(true)
+    expect(w.find('.section-title').element.nextElementSibling).toBe(a.element)
+  })
+  it('alerts alone open the 怎么调 area', () => {
+    const w = mountCard({ ...base, adjustments: [], inRange: [], portion: '', notes: [], alerts: ['x'] })
+    expect(w.text()).toContain('怎么调')
+  })
+  it('colors the title by level', () => {
+    for (const lv of ['hypo', 'low', 'high'] as const)
+      expect(mountCard({ ...base, level: lv }).find('.title').classes()).toContain(`t-${lv}`)
+    // ok / needFood / basal 没有对应的着色样式，保持默认文字色
+    for (const lv of ['ok', 'needFood', 'basal'] as const)
+      expect(mountCard({ ...base, level: lv }).find('.title').classes()).not.toEqual(expect.arrayContaining(['t-hypo']))
   })
   it('level class', () => {
     expect(mountCard({ ...base, level: 'hypo' }).find('.plan-card').classes()).toContain('lv-hypo')

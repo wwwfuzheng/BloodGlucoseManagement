@@ -74,6 +74,53 @@ describe('TrialPage', () => {
     expect(useTrialStore().form.bg).toBe(7.2)
   })
 
+  it('glucose input treats comma as a decimal point', async () => {
+    const { wrapper } = await setup()
+    await wrapper.find('input').setValue('2,5')
+    expect((wrapper.find('input').element as HTMLInputElement).value).toBe('2.5')
+    expect(useTrialStore().form.bg).toBe(2.5)
+    await wrapper.find('input').setValue('3，8')
+    expect((wrapper.find('input').element as HTMLInputElement).value).toBe('3.8')
+    expect(useTrialStore().form.bg).toBe(3.8)
+  })
+
+  it('carb one-tap keeps a slow meal slow and converges', async () => {
+    const { wrapper } = await setup()
+    await fillBg(wrapper, '7')
+    const trial = useTrialStore()
+    trial.form = { ...trial.form, units: 5 }
+    await btn(wrapper, '选食物')!.trigger('click')
+    await wrapper.find('input[type="search"]').setValue('猪肉包子')
+    await wrapper.find('.match').trigger('click')
+    await flushPromises()
+    expect(trial.effectiveForm.absorptionMin).toBe(270)
+    const b = btn(wrapper, '改为吃')!
+    expect(b).toBeDefined()
+    await b.trigger('click')
+    await flushPromises()
+    expect(trial.form.absorptionMin).toBe(270)
+    expect(trial.mealItems).toEqual([])
+    expect(btn(wrapper, '改为吃')).toBeUndefined()
+    expect(btn(wrapper, '按建议吃')).toBeUndefined()
+  })
+
+  it('M9: after a one-tap the confirm dialogs still guard recording', async () => {
+    const { wrapper } = await setup()
+    await useProfileStore().updateProfile({ maxBolus: 5 })
+    await fillBg(wrapper, '7')
+    const trial = useTrialStore()
+    trial.form = { ...trial.form, units: 8, carbs: 20 }
+    await flushPromises()
+    await btn(wrapper, '改为吃')!.trigger('click')
+    await flushPromises()
+    dialog.show.mockRejectedValueOnce(new Error('cancel'))
+    await btn(wrapper, '确认并记录')!.trigger('click')
+    await flushPromises()
+    expect(dialog.show).toHaveBeenCalled()
+    expect(await useRepository().listDoses(0, Infinity)).toHaveLength(0)
+    expect(await useRepository().listTrials()).toHaveLength(0)
+  })
+
   it('trend buttons show words', async () => {
     const { wrapper } = await setup()
     expect(wrapper.find('.trend').text()).toContain('平稳')

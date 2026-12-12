@@ -106,15 +106,17 @@ const summary = computed(() => {
   if (!r || loadFailed.value) return undefined
   return summarizePlan({
     result: r, form: trial.effectiveForm, role: INSULINS[trial.form.insulinId].role, targets: profile.targets,
-    penStep: penStep.value, staples: profile.staples,
+    penStep: penStep.value, staples: profile.staples, maxBolus: profile.profile?.maxBolus,
   })
 })
 /** 一键调整只改表单：不记录，之后仍走原有确认流程 */
 function onApply(a: PlanAdjustment) {
   if (a.kind === 'carbs') {
+    // 先记下当前吸收时间（选了食物时来自食物），否则慢餐会被当成中速餐，结果反而更乐观
+    const absorptionMin = trial.effectiveForm.absorptionMin
     mealMode.value = 'grams'
     carbsText.value = String(a.value)
-    trial.applySuggestedCarbs(a.value)
+    trial.applySuggestedCarbs(a.value, absorptionMin)
   } else {
     trial.setUnits(a.value)
   }
