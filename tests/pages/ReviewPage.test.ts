@@ -75,8 +75,8 @@ describe('ReviewPage', () => {
     expect(bg[0]).toMatchObject({ time: DUE, value: 7.4, source: 'review' })
     expect(w.find('.review-card').exists()).toBe(false)
     expect(w.text()).toContain('已复盘 1 次，有效 1 次')
-    expect(w.text()).toContain('平均误差 +0.9')
-    expect(w.text()).toContain('平均绝对误差 0.9')
+    expect(w.find('.tile-mean .tile-value').text()).toBe('+0.9')
+    expect(w.find('.tile-mae .tile-value').text()).toBe('0.9')
   })
 
   it('interfered reviews count as filled but not clean', async () => {
@@ -124,6 +124,27 @@ describe('ReviewPage', () => {
     expect(w.find('.exit').text()).toContain('平均绝对误差 0.8，平均误差 +0.4')
   })
 
+  it('empty state explains reviews', async () => {
+    const { w } = await setup([])
+    expect(w.text()).toContain('还没有待复盘的试算')
+    expect(w.text()).toContain('约 3 小时会出现在这里')
+    expect(w.text()).not.toContain('3.0')
+    const { w: w2, profile } = await setup([])
+    await profile.updateProfile({ reviewDelayMin: 150 })
+    await settle()
+    expect(w2.text()).toContain('约 2.5 小时会出现在这里')
+  })
+
+  it('stat tiles', async () => {
+    const { w } = await setup([filled('a', 7.5), filled('b', 4.5)]) // errors vs 6.5: +1, -2
+    expect(w.find('.tile-clean').text()).toContain('有效复盘')
+    expect(w.find('.tile-clean .tile-value').text()).toBe('2 次')
+    expect(w.find('.tile-mean').text()).toContain('平均误差')
+    expect(w.find('.tile-mean .tile-value').text()).toBe('-0.5')
+    expect(w.find('.tile-mae').text()).toContain('平均绝对误差')
+    expect(w.find('.tile-mae .tile-value').text()).toBe('1.5')
+  })
+
   it('does not offer with fewer than 10 clean reviews', async () => {
     const { w } = await setup(Array.from({ length: 9 }, (_, i) => filled('f' + i, 6.5)))
     expect(w.text()).not.toContain('可以切换到正常目标值')
@@ -139,7 +160,7 @@ describe('ReviewPage', () => {
     const { w } = await setup([trial('e', { prediction: [] })])
     expect(w.text()).toContain('预测 12:00 约 —')
     const w2 = (await setup([filled('f0', 6.5 - 0.01)])).w
-    expect(w2.text()).toContain('平均误差 0.0')
+    expect(w2.find('.tile-mean .tile-value').text()).toBe('0.0')
     expect(w2.text()).not.toContain('-0.0')
   })
 })

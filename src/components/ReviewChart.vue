@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import VChart from 'vue-echarts'
 import './echarts'
+import { COLORS } from '../ui/colors'
 
 const props = defineProps<{ pairs: { predicted: number; actual: number }[] }>()
 
@@ -28,7 +29,7 @@ const option = computed(() => {
       { type: 'scatter', symbolSize: 9, data: props.pairs.map(p => [shown(p.predicted), p.actual]) },
       {
         type: 'line', silent: true, showSymbol: false, tooltip: { show: false },
-        lineStyle: { type: 'dashed', color: '#969799', width: 1 }, data: [[lo, lo], [hi, hi]],
+        lineStyle: { type: 'dashed', color: COLORS.text3, width: 1 }, data: [[lo, lo], [hi, hi]],
       },
     ],
   }

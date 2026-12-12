@@ -6,6 +6,8 @@ import { predictedAt, reviewStats, shouldOfferExitCalibration } from '../engine/
 import { newId, useRepository } from '../data/repo'
 import type { TrialRecord } from '../data/schema'
 import { useProfileStore } from '../stores/profile'
+import PageHeader from '../components/ui/PageHeader.vue'
+import EmptyState from '../components/ui/EmptyState.vue'
 import ReviewChart from '../components/ReviewChart.vue'
 
 const profile = useProfileStore()
@@ -73,14 +75,16 @@ async function exitCalibration() {
     showFailToast(err instanceof Error ? err.message : '切换失败')
   }
 }
+const delayHours = computed(() => Math.round(((profile.profile?.reviewDelayMin ?? 180) / 60) * 10) / 10)
 const signed = (x: number) => (Math.abs(x) < 0.05 ? '0.0' : (x > 0 ? '+' : '') + x.toFixed(1))
 </script>
 
 <template>
   <main class="page review-page">
-    <van-nav-bar title="复盘" />
+    <PageHeader title="复盘" />
 
-    <p v-if="due.length === 0" class="empty">暂时没有待复盘的试算</p>
+    <EmptyState v-if="due.length === 0" title="还没有待复盘的试算"
+      :desc="`每次试算并确认后，约 ${delayHours} 小时会出现在这里，对照微泰 App 填实际血糖，用来校准预测`" />
     <van-cell-group v-for="t in due" :key="t.id" inset class="review-card">
       <van-cell :title="title(t)" :label="predicted(t)" />
       <div class="fill">
@@ -93,11 +97,14 @@ const signed = (x: number) => (Math.abs(x) < 0.05 ? '0.0' : (x > 0 ? '+' : '') +
     </van-cell-group>
 
     <section class="stats">
-      <h3>统计</h3>
+      <h3 class="section-title">统计</h3>
       <p class="counts">已复盘 {{ stats.filled }} 次，有效 {{ stats.clean }} 次</p>
       <template v-if="stats.clean > 0">
-        <p class="mean">平均误差 {{ signed(stats.meanError) }}</p>
-        <p class="mae">平均绝对误差 {{ stats.mae.toFixed(1) }}</p>
+        <div class="tiles">
+          <div class="tile tile-clean"><div class="tile-label">有效复盘</div><div class="tile-value">{{ stats.clean }} 次</div></div>
+          <div class="tile tile-mean"><div class="tile-label">平均误差</div><div class="tile-value">{{ signed(stats.meanError) }}</div></div>
+          <div class="tile tile-mae"><div class="tile-label">平均绝对误差</div><div class="tile-value">{{ stats.mae.toFixed(1) }}</div></div>
+        </div>
         <ReviewChart :pairs="stats.pairs" />
       </template>
       <p v-else class="none">还没有有效复盘</p>
@@ -110,13 +117,17 @@ const signed = (x: number) => (Math.abs(x) < 0.05 ? '0.0' : (x > 0 ? '+' : '') +
 </template>
 
 <style scoped>
-.empty { text-align: center; color: #969799; margin: 32px 0; }
 .review-card { margin-top: 12px; }
 .fill { padding: 8px 16px 12px; }
 .line { display: block; margin: 8px 0; font-size: 14px; }
-.line input:not([type='checkbox']) { display: block; width: 100%; margin-top: 6px; padding: 6px; border: 1px solid #ebedf0; border-radius: 4px; box-sizing: border-box; }
+.line input:not([type='checkbox']) { display: block; width: 100%; margin-top: 6px; padding: 6px; border: 1px solid var(--c-border); border-radius: 4px; box-sizing: border-box; }
 .check input { margin-right: 6px; }
-.stats { padding: 16px; }
-.exit-stats { color: #646566; font-size: 14px; }
+.stats { padding: 16px 0; }
+.counts, .none { font-size: 14px; color: var(--c-text-2); margin: 8px 0; }
+.tiles { display: flex; gap: 8px; margin: 12px 0; }
+.tile { flex: 1; min-width: 0; background: var(--c-card); border-radius: var(--radius); box-shadow: var(--shadow-card); padding: 12px 8px; text-align: center; }
+.tile-label { font-size: 14px; color: var(--c-text-2); }
+.tile-value { margin-top: 4px; font-size: 20px; font-weight: 600; color: var(--c-text); }
+.exit-stats { color: var(--c-text-2); font-size: 14px; }
 .exit { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 12px; }
 </style>
