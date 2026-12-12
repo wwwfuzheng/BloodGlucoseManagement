@@ -9,6 +9,7 @@ import { createAppRouter } from '../../src/router'
 import { useProfileStore } from '../../src/stores/profile'
 import SettingsPage from '../../src/pages/SettingsPage.vue'
 import { DISCLAIMER } from '../../src/copy'
+import { readFileSync } from 'node:fs'
 import { dose, freshRepo } from '../helpers'
 
 const ui = vi.hoisted(() => ({ confirm: vi.fn(), fail: vi.fn(), success: vi.fn(), dialog: vi.fn() }))
@@ -396,5 +397,16 @@ describe('SettingsPage', () => {
     expect(ui.fail).toHaveBeenCalledWith('boom')
     expect(w.find('.van-popup').isVisible()).toBe(true)
     expect(profile.profile!.stapleFoodIds).not.toContain('noodles')
+  })
+
+  it('collapse title styling does not leak onto field labels', async () => {
+    const { w } = await setup()
+    await open(w, '计算系数')
+    const label = w.findAll('.van-field__label').find(l => l.text().startsWith('碳水系数'))!
+    expect(label.element.closest('.van-collapse-item__title')).toBeNull()
+    const css = readFileSync('src/pages/SettingsPage.vue', 'utf8').split('<style')[1]!
+    const selectors = [...css.matchAll(/^\s*(\.groups[^{]*)\{/gm)].map(m => m[1]!)
+    expect(selectors.length).toBeGreaterThan(0)
+    for (const sel of selectors.filter(x => x.includes('.van-cell'))) expect(sel).toContain('.van-collapse-item__title')
   })
 })

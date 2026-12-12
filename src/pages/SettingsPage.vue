@@ -56,9 +56,9 @@ const backupSummary = computed(() => {
 
 <style scoped>
 .groups { border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow-card); }
-.groups :deep(.van-cell) { min-height: 44px; align-items: center; }
-.groups :deep(.van-cell__title) { flex: none; max-width: 45%; color: var(--c-text); font-weight: 600; }
-.groups :deep(.van-cell__value) {
+.groups :deep(.van-collapse-item__title) { min-height: 44px; align-items: center; }
+.groups :deep(.van-collapse-item__title .van-cell__title) { flex: none; max-width: 45%; color: var(--c-text); font-weight: 600; }
+.groups :deep(.van-collapse-item__title .van-cell__value) {
   flex: 1; min-width: 0; font-size: 14px; color: var(--c-text-2);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
