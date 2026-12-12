@@ -396,11 +396,12 @@ describe('SettingsPage', () => {
 
   it('staples popup search also matches aliases', async () => {
     const { w, profile } = await setup()
-    await useRepository().saveFood({ id: 'al', name: '某主食', unit: '份', portionDesc: '每份', carbsPerPortion: 10, absorptionMin: 180, builtin: false, category: '主食', aliases: ['马铃薯'] })
+    await useRepository().saveFood({ id: 'al', name: '某主食', unit: '份', portionDesc: '每份', carbsPerPortion: 10, absorptionMin: 180, builtin: false, category: '主食', aliases: ['测试别名甲'] })
     await profile.reloadFoods()
     await open(w, '食物')
     await click(w, '修改')
-    await w.find('.popup input[type="search"]').setValue('马铃薯')
+    // an alias no builtin food carries, so only the custom food can match, and only through its alias
+    await w.find('.popup input[type="search"]').setValue('测试别名甲')
     await settle()
     expect(w.findAll('.van-checkbox').map(c => c.text())).toEqual(['某主食'])
   })

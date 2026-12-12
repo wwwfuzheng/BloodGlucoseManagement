@@ -1426,8 +1426,7 @@
     "aliases": [
       "南瓜",
       "倭瓜",
-      "番瓜",
-      "老南瓜"
+      "番瓜"
     ],
     "hint": "又粉又面的板栗南瓜请选\"蒸板栗南瓜\"",
     "source": "按常见做法估算：每份生料 南瓜 200 g（去皮去瓤）、食用油 0 g（清蒸不放油）；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/426.html 南瓜（倭瓜，番瓜） 5.3 g/100 g）"
@@ -1493,7 +1492,6 @@
     "aliases": [
       "胡萝卜",
       "红萝卜",
-      "金笋",
       "胡萝卜丝"
     ],
     "source": "按常见做法估算：每份生料 胡萝卜 150 g、葱 5 g、食用油约 10 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/380.html 胡萝卜（红） 8.8 g/100 g；nlc.chinanutri.cn/fq/foodinfo/441.html 大葱 6.5 g/100 g）"
@@ -1727,7 +1725,7 @@
     "name": "白灼秋葵",
     "unit": "份",
     "portionDesc": "1 人份，约 170 克",
-    "carbsPerPortion": 11.1,
+    "carbsPerPortion": 14.7,
     "absorptionMin": 180,
     "builtin": true,
     "category": "菜",
@@ -1736,7 +1734,8 @@
       "黄秋葵",
       "羊角豆"
     ],
-    "source": "按常见做法估算：每份生料 秋葵 150 g、生抽 10 g、蒜 5 g、小米辣 5 g、食用油约 5 g（淋热油）；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/416.html 秋葵 6.2 g/100 g（平台另有一条秋葵记录 412 为 11.0 g/100 g，此处取带膳食纤维数据的 416）；nlc.chinanutri.cn/fq/foodinfo/1611.html 生抽 0.0 g/100 g；nlc.chinanutri.cn/fq/foodinfo/436.html 大蒜 27.6 g/100 g；nlc.chinanutri.cn/fq/foodinfo/408.html 辣椒（红，小） 8.9 g/100 g）"
+    "hint": "成分表里秋葵有两组数据，这里取中间值，仅供参考",
+    "source": "按常见做法估算：每份生料 秋葵 150 g、生抽 10 g、蒜 5 g、小米辣 5 g、食用油约 5 g（淋热油）；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/416.html 与 nlc.chinanutri.cn/fq/foodinfo/412.html 秋葵 两条记录 416（6.2 g/100 g）与 412（11.0 g/100 g）取中间值 8.6 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1611.html 生抽 0.0 g/100 g；nlc.chinanutri.cn/fq/foodinfo/436.html 大蒜 27.6 g/100 g；nlc.chinanutri.cn/fq/foodinfo/408.html 辣椒（红，小） 8.9 g/100 g）"
   },
   {
     "id": "stir-fried-asparagus",

@@ -181,6 +181,23 @@ describe('foods', () => {
     expect(plain.source).toContain('foodinfo/426.html')
     expect(chestnut.source).toContain('foodinfo/435.html')
   })
+  it('okra uses the midpoint of its two platform records and says so', () => {
+    const okra = BUILTIN_FOODS.find(f => f.id === 'blanched-okra')!
+    expect(okra.carbsPerPortion).toBe(14.7)
+    expect(okra.hint).toBe('成分表里秋葵有两组数据，这里取中间值，仅供参考')
+    expect(okra.source).toContain('foodinfo/416.html')
+    expect(okra.source).toContain('foodinfo/412.html')
+    expect(okra.source).toContain('416（6.2 g/100 g）与 412（11.0 g/100 g）取中间值 8.6 g/100 g')
+  })
+  it('aliases avoid misleading matches', () => {
+    const dishes = BUILTIN_FOODS.filter(f => f.category === '菜')
+    const hits = (q: string) => dishes.filter(d => d.name.includes(q) || (d.aliases ?? []).some(a => a.includes(q))).map(d => d.id)
+    expect(BUILTIN_FOODS.find(f => f.id === 'steamed-pumpkin')!.aliases).not.toContain('老南瓜')
+    expect(hits('南瓜')).toEqual(expect.arrayContaining(['steamed-pumpkin', 'steamed-chestnut-pumpkin']))
+    expect(hits('笋')).not.toContain('carrot-shreds')
+    expect(hits('红萝卜')).toContain('carrot-shreds')
+    expect(hits('干豆腐')).toContain('tofu-skin-salad')
+  })
   it('builtin rich flags are pinned', () => {
     const rich = BUILTIN_FOODS.filter(f => f.rich).map(f => f.id).sort()
     expect(rich).toEqual([
