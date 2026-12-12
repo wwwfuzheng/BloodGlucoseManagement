@@ -6,7 +6,7 @@ import { formatHHmm, groupByLocalDay, localDateKey } from '../engine/time'
 import type { EpochMs, InsulinId } from '../engine/types'
 import { habitDoseFor } from '../engine/params'
 import { useRepository } from '../data/repo'
-import type { BgReading, DoseRecord, MealRecord, TrialRecord } from '../data/schema'
+import type { BgReading, DoseRecord, ExerciseRecord, MealRecord, TrialRecord } from '../data/schema'
 import { useProfileStore } from '../stores/profile'
 import { useRecordsStore } from '../stores/records'
 import PageHeader from '../components/ui/PageHeader.vue'
@@ -15,10 +15,11 @@ import { daySummary, type SummaryItem } from '../ui/daySummary'
 import { shortInsulinName } from '../ui/insulinLabel'
 import { buildOccasions, type Occasion, type Single } from '../ui/occasions'
 
-type Kind = 'dose' | 'meal' | 'bg'
+type Kind = 'dose' | 'meal' | 'exercise' | 'bg'
 type Row =
   | { kind: 'dose'; time: EpochMs; id: string; rec: DoseRecord }
   | { kind: 'meal'; time: EpochMs; id: string; rec: MealRecord }
+  | { kind: 'exercise'; time: EpochMs; id: string; rec: ExerciseRecord }
   | { kind: 'bg'; time: EpochMs; id: string; rec: BgReading }
 
 const profile = useProfileStore()
@@ -40,12 +41,13 @@ async function loadVisible() {
   const repo = useRepository()
   const from = startOfDay(days.value - 1)
   const to = Math.max(startOfDay(-1), Date.now() + 60 * 60_000)
-  const [doses, meals, bg, allTrials] = await Promise.all([repo.listDoses(from, to), repo.listMeals(from, to), repo.listBg(from, to), repo.listTrials()])
+  const [doses, meals, bg, exercises, allTrials] = await Promise.all([repo.listDoses(from, to), repo.listMeals(from, to), repo.listBg(from, to), repo.listExercises(from, to), repo.listTrials()])
   if (seq !== loadSeq) return
   trials.value = allTrials.filter(t => t.createdAt >= from - 60 * 60_000 && t.createdAt < to)
   rows.value = [
     ...doses.map((rec): Row => ({ kind: 'dose', time: rec.time, id: rec.id, rec })),
     ...meals.map((rec): Row => ({ kind: 'meal', time: rec.time, id: rec.id, rec })),
+    ...exercises.map((rec): Row => ({ kind: 'exercise', time: rec.time, id: rec.id, rec })),
     ...bg.map((rec): Row => ({ kind: 'bg', time: rec.time, id: rec.id, rec })),
   ]
 }
@@ -67,6 +69,7 @@ const items = computed(() => buildOccasions({
   doses: rows.value.flatMap(r => (r.kind === 'dose' ? [r.rec] : [])),
   meals: rows.value.flatMap(r => (r.kind === 'meal' ? [r.rec] : [])),
   bgs: rows.value.flatMap(r => (r.kind === 'bg' ? [r.rec] : [])),
+  exercises: rows.value.flatMap(r => (r.kind === 'exercise' ? [r.rec] : [])),
   trials: trials.value, now: Date.now(), isBasal,
 }))
 const groups = computed(() => groupByLocalDay(items.value))
@@ -76,10 +79,12 @@ function summaryOf(list: Item[]): string {
     if (it.kind === 'single') {
       const r = it.rec
       out.push(it.type === 'dose' ? { kind: 'dose', units: (r as DoseRecord).units }
-        : it.type === 'meal' ? { kind: 'meal', carbs: (r as MealRecord).totalCarbs } : { kind: 'bg' })
+        : it.type === 'meal' ? { kind: 'meal', carbs: (r as MealRecord).totalCarbs }
+          : it.type === 'exercise' ? { kind: 'exercise', minutes: (r as ExerciseRecord).durationMin } : { kind: 'bg' })
     } else {
       if (it.dose) out.push({ kind: 'dose', units: it.dose.units })
       if (it.meal) out.push({ kind: 'meal', carbs: it.meal.totalCarbs })
+      if (it.exercise) out.push({ kind: 'exercise', minutes: it.exercise.durationMin })
       if (it.bg) out.push({ kind: 'bg' })
       if (it.review?.actualBg !== undefined) out.push({ kind: 'bg' })
     }
@@ -94,6 +99,8 @@ const mealText = (m: MealRecord) => {
   const names = m.items.map(i => i.name).join('、')
   return `${m.totalCarbs} 克${names ? `（${names}）` : ''}`
 }
+const EX_NAME: Record<ExerciseRecord['kind'], string> = { walk: '走路', jog: '慢跑' }
+const exerciseText = (e: ExerciseRecord) => `${EX_NAME[e.kind]} ${e.durationMin} 分钟`
 const bgText2 = (b: BgReading) => `${b.value.toFixed(1)} mmol/L${b.trend ? ' ' + (TREND_LABEL[b.trend] ?? '') : ''}`
 interface Part { key: Kind; text: string; row: Row }
 function partsOf(o: Occasion): Part[] {
@@ -101,6 +108,11 @@ function partsOf(o: Occasion): Part[] {
   if (o.bg) p.push({ key: 'bg', text: bgText2(o.bg), row: { kind: 'bg', time: o.bg.time, id: o.bg.id, rec: o.bg } })
   if (o.dose) p.push({ key: 'dose', text: doseText(o.dose), row: { kind: 'dose', time: o.dose.time, id: o.dose.id, rec: o.dose } })
   if (o.meal) p.push({ key: 'meal', text: mealText(o.meal), row: { kind: 'meal', time: o.meal.time, id: o.meal.id, rec: o.meal } })
+  if (o.exercise) {
+    const e = o.exercise
+    const late = formatHHmm(e.time) !== formatHHmm(o.time) ? `（${formatHHmm(e.time)} 开始）` : ''
+    p.push({ key: 'exercise', text: exerciseText(e) + late, row: { kind: 'exercise', time: e.time, id: e.id, rec: e } })
+  }
   return p
 }
 function reviewText(o: Occasion): string {
@@ -109,7 +121,7 @@ function reviewText(o: Occasion): string {
   const pred = r.predicted !== undefined ? `（预测 ${r.predicted.toFixed(1)}）` : ''
   return `${reviewHours.value} 小时后实际 ${r.actualBg.toFixed(1)}${pred}`
 }
-const KIND_LABEL: Record<Kind, string> = { dose: '打针', meal: '吃饭', bg: '血糖' }
+const KIND_LABEL: Record<Kind, string> = { dose: '打针', meal: '吃东西', exercise: '运动', bg: '血糖' }
 const todayKey = computed(() => localDateKey(Date.now()))
 
 function label(r: Row): string {
@@ -119,6 +131,7 @@ function label(r: Row): string {
     const names = r.rec.items.map(i => i.name).join('、')
     return `${hm} ${r.rec.totalCarbs} 克碳水${names ? `（${names}）` : ''}`
   }
+  if (r.kind === 'exercise') return `${hm} ${exerciseText(r.rec)}`
   return `${hm} ${r.rec.value} mmol/L`
 }
 
@@ -136,6 +149,8 @@ const insulinId = ref<InsulinId>('aspart')
 const unitsText = ref('')
 const carbsText = ref('')
 const bgText = ref('')
+const exKind = ref<ExerciseRecord['kind']>('walk')
+const durationText = ref('30')
 const saving = ref(false)
 const formError = ref('')
 const unitsTouched = ref(false)
@@ -150,6 +165,7 @@ function resetForm() {
   timeText.value = toLocalInput(Date.now())
   insulinId.value = profile.profile?.bolusInsulinId ?? 'aspart'
   unitsText.value = ''; carbsText.value = ''; bgText.value = ''
+  exKind.value = 'walk'; durationText.value = '30'
   formError.value = ''
   unitsTouched.value = false
 }
@@ -174,6 +190,7 @@ function openEdit(r: Row) {
   timeText.value = toLocalInput(r.time)
   if (r.kind === 'dose') { insulinId.value = r.rec.insulinId; unitsText.value = String(r.rec.units) }
   else if (r.kind === 'meal') carbsText.value = String(r.rec.totalCarbs)
+  else if (r.kind === 'exercise') { exKind.value = r.rec.kind; durationText.value = String(r.rec.durationMin) }
   else bgText.value = String(r.rec.value)
   show.value = true
 }
@@ -212,6 +229,10 @@ async function save() {
       } else {
         await records.addMeal({ time, items: [{ name: '手动记录', portions: 1, carbs }], totalCarbs: carbs, absorptionMin: 180 }, now)
       }
+    } else if (kind.value === 'exercise') {
+      const durationMin = num(durationText.value)
+      if (e?.kind === 'exercise') await records.updateExercise({ ...e.rec, time, kind: exKind.value, durationMin }, now)
+      else await records.addExercise({ time, kind: exKind.value, durationMin, source: 'manual' }, now)
     } else {
       const value = num(bgText.value)
       if (e?.kind === 'bg') await records.updateBg({ ...e.rec, time, value }, now)
@@ -234,6 +255,7 @@ async function remove(r: Row): Promise<boolean> {
   try {
     if (r.kind === 'dose') await records.deleteDose(r.id)
     else if (r.kind === 'meal') await records.deleteMeal(r.id)
+    else if (r.kind === 'exercise') await records.deleteExercise(r.id)
     else await records.deleteBg(r.id)
     await loadVisible()
     return true
@@ -291,7 +313,8 @@ async function remove(r: Row): Promise<boolean> {
         </div>
         <div v-if="!editing" class="kinds">
           <button type="button" class="kind-dose" :class="{ on: kind === 'dose' }" @click="kind = 'dose'">打针</button>
-          <button type="button" class="kind-meal" :class="{ on: kind === 'meal' }" @click="kind = 'meal'">吃饭</button>
+          <button type="button" class="kind-meal" :class="{ on: kind === 'meal' }" @click="kind = 'meal'">吃东西</button>
+          <button type="button" class="kind-exercise" :class="{ on: kind === 'exercise' }" @click="kind = 'exercise'">运动</button>
           <button type="button" class="kind-bg" :class="{ on: kind === 'bg' }" @click="kind = 'bg'">血糖</button>
         </div>
         <label class="line">时间<input v-model="timeText" class="f-time" type="datetime-local"></label>
@@ -304,6 +327,15 @@ async function remove(r: Row): Promise<boolean> {
           <label class="line">剂量<span class="field"><input v-model="unitsText" class="f-units" @input="unitsTouched = true" inputmode="decimal"><span class="suffix">单位</span></span></label>
         </template>
         <label v-else-if="kind === 'meal'" class="line">碳水<span class="field"><input v-model="carbsText" class="f-carbs" inputmode="decimal"><span class="suffix">克</span></span></label>
+        <template v-else-if="kind === 'exercise'">
+          <div class="line">方式
+            <span class="ex-kinds">
+              <button type="button" class="ex-walk" :class="{ on: exKind === 'walk' }" @click="exKind = 'walk'">走路</button>
+              <button type="button" class="ex-jog" :class="{ on: exKind === 'jog' }" @click="exKind = 'jog'">慢跑</button>
+            </span>
+          </div>
+          <label class="line">时长<span class="field"><input v-model="durationText" class="f-duration" inputmode="numeric"><span class="suffix">分钟</span></span></label>
+        </template>
         <label v-else class="line">血糖<span class="field"><input v-model="bgText" class="f-bg" inputmode="decimal"><span class="suffix">mmol/L</span></span></label>
         <p v-if="formError" class="form-error" role="alert">{{ formError }}</p>
         <van-button block type="primary" class="save-btn" :disabled="saving" @click="save">保存</van-button>
@@ -330,6 +362,7 @@ async function remove(r: Row): Promise<boolean> {
 .badge { align-self: center; margin-right: 8px; padding: 1px 8px; border-radius: 10px; font-size: 12px; white-space: nowrap; }
 .badge-dose { background: var(--c-primary-bg); color: var(--c-primary-text); }
 .badge-meal { background: var(--c-low-bg); color: var(--c-low-text); }
+.badge-exercise { background: var(--c-ok-bg); color: var(--c-ok-text); }
 .badge-bg { background: var(--c-hypo-bg); color: var(--c-hypo-text); }
 .more { text-align: center; margin: 16px 0; }
 .form-body { padding: 16px; }
@@ -338,7 +371,9 @@ async function remove(r: Row): Promise<boolean> {
 .cancel-btn { min-height: 44px; padding: 0 8px; border: 0; background: none; font-size: 16px; color: var(--c-text-2); }
 .kinds { display: flex; gap: 8px; margin: 4px 0 12px; }
 .kinds button { flex: 1; min-height: 44px; font-size: 15px; border: 1px solid var(--c-border); border-radius: 8px; background: var(--c-card); color: var(--c-text); }
-.kinds button.on { border-color: var(--c-primary); color: var(--c-primary); }
+.ex-kinds { flex: 1; display: flex; gap: 8px; }
+.ex-kinds button { flex: 1; min-height: 44px; font-size: 15px; border: 1px solid var(--c-border); border-radius: 8px; background: var(--c-card); color: var(--c-text); }
+.ex-kinds button.on, .kinds button.on { border-color: var(--c-primary); color: var(--c-primary); }
 .line { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 10px 0; font-size: 15px; color: var(--c-text); }
 .line input, .line select { flex: 1; min-width: 0; min-height: 44px; box-sizing: border-box; padding: 6px 8px; font-size: 16px; border: 1px solid var(--c-border); border-radius: 8px; background: var(--c-card); color: var(--c-text); }
 .field { flex: 1; display: flex; align-items: center; gap: 6px; min-width: 0; }

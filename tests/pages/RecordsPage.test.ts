@@ -88,7 +88,7 @@ describe('RecordsPage', () => {
     await vi.waitFor(() => expect(w.text()).toContain('12:00 门冬 5 单位'), { timeout: 5000 })
 
     await btn(w, '补记')!.trigger('click')
-    await btn(w, '吃饭')!.trigger('click')
+    await btn(w, '吃东西')!.trigger('click')
     await w.find('.f-carbs').setValue('40')
     await btn(w, '保存')!.trigger('click')
     // save + reload go through IndexedDB: wait for the row itself (a fixed delay flakes under full-suite load)
@@ -101,6 +101,60 @@ describe('RecordsPage', () => {
     // save + reload go through IndexedDB: wait for the row itself (a fixed delay flakes under full-suite load)
     await vi.waitFor(() => expect(w.text()).toContain('12:00 6.8 mmol/L'), { timeout: 5000 })
     expect(await useRepository().listDoses(0, NOW + 1e9)).toHaveLength(1)
+  })
+
+  it('kind buttons read 打针 吃东西 运动 血糖', async () => {
+    const pinia = await setup()
+    const w = await mountPage(pinia)
+    await btn(w, '补记')!.trigger('click')
+    expect(w.findAll('.kinds button').map(b => b.text())).toEqual(['打针', '吃东西', '运动', '血糖'])
+  })
+
+  it('occasion card shows 慢跑 30 分钟（18:30 开始）', async () => {
+    const pinia = await setup()
+    const repo = useRepository()
+    await repo.saveExercise({ id: 'e1', time: at(5, 10, 30), kind: 'jog', durationMin: 30, source: 'trial' })
+    await repo.saveDose({ id: 'd1', time: at(5, 10, 0), insulinId: 'aspart', units: 6, role: 'bolus', source: 'trial' })
+    await repo.saveTrial({
+      id: 't1', createdAt: at(5, 10, 0), doseId: 'd1', exerciseId: 'e1', prediction: [{ t: at(5, 10, 0), bg: 7 }], warnings: [],
+    } as never)
+    const w = await mountPage(pinia)
+    const card = w.find('.occasion')
+    expect(card.text()).toContain('慢跑 30 分钟（10:30 开始）')
+    expect(card.text()).toContain('运动')
+  })
+
+  it('adds, edits and deletes an exercise via 补记', async () => {
+    const pinia = await setup()
+    const w = await mountPage(pinia)
+    await btn(w, '补记')!.trigger('click')
+    await btn(w, '运动')!.trigger('click')
+    expect((w.find('.f-duration').element as HTMLInputElement).value).toBe('30')
+    await btn(w, '慢跑')!.trigger('click')
+    await btn(w, '保存')!.trigger('click')
+    await vi.waitFor(() => expect(w.text()).toContain('12:00 慢跑 30 分钟'), { timeout: 5000 })
+    expect(w.find('.day-sum').text()).toContain('运动 30 分钟')
+
+    await w.find('.record-row').trigger('click')
+    expect((w.find('.f-duration').element as HTMLInputElement).value).toBe('30')
+    await w.find('.f-duration').setValue('45')
+    await btn(w, '走路')!.trigger('click')
+    await btn(w, '保存')!.trigger('click')
+    await vi.waitFor(() => expect(w.text()).toContain('12:00 走路 45 分钟'), { timeout: 5000 })
+    expect((await useRepository().listExercises(0, NOW + 1e9))[0]).toMatchObject({ kind: 'walk', durationMin: 45, source: 'manual' })
+
+    await w.find('.record-row').trigger('click')
+    await w.find('.f-duration').setValue('abc')
+    await btn(w, '保存')!.trigger('click')
+    await settle()
+    expect(dialog.fail).toHaveBeenLastCalledWith('数值无效')
+    await w.find('.f-duration').setValue('3')
+    await btn(w, '保存')!.trigger('click')
+    await settle()
+    expect(dialog.fail).toHaveBeenLastCalledWith('运动时长应在 5–180 分钟之间')
+
+    await btn(w, '删除')!.trigger('click')
+    await vi.waitFor(async () => expect(await useRepository().listExercises(0, NOW + 1e9)).toHaveLength(0), { timeout: 5000 })
   })
 
   it('rejects future times and invalid numbers with a toast', async () => {
