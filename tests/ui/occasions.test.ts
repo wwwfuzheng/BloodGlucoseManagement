@@ -63,10 +63,21 @@ describe('buildOccasions', () => {
     expect(r.map(x => x.time)).toEqual([...r.map(x => x.time)].sort((a, b) => b - a))
   })
   it('flags due when review time passed and no actual', () => {
-    const r = buildOccasions({ doses: [], meals: [], bgs: [], trials: [trial({ review: { dueAt: at(16, 9) } })], now: NOW, isBasal })
+    const r = buildOccasions({ doses: [dose('d', at(13, 9))], meals: [], bgs: [], trials: [trial({ doseId: 'd', review: { dueAt: at(16, 9) } })], now: NOW, isBasal })
     expect((r[0] as Occasion).review).toMatchObject({ due: true })
-    const r2 = buildOccasions({ doses: [], meals: [], bgs: [], trials: [trial({ review: { dueAt: at(23, 0) } })], now: NOW, isBasal })
+    const r2 = buildOccasions({ doses: [dose('d', at(13, 9))], meals: [], bgs: [], trials: [trial({ doseId: 'd', review: { dueAt: at(23, 0) } })], now: NOW, isBasal })
     expect((r2[0] as Occasion).review).toBeUndefined()
+  })
+})
+
+describe('empty occasions', () => {
+  it('drops an occasion whose linked records are all missing, and hides its review reading', () => {
+    const due = at(16, 9)
+    const r = buildOccasions({
+      doses: [], meals: [], bgs: [bg('r', due, 'review')],
+      trials: [trial({ doseId: 'x', mealId: 'y', bgId: 'z', review: { dueAt: due, actualBg: 9 } })], now: NOW, isBasal,
+    })
+    expect(r).toEqual([])
   })
 })
 

@@ -42,7 +42,7 @@ async function loadVisible() {
   const to = Math.max(startOfDay(-1), Date.now() + 60 * 60_000)
   const [doses, meals, bg, allTrials] = await Promise.all([repo.listDoses(from, to), repo.listMeals(from, to), repo.listBg(from, to), repo.listTrials()])
   if (seq !== loadSeq) return
-  trials.value = allTrials.filter(t => t.createdAt >= from && t.createdAt < to)
+  trials.value = allTrials.filter(t => t.createdAt >= from - 60 * 60_000 && t.createdAt < to)
   rows.value = [
     ...doses.map((rec): Row => ({ kind: 'dose', time: rec.time, id: rec.id, rec })),
     ...meals.map((rec): Row => ({ kind: 'meal', time: rec.time, id: rec.id, rec })),
@@ -94,8 +94,8 @@ const mealText = (m: MealRecord) => {
   const names = m.items.map(i => i.name).join('、')
   return `${m.totalCarbs} 克${names ? `（${names}）` : ''}`
 }
-const bgText2 = (b: BgReading) => `血糖 ${b.value.toFixed(1)}${b.trend ? ' ' + (TREND_LABEL[b.trend] ?? '') : ''}`
-interface Part { key: string; text: string; row: Row }
+const bgText2 = (b: BgReading) => `${b.value.toFixed(1)} mmol/L${b.trend ? ' ' + (TREND_LABEL[b.trend] ?? '') : ''}`
+interface Part { key: Kind; text: string; row: Row }
 function partsOf(o: Occasion): Part[] {
   const p: Part[] = []
   if (o.bg) p.push({ key: 'bg', text: bgText2(o.bg), row: { kind: 'bg', time: o.bg.time, id: o.bg.id, rec: o.bg } })
@@ -260,11 +260,9 @@ async function remove(r: Row): Promise<boolean> {
         <div v-if="it.kind === 'occasion'" class="occasion day-card">
           <div class="occ-title">{{ it.slot }} {{ formatHHmm(it.time) }}</div>
           <div class="occ-items">
-            <template v-for="(p, i) in partsOf(it)" :key="p.key">
-              <span v-if="i > 0" class="sep">·</span>
-              <button type="button" class="occ-item" :class="'item-' + p.key" @click="openEdit(p.row)">{{ p.text }}</button>
-            </template>
-            <span v-if="partsOf(it).length === 0" class="occ-empty">相关记录已删除</span>
+            <button v-for="p in partsOf(it)" :key="p.key" type="button" class="occ-item" :class="'item-' + p.key" @click="onRow(p.row)">
+              <span class="badge" :class="'badge-' + p.key">{{ KIND_LABEL[p.key] }}</span><span class="occ-text">{{ p.text }}</span>
+            </button>
           </div>
           <div v-if="it.review && it.review.actualBg !== undefined" class="occ-review">{{ reviewText(it) }}</div>
           <div v-else-if="it.review?.due" class="occ-review"><van-tag plain type="primary">待复盘</van-tag></div>
@@ -317,14 +315,15 @@ async function remove(r: Row): Promise<boolean> {
 
 <style scoped>
 .add-btn { min-height: 44px; padding: 0 8px; border: 0; background: none; font-size: 16px; font-weight: 600; color: var(--c-primary); }
-.day-title { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 12px 0 6px; font-size: 14px; font-weight: 600; color: var(--c-text-2); }
-.day-sum { font-size: 13px; font-weight: 400; color: var(--c-text-2); text-align: right; }
+.day-title { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin: 12px 0 6px; font-size: 14px; font-weight: 600; color: var(--c-text-2); }
+.day-sum { font-size: 13px; font-weight: 400; color: var(--c-text-2); text-align: left; white-space: nowrap; }
 .day-card { background: var(--c-card); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow-card); margin-bottom: 8px; }
 .occasion { padding: 10px 14px; }
 .occ-title { font-size: 14px; font-weight: 600; color: var(--c-text-2); }
-.occ-items { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; }
-.occ-item { min-height: 44px; padding: 0 2px; border: 0; background: none; font-size: 15px; color: var(--c-text); text-align: left; }
-.sep, .occ-empty { font-size: 14px; color: var(--c-text-3); }
+.occ-items { display: flex; flex-direction: column; }
+.occ-item { display: flex; align-items: center; width: 100%; min-height: 44px; padding: 0; border: 0; border-top: 1px solid var(--c-border); background: none; font-size: 15px; color: var(--c-text); text-align: left; }
+.occ-item:first-child { border-top: 0; }
+.occ-text { min-width: 0; }
 .occ-review { padding-bottom: 4px; font-size: 13px; color: var(--c-text-2); }
 .form-delete { margin-top: 8px; min-height: 44px; }
 .record-row { min-height: 48px; align-items: center; font-size: 15px; color: var(--c-text); }

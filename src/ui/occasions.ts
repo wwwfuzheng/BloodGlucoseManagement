@@ -33,6 +33,8 @@ export function buildOccasions(a: {
     const dose = t.doseId ? doseById.get(t.doseId) : undefined
     const meal = t.mealId ? mealById.get(t.mealId) : undefined
     const bg = t.bgId ? bgById.get(t.bgId) : undefined
+    if (t.review) reviewDue.add(t.review.dueAt)
+    if (!dose && !meal && !bg) continue
     if (dose) used.add('dose:' + dose.id)
     if (meal) used.add('meal:' + meal.id)
     if (bg) used.add('bg:' + bg.id)
@@ -45,7 +47,6 @@ export function buildOccasions(a: {
     if (bg) o.bg = bg
     const r = t.review
     if (r) {
-      reviewDue.add(r.dueAt)
       const filled = typeof r.actualBg === 'number' && Number.isFinite(r.actualBg)
       if (filled) {
         const p = predictedAt(t.prediction, r.dueAt)

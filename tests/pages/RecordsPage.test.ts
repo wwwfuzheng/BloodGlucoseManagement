@@ -257,7 +257,7 @@ describe('RecordsPage', () => {
     const t = occ[0]!.text()
     expect(t).toContain('午餐 13:09')
     expect(t).toContain('门冬 5 单位')
-    expect(t).toContain('血糖 7.5 上升')
+    expect(t).toContain('7.5 mmol/L 上升')
     expect(t).toContain('40 克（米饭）')
     expect(t).toContain('待复盘')
     expect(w.findAll('.record-row')).toHaveLength(0)
@@ -274,6 +274,31 @@ describe('RecordsPage', () => {
     expect(dialog.show).toHaveBeenLastCalledWith({ message: '确定删除这条记录吗？' })
     expect(await useRepository().listDoses(0, NOW + 1e9)).toHaveLength(0)
     expect(w.find('.occasion').text()).not.toContain('门冬')
+    expect(w.find('.occasion').text()).toContain('40 克')
+  })
+
+  it('hides an occasion whose records are all gone, and its review reading', async () => {
+    const pinia = await setup()
+    const d = at(4, 13, 9)
+    await useRepository().saveBg({ id: 'rv', time: d + 3 * 3600_000, value: 9, source: 'review' })
+    await useRepository().saveTrial({
+      id: 'gt', createdAt: d, doseId: 'nope', warnings: [], prediction: [{ t: d, bg: 7 }],
+      review: { dueAt: d + 3 * 3600_000, actualBg: 9 },
+    } as never)
+    const w = await mountPage(pinia)
+    expect(w.findAll('.occasion')).toHaveLength(0)
+    expect(w.text()).not.toContain('相关记录已删除')
+    expect(w.findAll('.day-title')).toHaveLength(0)
+  })
+
+  it('keeps a meal planned just after midnight in the occasion of the previous-day trial', async () => {
+    const pinia = await setup()
+    await useRepository().saveMeal({ id: 'em', time: at(3, 0, 20), items: [{ name: '米饭', portions: 1, carbs: 40 }], totalCarbs: 40, absorptionMin: 180 })
+    await useRepository().saveTrial({
+      id: 'et', createdAt: at(2, 23, 50), mealId: 'em', warnings: [], prediction: [{ t: at(2, 23, 50), bg: 7 }],
+    } as never)
+    const w = await mountPage(pinia) // loaded range starts Jan 3 00:00; the trial (Jan 2 23:50) is just before it
+    expect(w.findAll('.record-row')).toHaveLength(0)
     expect(w.find('.occasion').text()).toContain('40 克')
   })
 })
