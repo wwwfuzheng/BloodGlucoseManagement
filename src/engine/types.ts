@@ -18,5 +18,11 @@ export interface Targets { target: number; bandLow: number; bandHigh: number; hy
 export interface BasalHabit { insulinId: InsulinId; times: string[]; unitsPerDose: number }
 export interface BolusHabit { breakfast: number; lunch: number; dinner: number }
 export interface PredictionPoint { t: EpochMs; bg: number }
-export interface Prediction { points: PredictionPoint[]; min: PredictionPoint; max: PredictionPoint; eventual: number; horizonMin: number }
+export type ExerciseKind = 'walk' | 'jog'
+export interface ExerciseEvent { time: EpochMs; kind: ExerciseKind; durationMin: number }   // time = 开始
+export interface Prediction {
+  points: PredictionPoint[]; min: PredictionPoint; max: PredictionPoint; eventual: number; horizonMin: number
+  /** 运动在 eventual 时刻的累计影响（≤ 0）；没传运动时不出现 */
+  exerciseDelta?: number
+}
 export interface FoodPortion { name: string; unit: string; carbsPerPortion: number }

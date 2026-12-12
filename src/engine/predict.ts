@@ -1,10 +1,11 @@
 import type {
-  BasalHabit, DoseEvent, EpochMs, InsulinCatalog, MealEvent, Params, Prediction, PredictionPoint, Trend,
+  BasalHabit, DoseEvent, EpochMs, ExerciseEvent, InsulinCatalog, MealEvent, Params, Prediction, PredictionPoint, Trend,
 } from './types'
 import { durationMin, iobFraction } from './insulinCurve'
 import { absorbedFraction } from './carbs'
 import { momentumEffect } from './momentum'
 import { basalDeviationEffect } from './basal'
+import { exerciseEffectFn } from './exercise'
 
 const MIN = 60000
 
@@ -13,6 +14,7 @@ export interface PredictInput {
   doses: DoseEvent[]          // 只计入 role === 'bolus' 的剂量（含计划中的这一针）
   meals: MealEvent[]          // 含计划中的这一餐
   basal?: { habit: BasalHabit; doses: DoseEvent[] }  // 已含假定剂量（withAssumedBasal）；缺省时长效项为 0
+  exercise?: { events: ExerciseEvent[]; scale: number }  // 运动让胰岛素更有效；缺省时无运动项
 }
 
 export function predict(input: PredictInput): Prediction {
@@ -29,7 +31,18 @@ export function predict(input: PredictInput): Prediction {
     if (def.family === 'regular' && d.time + dur * MIN > now) display = 480
   }
   for (const m of meals) horizon = Math.max(horizon, (m.time - now) / MIN + m.absorptionMin)
+  for (const e of input.exercise?.events ?? []) {
+    const end = e.time + e.durationMin * MIN
+    if (end > now) horizon = Math.max(horizon, (end - now) / MIN + 60)
+  }
   const horizonMin = Math.ceil(horizon / 5 - 1e-9) * 5
+
+  const exFn = input.exercise
+    ? exerciseEffectFn({
+      events: input.exercise.events, scale: input.exercise.scale, catalog, isf: params.isf,
+      doses: [...boluses, ...(basal?.doses ?? [])], from: now, spanMin: Math.max(horizonMin, display),
+    })
+    : null
 
   const bgAt = (t: EpochMs): number => {
     let v = bg
@@ -44,6 +57,7 @@ export function predict(input: PredictInput): Prediction {
     }
     v += momentumEffect(trend, (t - now) / MIN)
     if (basal) v += basalDeviationEffect(basal.doses, basal.habit, catalog, params.isf, now, t)
+    if (exFn) v += exFn(t)
     return v
   }
 
@@ -59,5 +73,6 @@ export function predict(input: PredictInput): Prediction {
     if (p.bg < min.bg) min = p
     if (p.bg > max.bg) max = p
   }
-  return { points, min, max, eventual: bgAt(now + horizonMin * MIN), horizonMin }
+  return { points, min, max, eventual: bgAt(now + horizonMin * MIN), horizonMin,
+    ...(exFn ? { exerciseDelta: exFn(now + horizonMin * MIN) } : {}) }
 }
