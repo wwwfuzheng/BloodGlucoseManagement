@@ -166,9 +166,9 @@ const activeTab = computed(() => chartTab.value ?? (current.value ? 'bg' : 'insu
     <van-popup v-model:show="correct.show" position="bottom" round class="correct-sheet">
       <div class="correct-body">
         <h3>订正血糖</h3>
-        <label class="c-line">血糖<span class="c-field"><input v-model="correct.bgText" class="c-bg" inputmode="decimal"><span class="c-suffix">mmol/L</span></span></label>
-        <label class="c-line">时间<input v-model="correct.timeText" class="c-time" type="datetime-local"></label>
-        <div class="c-line">趋势<TrendPicker v-model="correct.trend" /></div>
+        <label class="c-line"><span class="c-label">血糖</span><span class="c-field"><input v-model="correct.bgText" class="c-bg" inputmode="decimal"><span class="c-suffix">mmol/L</span></span></label>
+        <label class="c-line"><span class="c-label">时间</span><input v-model="correct.timeText" class="c-time" type="datetime-local"></label>
+        <div class="c-line"><span class="c-label">趋势</span><TrendPicker v-model="correct.trend" /></div>
         <van-button block type="primary" class="c-save" :disabled="correct.saving" @click="saveCorrect">保存</van-button>
       </div>
     </van-popup>
@@ -191,6 +191,8 @@ const activeTab = computed(() => chartTab.value ?? (current.value ? 'bg' : 'insu
 .correct-body { padding: 16px 16px calc(12px + env(safe-area-inset-bottom)); }
 .correct-body h3 { margin: 0 0 8px; font-size: 18px; font-weight: 600; color: var(--c-text); }
 .c-line { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 10px 0; font-size: 15px; color: var(--c-text); }
+.c-label { white-space: nowrap; flex-shrink: 0; }
+.c-line .trend { flex: 1; min-width: 0; }
 .c-field { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; }
 .c-line input { flex: 1; min-width: 0; min-height: 44px; box-sizing: border-box; padding: 6px 8px; font-size: 16px; border: 1px solid var(--c-border); border-radius: 8px; background: var(--c-card); color: var(--c-text); }
 .c-suffix { font-size: 14px; color: var(--c-text-2); white-space: nowrap; }

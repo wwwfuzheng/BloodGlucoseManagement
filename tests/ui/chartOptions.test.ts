@@ -165,6 +165,7 @@ describe('curveChartOption', () => {
     const ev = o.series.find((s: any) => s.name === '事件')
     expect(ev.data).toEqual([[T0 - 60 * MIN, o.yAxis.min]])
     expect(ev.label.formatter({ dataIndex: 0 })).toBe('吃 45 克')
+    expect(ev.label.position).toBe('top')
     expect(ev.symbol).toBe('triangle'); expect(ev.labelLayout).toEqual({ hideOverlap: true })
     const first = o.series[0]
     expect(first.markArea.data.some((d: any) => d[0].itemStyle?.color === COLORS.exerciseFill && d[0].name === '走路')).toBe(true)

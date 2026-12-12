@@ -221,7 +221,7 @@ export function curveChartOption(a: {
     name: '事件', type: 'scatter', symbol: 'triangle', symbolSize: 8, itemStyle: { color: COLORS.text2 },
     data: a.markers.filter(m => inWin(m.t)).map(m => [m.t, yMin]),
     label: {
-      show: true, position: 'bottom', fontSize: 10, color: COLORS.text2,
+      show: true, position: 'top', distance: 2, fontSize: 10, color: COLORS.text2,
       formatter: (p: { dataIndex: number }) => a.markers.filter(m => inWin(m.t))[p.dataIndex]?.text ?? '',
     },
     labelLayout: { hideOverlap: true },
@@ -250,7 +250,7 @@ export function curveChartOption(a: {
 
   return {
     animation: false,
-    grid: { left: 44, right: 14, top: 30, bottom: 34 },
+    grid: { left: 44, right: 14, top: 30, bottom: 28 },
     tooltip: {
       trigger: 'axis',
       confine: true,
