@@ -88,6 +88,13 @@ describe('foods', () => {
       expect(get(id)!.absorptionMin, id).toBe(120)
     }
   })
+  it('sugary drinks warn that zero-sugar versions do not raise glucose', () => {
+    const hint = (id: string) => BUILTIN_FOODS.find(f => f.id === id)!.hint
+    for (const id of ['cola', 'sprite', 'sports-drink']) expect(hint(id), id).toContain('无糖')
+    expect(hint('cola')).toBe('要喝含糖的，零度、无糖的不能升血糖')
+    expect(hint('sprite')).toBe('要喝含糖的，零度、无糖的不能升血糖')
+    expect(hint('sports-drink')).toBe('电解质水多数无糖，要选含糖的')
+  })
   it('dishes and condiments are present and well-formed', () => {
     const dishes = BUILTIN_FOODS.filter(f => f.category === '菜')
     const condiments = BUILTIN_FOODS.filter(f => f.category === '调料')

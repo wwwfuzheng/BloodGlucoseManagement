@@ -554,6 +554,7 @@
     "absorptionMin": 60,
     "builtin": true,
     "category": "快速升糖",
+    "hint": "要喝含糖的，零度、无糖的不能升血糖",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/1367.html）：可口可乐 碳水化合物 10.7 g/100 g；份量按 330 g 计"
   },
   {
@@ -565,6 +566,7 @@
     "absorptionMin": 60,
     "builtin": true,
     "category": "快速升糖",
+    "hint": "要喝含糖的，零度、无糖的不能升血糖",
     "source": "包装标签：雪碧（清爽柠檬味汽水，330 毫升罐装，条码 6901939621202），碳水化合物 11.0 g/100 mL；份量按 330 mL 计"
   },
   {
@@ -576,6 +578,7 @@
     "absorptionMin": 60,
     "builtin": true,
     "category": "快速升糖",
+    "hint": "电解质水多数无糖，要选含糖的",
     "source": "包装标签：宝矿力水特（POCARI SWEAT，大塚制药官网营养标示，塑料瓶装），碳水化合物 6.2 g/100 mL；份量按 500 mL 计"
   },
   {
