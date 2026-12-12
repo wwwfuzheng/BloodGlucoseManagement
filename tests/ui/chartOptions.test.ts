@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { bgChartOption, insulinChartOption } from '../../src/ui/chartOptions'
+import { bgChartOption, curveChartOption, insulinChartOption } from '../../src/ui/chartOptions'
 import { DEFAULT_TARGETS } from '../../src/engine/params'
 import { COLORS } from '../../src/ui/colors'
 import { formatHHmm } from '../../src/engine/time'
+import { buildTimeline } from '../../src/engine/timeline'
+import { INSULINS } from '../../src/engine/insulins'
 
 const T0 = new Date(2026, 0, 5, 12, 0).getTime()
 const pts = [7, 6.25, 5, -3].map((bg, i) => ({ t: T0 + i * 5 * 60000, bg }))
@@ -69,5 +71,73 @@ describe('chartOptions', () => {
     expect(o.series.map((s: any) => s.itemStyle.color)).toEqual([COLORS.insulinBasal, COLORS.insulinBolus, COLORS.insulinBolus])
     expect(o.series[0].areaStyle.color).toBe(COLORS.insulinBasal)
     expect(o.series[2].lineStyle.type).toBe('dashed')
+  })
+})
+
+describe('curveChartOption', () => {
+  const MIN = 60000
+  const from = T0 - 720 * MIN, to = T0 + 360 * MIN
+  const build = (readings: { time: number; value: number }[], doses: any[] = []) => buildTimeline({
+    now: T0, readings, params: { icr: 10, isf: 2.5 }, catalog: INSULINS, doses, meals: [], exercises: [],
+    exerciseScale: 1, basalHabit: { insulinId: 'glargineU300', times: [], unitsPerDose: 0 },
+  }).segments
+  const two = () => build([{ time: T0 - 300 * MIN, value: 7 }, { time: T0 - 120 * MIN, value: 5.5 }])
+  const opt = (segments: any, extra: any = {}) =>
+    curveChartOption({ segments, now: T0, from, to, targets: DEFAULT_TARGETS, exercises: [], markers: [], ...extra }) as any
+
+  it('curve: solid past per segment, dashed future on the last, anchors labeled with the error', () => {
+    const o = opt(two())
+    const lines = o.series.filter((s: any) => s.type === 'line')
+    expect(lines.map((s: any) => [s.name, s.lineStyle.type])).toEqual([['推算', 'solid'], ['推算', 'solid'], ['推算（未来）', 'dashed']])
+    const dots = o.series.find((s: any) => s.name === '实测')
+    expect(dots.data).toEqual([[T0 - 300 * MIN, 7], [T0 - 120 * MIN, 5.5]])
+    expect(dots.data.map((_: unknown, i: number) => dots.label.formatter({ dataIndex: i }))).toEqual(['', '−1.5'])
+    expect(o.xAxis.min).toBe(from); expect(o.xAxis.max).toBe(to)
+  })
+  it('curve: a segment starting before the window is clipped', () => {
+    const o = opt(build([{ time: T0 - 1000 * MIN, value: 7 }]))
+    for (const s of o.series.filter((s: any) => s.type === 'line')) {
+      expect(s.data.length).toBeGreaterThan(0)
+      for (const [t] of s.data) expect(t).toBeGreaterThanOrEqual(from)
+    }
+    expect(o.series.find((s: any) => s.name === '实测').data).toEqual([])
+  })
+  it('curve: anchors clipped out of the window do not shift labels or tooltips', () => {
+    const o = opt(build([{ time: T0 - 1000 * MIN, value: 9 }, { time: T0 - 300 * MIN, value: 7 }, { time: T0 - 120 * MIN, value: 5.5 }]))
+    const dots = o.series.find((s: any) => s.name === '实测')
+    expect(dots.data).toEqual([[T0 - 300 * MIN, 7], [T0 - 120 * MIN, 5.5]])
+    expect(dots.label.formatter({ dataIndex: 1 })).toBe('−1.5')
+    expect(o.tooltip.formatter([{ seriesName: '实测', value: [T0 - 120 * MIN, 5.5], dataIndex: 1 }]))
+      .toBe(`${formatHHmm(T0 - 120 * MIN)}　实际 5.5（预测 7.0，差 −1.5）`)
+  })
+  it('curve: values below 2 are drawn at 2 and the tooltip says <2', () => {
+    const o = opt(build([{ time: T0 - 60 * MIN, value: 2.5 }], [{ time: T0 - 60 * MIN, insulinId: 'aspart', units: 6 }]))
+    const line = o.series.filter((s: any) => s.type === 'line').flatMap((s: any) => s.data)
+    expect(Math.min(...line.map((d: number[]) => d[1]))).toBe(2)
+    const low = line.find((d: number[]) => d[1] === 2)
+    expect(o.tooltip.formatter([{ seriesName: '推算（未来）', value: low, dataIndex: 0 }])).toBe(`${formatHHmm(low[0])}　约 <2`)
+  })
+  it('curve: tooltip on an anchor shows actual, predicted and the error', () => {
+    const o = opt(two())
+    expect(o.tooltip.formatter([{ seriesName: '实测', value: [T0 - 120 * MIN, 5.5], dataIndex: 1 }]))
+      .toBe(`${formatHHmm(T0 - 120 * MIN)}　实际 5.5（预测 7.0，差 −1.5）`)
+    expect(o.tooltip.formatter([{ seriesName: '实测', value: [T0 - 300 * MIN, 7], dataIndex: 0 }]))
+      .toBe(`${formatHHmm(T0 - 300 * MIN)}　实际 7.0`)
+    expect(o.tooltip.formatter([{ seriesName: '推算', value: [T0 - 200 * MIN, 7], dataIndex: 3 }]))
+      .toBe(`${formatHHmm(T0 - 200 * MIN)}　约 7.0`)
+  })
+  it('curve: markers sit on the bottom edge with their text; exercise and bands reused', () => {
+    const o = opt(two(), {
+      markers: [{ t: T0 - 60 * MIN, text: '吃 45 克' }],
+      exercises: [{ from: T0 - 90 * MIN, to: T0 - 30 * MIN, label: '走路' }],
+    })
+    const ev = o.series.find((s: any) => s.name === '事件')
+    expect(ev.data).toEqual([[T0 - 60 * MIN, o.yAxis.min]])
+    expect(ev.label.formatter({ dataIndex: 0 })).toBe('吃 45 克')
+    expect(ev.symbol).toBe('triangle'); expect(ev.labelLayout).toEqual({ hideOverlap: true })
+    const first = o.series[0]
+    expect(first.markArea.data.some((d: any) => d[0].itemStyle?.color === COLORS.exerciseFill && d[0].name === '走路')).toBe(true)
+    expect(first.markLine.data.find((d: any) => d.xAxis === T0).label.formatter).toBe('现在')
+    expect(first.markLine.data.some((d: any) => d.yAxis === DEFAULT_TARGETS.safeLow)).toBe(true)
   })
 })

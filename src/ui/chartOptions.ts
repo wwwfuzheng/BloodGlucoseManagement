@@ -1,4 +1,6 @@
 import type { EpochMs, PredictionPoint, Targets } from '../engine/types'
+import type { TimelineSegment } from '../engine/timeline'
+import { fmtError, type CurveMarker } from './curve'
 import { formatHHmm } from '../engine/time'
 import { COLORS } from './colors'
 
@@ -9,18 +11,24 @@ const FLOOR = 2
 const shown = (bg: number) => Math.max(FLOOR, bg)
 const label = (bg: number) => (bg < FLOOR ? '<2' : bg.toFixed(1))
 
-export function bgChartOption(
-  points: PredictionPoint[], targets: Targets, min: PredictionPoint,
-  exercises: { from: EpochMs; to: EpochMs; label: string }[] = [],
-) {
-  const x0 = points[0]?.t, x1 = points[points.length - 1]?.t
-  // 运动时段：浅色竖条；文字放在条内、顶边往下 16px，避开图顶的「现在」标签
-  const exerciseAreas = x0 === undefined || x1 === undefined ? [] : exercises
+type ExerciseSpan = { from: EpochMs; to: EpochMs; label: string }
+
+// 运动时段：浅色竖条；文字放在条内、顶边往下 16px，避开图顶的「现在」标签
+function exerciseMarkAreas(exercises: ExerciseSpan[], x0: EpochMs | undefined, x1: EpochMs | undefined) {
+  return x0 === undefined || x1 === undefined ? [] : exercises
     .filter(e => e.to > x0 && e.from < x1)
     .map(e => [
       { xAxis: Math.max(e.from, x0), name: e.label, itemStyle: { color: COLORS.exerciseFill }, label: { show: true, position: 'insideTop', distance: 16, fontSize: 11, color: COLORS.text2 } },
       { xAxis: Math.min(e.to, x1) },
     ])
+}
+
+export function bgChartOption(
+  points: PredictionPoint[], targets: Targets, min: PredictionPoint,
+  exercises: { from: EpochMs; to: EpochMs; label: string }[] = [],
+) {
+  const x0 = points[0]?.t, x1 = points[points.length - 1]?.t
+  const exerciseAreas = exerciseMarkAreas(exercises, x0, x1)
   const minShown = shown(min.bg)
   const yMin = Math.max(0, Math.floor(Math.min(minShown, targets.hypo) - 1))
   const yMax = Math.ceil(Math.max(targets.high, ...points.map(p => p.bg)) + 1)
@@ -113,5 +121,127 @@ export function insulinChartOption(series: Row[], plannedSeries: Row[] | undefin
       },
       ...(plannedSeries ? [area('计划中的这一针', COLORS.insulinBolus, extra, true)] : []),
     ],
+  }
+}
+
+export function curveChartOption(a: {
+  segments: TimelineSegment[]; now: EpochMs; from: EpochMs; to: EpochMs; targets: Targets
+  exercises: ExerciseSpan[]; markers: CurveMarker[]
+}) {
+  const { segments, now, from, to, targets } = a
+  const r2 = (x: number) => Math.round(x * 100) / 100
+  const inWin = (t: EpochMs) => t >= from && t <= to
+  const toData = (pts: { t: EpochMs; bg: number }[]) => pts.map(p => [p.t, r2(shown(p.bg))])
+  const lastIdx = segments.length - 1
+
+  // 线：每段一条实线（t ≤ now），最后一段再加一条虚线（t ≥ now）；窗口外的点裁掉
+  const lineDefs: { name: string; dashed: boolean; pts: { t: EpochMs; bg: number }[] }[] = []
+  segments.forEach((s, i) => {
+    const win = s.points.filter(p => inWin(p.t))
+    const past = win.filter(p => p.t <= now)
+    if (past.length) lineDefs.push({ name: '推算', dashed: false, pts: past })
+    if (i === lastIdx) {
+      const future = win.filter(p => p.t >= now)
+      if (future.length) lineDefs.push({ name: '推算（未来）', dashed: true, pts: future })
+    }
+  })
+
+  // 窗口内的实测点；dataIndex → 段下标
+  const anchorSeg: number[] = []
+  segments.forEach((s, i) => { if (inWin(s.anchor.time)) anchorSeg.push(i) })
+  const anchorData = anchorSeg.map(i => [segments[i]!.anchor.time, r2(shown(segments[i]!.anchor.value))])
+
+  const vals = [...lineDefs.flatMap(l => l.pts.map(p => shown(p.bg))), ...anchorSeg.map(i => shown(segments[i]!.anchor.value))]
+  const yMin = Math.max(0, Math.floor(Math.min(...vals, targets.hypo) - 1))
+  const yMax = Math.ceil(Math.max(targets.high, ...vals) + 1)
+
+  const marks = {
+    markArea: {
+      silent: true,
+      data: [
+        [{ yAxis: yMin, itemStyle: { color: 'rgba(229,72,77,0.12)' } }, { yAxis: targets.hypo }],
+        [{ yAxis: targets.hypo, itemStyle: { color: 'rgba(47,158,68,0.10)' } }, { yAxis: targets.high }],
+        ...exerciseMarkAreas(a.exercises, from, to),
+      ],
+    },
+    markLine: {
+      silent: true, symbol: 'none',
+      data: [
+        {
+          yAxis: targets.safeLow,
+          lineStyle: { color: COLORS.low, type: 'dashed' },
+          label: { formatter: `安全下限 ${targets.safeLow.toFixed(1)}`, position: 'insideStartTop', fontSize: 11, color: COLORS.lowText },
+        },
+        {
+          xAxis: now,
+          lineStyle: { color: COLORS.text3, type: 'solid' },
+          label: { formatter: '现在', position: 'end', fontSize: 11, color: COLORS.text2 },
+        },
+      ],
+    },
+  }
+
+  const lineSeries = lineDefs.map((l, i) => ({
+    name: l.name, type: 'line', showSymbol: false, smooth: true,
+    lineStyle: { width: 2.5, color: COLORS.primary, type: l.dashed ? 'dashed' : 'solid' },
+    itemStyle: { color: COLORS.primary },
+    data: toData(l.pts),
+    ...(i === 0 ? marks : {}),
+  }))
+  const prevLabeled = (segIdx: number) => {
+    const n = segments[segIdx - 1]?.next
+    return n && n.labeled ? n : undefined
+  }
+  const anchorSeries = {
+    name: '实测', type: 'scatter', symbolSize: 9, itemStyle: { color: COLORS.measured },
+    data: anchorData,
+    label: {
+      show: true, position: 'top', fontSize: 11, color: COLORS.text2,
+      formatter: (p: { dataIndex: number }) => {
+        const n = prevLabeled(anchorSeg[p.dataIndex] ?? -1)
+        return n ? fmtError(n.error) : ''
+      },
+    },
+    ...(lineSeries.length === 0 ? marks : {}),
+  }
+  const markerSeries = {
+    name: '事件', type: 'scatter', symbol: 'triangle', symbolSize: 8, itemStyle: { color: COLORS.text2 },
+    data: a.markers.filter(m => inWin(m.t)).map(m => [m.t, yMin]),
+    label: {
+      show: true, position: 'bottom', fontSize: 10, color: COLORS.text2,
+      formatter: (p: { dataIndex: number }) => a.markers.filter(m => inWin(m.t))[p.dataIndex]?.text ?? '',
+    },
+    labelLayout: { hideOverlap: true },
+  }
+
+  // 提示里的原始值（未抬到 2 的），按时间在各段里找
+  const rawAt = (t: EpochMs, shownV: number) => {
+    for (const s of segments) for (const p of s.points) if (p.t === t && shown(p.bg) === shownV) return p.bg
+    return shownV
+  }
+
+  return {
+    animation: false,
+    grid: { left: 44, right: 14, top: 30, bottom: 34 },
+    tooltip: {
+      trigger: 'axis',
+      confine: true,
+      formatter: (items: { seriesName: string; value: [number, number]; dataIndex: number }[]) => {
+        const dot = items.find(it => it.seriesName === '实测')
+        if (dot) {
+          const si = anchorSeg[dot.dataIndex]
+          const seg = si === undefined ? undefined : segments[si]
+          const actual = seg ? seg.anchor.value : dot.value[1]
+          const n = si === undefined ? undefined : prevLabeled(si)
+          const tail = n ? `（预测 ${label(n.predicted)}，差 ${fmtError(n.error)}）` : ''
+          return `${formatHHmm(dot.value[0])}　实际 ${label(actual)}${tail}`
+        }
+        const ln = items.find(it => it.seriesName === '推算' || it.seriesName === '推算（未来）') ?? items[0]!
+        return `${formatHHmm(ln.value[0])}　约 ${label(rawAt(ln.value[0], ln.value[1]))}`
+      },
+    },
+    xAxis: { type: 'time', min: from, max: to, axisLabel: { formatter: (v: number) => formatHHmm(v), hideOverlap: true }, splitLine: { show: false } },
+    yAxis: { type: 'value', name: 'mmol/L', nameTextStyle: { fontSize: 11 }, min: yMin, max: yMax, splitLine: { lineStyle: { type: 'dashed' } } },
+    series: [...lineSeries, anchorSeries, markerSeries],
   }
 }
