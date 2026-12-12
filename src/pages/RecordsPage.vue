@@ -6,13 +6,14 @@ import { formatHHmm, groupByLocalDay, localDateKey } from '../engine/time'
 import type { EpochMs, InsulinId } from '../engine/types'
 import { habitDoseFor } from '../engine/params'
 import { useRepository } from '../data/repo'
-import type { BgReading, DoseRecord, MealRecord } from '../data/schema'
+import type { BgReading, DoseRecord, MealRecord, TrialRecord } from '../data/schema'
 import { useProfileStore } from '../stores/profile'
 import { useRecordsStore } from '../stores/records'
 import PageHeader from '../components/ui/PageHeader.vue'
 import EmptyState from '../components/ui/EmptyState.vue'
 import { daySummary, type SummaryItem } from '../ui/daySummary'
 import { shortInsulinName } from '../ui/insulinLabel'
+import { buildOccasions, type Occasion, type Single } from '../ui/occasions'
 
 type Kind = 'dose' | 'meal' | 'bg'
 type Row =
@@ -26,6 +27,7 @@ const records = useRecordsStore()
 const PAGE_DAYS = 3
 const days = ref(PAGE_DAYS)
 const rows = ref<Row[]>([])
+const trials = ref<TrialRecord[]>([])
 let loadSeq = 0
 
 const startOfDay = (offset: number): EpochMs => {
@@ -38,8 +40,9 @@ async function loadVisible() {
   const repo = useRepository()
   const from = startOfDay(days.value - 1)
   const to = Math.max(startOfDay(-1), Date.now() + 60 * 60_000)
-  const [doses, meals, bg] = await Promise.all([repo.listDoses(from, to), repo.listMeals(from, to), repo.listBg(from, to)])
+  const [doses, meals, bg, allTrials] = await Promise.all([repo.listDoses(from, to), repo.listMeals(from, to), repo.listBg(from, to), repo.listTrials()])
   if (seq !== loadSeq) return
+  trials.value = allTrials.filter(t => t.createdAt >= from && t.createdAt < to)
   rows.value = [
     ...doses.map((rec): Row => ({ kind: 'dose', time: rec.time, id: rec.id, rec })),
     ...meals.map((rec): Row => ({ kind: 'meal', time: rec.time, id: rec.id, rec })),
@@ -58,11 +61,53 @@ function onRow(r: Row) {
   openEdit(r)
 }
 
-const groups = computed(() => groupByLocalDay(rows.value))
-function summaryOf(items: Row[]): string {
-  return daySummary(items.map((r): SummaryItem =>
-    r.kind === 'dose' ? { kind: 'dose', units: r.rec.units }
-      : r.kind === 'meal' ? { kind: 'meal', carbs: r.rec.totalCarbs } : { kind: 'bg' }))
+type Item = Occasion | Single
+const isBasal = (d: DoseRecord) => d.role === 'basal'
+const items = computed(() => buildOccasions({
+  doses: rows.value.flatMap(r => (r.kind === 'dose' ? [r.rec] : [])),
+  meals: rows.value.flatMap(r => (r.kind === 'meal' ? [r.rec] : [])),
+  bgs: rows.value.flatMap(r => (r.kind === 'bg' ? [r.rec] : [])),
+  trials: trials.value, now: Date.now(), isBasal,
+}))
+const groups = computed(() => groupByLocalDay(items.value))
+function summaryOf(list: Item[]): string {
+  const out: SummaryItem[] = []
+  for (const it of list) {
+    if (it.kind === 'single') {
+      const r = it.rec
+      out.push(it.type === 'dose' ? { kind: 'dose', units: (r as DoseRecord).units }
+        : it.type === 'meal' ? { kind: 'meal', carbs: (r as MealRecord).totalCarbs } : { kind: 'bg' })
+    } else {
+      if (it.dose) out.push({ kind: 'dose', units: it.dose.units })
+      if (it.meal) out.push({ kind: 'meal', carbs: it.meal.totalCarbs })
+      if (it.bg) out.push({ kind: 'bg' })
+      if (it.review?.actualBg !== undefined) out.push({ kind: 'bg' })
+    }
+  }
+  return daySummary(out)
+}
+const singleRow = (s: Single): Row => ({ kind: s.type, time: s.time, id: s.rec.id, rec: s.rec } as Row)
+const TREND_LABEL: Record<string, string> = { upFast: '快升', up: '上升', flat: '平稳', down: '下降', downFast: '快降' }
+const reviewHours = computed(() => (profile.profile?.reviewDelayMin ?? 180) / 60)
+const doseText = (d: DoseRecord) => `${INSULINS[d.insulinId] ? shortInsulinName(INSULINS[d.insulinId]) : d.insulinId} ${d.units} 单位`
+const mealText = (m: MealRecord) => {
+  const names = m.items.map(i => i.name).join('、')
+  return `${m.totalCarbs} 克${names ? `（${names}）` : ''}`
+}
+const bgText2 = (b: BgReading) => `血糖 ${b.value.toFixed(1)}${b.trend ? ' ' + (TREND_LABEL[b.trend] ?? '') : ''}`
+interface Part { key: string; text: string; row: Row }
+function partsOf(o: Occasion): Part[] {
+  const p: Part[] = []
+  if (o.bg) p.push({ key: 'bg', text: bgText2(o.bg), row: { kind: 'bg', time: o.bg.time, id: o.bg.id, rec: o.bg } })
+  if (o.dose) p.push({ key: 'dose', text: doseText(o.dose), row: { kind: 'dose', time: o.dose.time, id: o.dose.id, rec: o.dose } })
+  if (o.meal) p.push({ key: 'meal', text: mealText(o.meal), row: { kind: 'meal', time: o.meal.time, id: o.meal.id, rec: o.meal } })
+  return p
+}
+function reviewText(o: Occasion): string {
+  const r = o.review
+  if (!r || r.actualBg === undefined) return ''
+  const pred = r.predicted !== undefined ? `（预测 ${r.predicted.toFixed(1)}）` : ''
+  return `${reviewHours.value} 小时后实际 ${r.actualBg.toFixed(1)}${pred}`
 }
 const KIND_LABEL: Record<Kind, string> = { dose: '打针', meal: '吃饭', bg: '血糖' }
 const todayKey = computed(() => localDateKey(Date.now()))
@@ -132,6 +177,11 @@ function openEdit(r: Row) {
   else bgText.value = String(r.rec.value)
   show.value = true
 }
+async function removeFromForm() {
+  const e = editing.value
+  if (!e) return
+  if (await remove(e)) show.value = false
+}
 
 const num = (s: string) => (s.trim() === '' ? NaN : Number(s))
 
@@ -177,17 +227,19 @@ async function save() {
   }
 }
 
-async function remove(r: Row) {
+async function remove(r: Row): Promise<boolean> {
   try {
     await showConfirmDialog({ message: '确定删除这条记录吗？' })
-  } catch { return }
+  } catch { return false }
   try {
     if (r.kind === 'dose') await records.deleteDose(r.id)
     else if (r.kind === 'meal') await records.deleteMeal(r.id)
     else await records.deleteBg(r.id)
     await loadVisible()
+    return true
   } catch (err) {
     showFailToast(err instanceof Error ? err.message : '删除失败')
+    return false
   }
 }
 </script>
@@ -204,17 +256,31 @@ async function remove(r: Row) {
         <span class="day-date">{{ g.date }}<span v-if="g.date === todayKey">（今天）</span></span>
         <span class="day-sum">{{ summaryOf(g.items) }}</span>
       </h3>
-      <div class="day-card">
-        <van-swipe-cell v-for="r in g.items" :key="r.kind + r.id">
-          <van-cell class="record-row" :title="label(r)" :is-link="!readOnly(r)" @click="onRow(r)">
-            <template #icon><span class="badge" :class="'badge-' + r.kind">{{ KIND_LABEL[r.kind] }}</span></template>
-            <template v-if="readOnly(r)" #right-icon><van-tag plain type="primary">复盘</van-tag></template>
-          </van-cell>
-          <template v-if="!readOnly(r)" #right>
-            <van-button square type="danger" class="delete-btn" text="删除" @click="remove(r)" />
-          </template>
-        </van-swipe-cell>
-      </div>
+      <template v-for="it in g.items" :key="it.kind === 'occasion' ? 'o' + it.trialId : it.type + it.rec.id">
+        <div v-if="it.kind === 'occasion'" class="occasion day-card">
+          <div class="occ-title">{{ it.slot }} {{ formatHHmm(it.time) }}</div>
+          <div class="occ-items">
+            <template v-for="(p, i) in partsOf(it)" :key="p.key">
+              <span v-if="i > 0" class="sep">·</span>
+              <button type="button" class="occ-item" :class="'item-' + p.key" @click="openEdit(p.row)">{{ p.text }}</button>
+            </template>
+            <span v-if="partsOf(it).length === 0" class="occ-empty">相关记录已删除</span>
+          </div>
+          <div v-if="it.review && it.review.actualBg !== undefined" class="occ-review">{{ reviewText(it) }}</div>
+          <div v-else-if="it.review?.due" class="occ-review"><van-tag plain type="primary">待复盘</van-tag></div>
+        </div>
+        <div v-else class="day-card single-card">
+          <van-swipe-cell>
+            <van-cell class="record-row" :title="label(singleRow(it))" :is-link="!readOnly(singleRow(it))" @click="onRow(singleRow(it))">
+              <template #icon><span class="badge" :class="'badge-' + it.type">{{ KIND_LABEL[it.type] }}</span></template>
+              <template v-if="readOnly(singleRow(it))" #right-icon><van-tag plain type="primary">复盘</van-tag></template>
+            </van-cell>
+            <template v-if="!readOnly(singleRow(it))" #right>
+              <van-button square type="danger" class="delete-btn" text="删除" @click="remove(singleRow(it))" />
+            </template>
+          </van-swipe-cell>
+        </div>
+      </template>
     </section>
 
     <div class="more"><van-button size="small" class="more-btn" @click="loadMore">加载更早</van-button></div>
@@ -243,6 +309,7 @@ async function remove(r: Row) {
         <label v-else class="line">血糖<span class="field"><input v-model="bgText" class="f-bg" inputmode="decimal"><span class="suffix">mmol/L</span></span></label>
         <p v-if="formError" class="form-error" role="alert">{{ formError }}</p>
         <van-button block type="primary" class="save-btn" :disabled="saving" @click="save">保存</van-button>
+        <van-button v-if="editing" block plain type="danger" class="form-delete" @click="removeFromForm">删除</van-button>
       </div>
     </van-popup>
   </main>
@@ -252,7 +319,14 @@ async function remove(r: Row) {
 .add-btn { min-height: 44px; padding: 0 8px; border: 0; background: none; font-size: 16px; font-weight: 600; color: var(--c-primary); }
 .day-title { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 12px 0 6px; font-size: 14px; font-weight: 600; color: var(--c-text-2); }
 .day-sum { font-size: 13px; font-weight: 400; color: var(--c-text-2); text-align: right; }
-.day-card { background: var(--c-card); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow-card); }
+.day-card { background: var(--c-card); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow-card); margin-bottom: 8px; }
+.occasion { padding: 10px 14px; }
+.occ-title { font-size: 14px; font-weight: 600; color: var(--c-text-2); }
+.occ-items { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; }
+.occ-item { min-height: 44px; padding: 0 2px; border: 0; background: none; font-size: 15px; color: var(--c-text); text-align: left; }
+.sep, .occ-empty { font-size: 14px; color: var(--c-text-3); }
+.occ-review { padding-bottom: 4px; font-size: 13px; color: var(--c-text-2); }
+.form-delete { margin-top: 8px; min-height: 44px; }
 .record-row { min-height: 48px; align-items: center; font-size: 15px; color: var(--c-text); }
 .badge { align-self: center; margin-right: 8px; padding: 1px 8px; border-radius: 10px; font-size: 12px; white-space: nowrap; }
 .badge-dose { background: var(--c-primary-bg); color: var(--c-primary-text); }

@@ -234,4 +234,46 @@ describe('RecordsPage', () => {
     await w.find('.f-insulin').setValue('glargineU300')
     expect((w.find('.f-units').element as HTMLInputElement).value).toBe('8')
   })
+
+  async function seedOccasion() {
+    const repo = useRepository()
+    const t = at(4, 13, 9)
+    await repo.saveDose({ id: 'od', time: t, insulinId: 'aspart', units: 5, role: 'bolus', source: 'trial' })
+    await repo.saveMeal({ id: 'om', time: t + 30 * 60_000, items: [{ name: '米饭', portions: 1, carbs: 40 }], totalCarbs: 40, absorptionMin: 180 })
+    await repo.saveBg({ id: 'ob', time: t, value: 7.5, trend: 'up', source: 'trial' })
+    await repo.saveTrial({
+      id: 'ot', createdAt: t, doseId: 'od', mealId: 'om', bgId: 'ob', warnings: [],
+      prediction: [{ t, bg: 7.5 }, { t: t + 3 * 3600_000, bg: 8 }],
+      review: { dueAt: t + 3 * 3600_000 },
+    } as never)
+  }
+
+  it('renders one card per occasion with slot title and items', async () => {
+    const pinia = await setup()
+    await seedOccasion()
+    const w = await mountPage(pinia)
+    const occ = w.findAll('.occasion')
+    expect(occ).toHaveLength(1)
+    const t = occ[0]!.text()
+    expect(t).toContain('午餐 13:09')
+    expect(t).toContain('门冬 5 单位')
+    expect(t).toContain('血糖 7.5 上升')
+    expect(t).toContain('40 克（米饭）')
+    expect(t).toContain('待复盘')
+    expect(w.findAll('.record-row')).toHaveLength(0)
+  })
+
+  it('editing from a card opens the editor; delete button removes the record after confirm', async () => {
+    const pinia = await setup()
+    await seedOccasion()
+    const w = await mountPage(pinia)
+    await w.find('.occasion .item-dose').trigger('click')
+    expect((w.find('.f-units').element as HTMLInputElement).value).toBe('5')
+    await w.find('.form-delete').trigger('click')
+    await settle()
+    expect(dialog.show).toHaveBeenLastCalledWith({ message: '确定删除这条记录吗？' })
+    expect(await useRepository().listDoses(0, NOW + 1e9)).toHaveLength(0)
+    expect(w.find('.occasion').text()).not.toContain('门冬')
+    expect(w.find('.occasion').text()).toContain('40 克')
+  })
 })
