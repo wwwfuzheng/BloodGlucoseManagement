@@ -8,6 +8,8 @@ import { useRecordsStore } from '../stores/records'
 import { useTrialStore } from '../stores/trial'
 import TrendPicker from '../components/TrendPicker.vue'
 import FoodPicker from '../components/FoodPicker.vue'
+import EatForm, { type EatValue } from '../components/EatForm.vue'
+import { quickEquivalents } from '../ui/quickSugar'
 import BgChart from '../components/BgChart.vue'
 import InsulinChart from '../components/InsulinChart.vue'
 import BgInput from '../components/BgInput.vue'
@@ -248,6 +250,42 @@ async function onConfirm() {
     busy.value = false
   }
 }
+// 低血糖时记下吃了什么（同时记下当前血糖）
+const low = reactive({ show: false, timeText: '', key: 0, saving: false, bgSaved: false })
+const lowValue = ref<EatValue | undefined>()
+const quickFoods = computed(() => profile.allFoods.filter(f => f.category === '快速升糖'))
+const quickLine = computed(() => quickEquivalents(15, profile.allFoods))
+const pad2 = (n: number) => String(n).padStart(2, '0')
+const toLocalInput = (t: number) => {
+  const d = new Date(t)
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`
+}
+function openLow() {
+  low.timeText = toLocalInput(Date.now()); low.key++; low.bgSaved = false
+  lowValue.value = undefined
+  low.show = true
+}
+async function saveLow() {
+  const v = lowValue.value
+  const bg = trial.form.bg
+  if (low.saving || !v || bg === undefined) return
+  const time = new Date(low.timeText).getTime()
+  if (!Number.isFinite(time)) { showFailToast('请选择时间'); return }
+  low.saving = true
+  try {
+    const now = Date.now()
+    // 血糖只记一次：血糖那步失败后重试，不再重复记这一餐
+    if (!low.bgSaved) await records.addMeal({ time, ...v }, now)
+    low.bgSaved = true
+    await records.addBg({ time: now, value: bg, trend: trial.form.trend, source: 'manual' }, now)
+    low.show = false
+    showSuccessToast('已记录，15 分钟后复测')
+  } catch (err) {
+    showFailToast(err instanceof Error ? err.message : '保存失败，请重试')
+  } finally {
+    low.saving = false
+  }
+}
 const fmtHours = (min: number) => String(Math.round(min / 60 * 2) / 2)
 const deviation = computed(() => {
   const r = ok.value
@@ -363,6 +401,8 @@ const deviation = computed(() => {
     <!-- 当前低血糖的拦截不依赖历史记录：读取失败时也要显示 -->
     <section v-if="result.status === 'blocked'" class="card">
       <WarningList :warnings="blockMessages" />
+      <div v-if="quickLine" class="quick-line">15 克快糖约等于：{{ quickLine }}</div>
+      <van-button block plain type="primary" class="low-btn" @click="openLow">记一下吃了什么</van-button>
       <div class="foot">预测仅供参考，不能替代医生建议</div>
     </section>
 
@@ -399,6 +439,19 @@ const deviation = computed(() => {
       >确认并记录</van-button>
     </div>
 
+    <van-popup v-model:show="low.show" position="bottom" round class="low-sheet">
+      <div class="low-body">
+        <h3>记一下吃了什么</h3>
+        <label class="low-line">时间<input v-model="low.timeText" class="low-time" type="datetime-local"></label>
+        <EatForm
+          :key="low.key" :foods="profile.allFoods" :quick="quickFoods" :grams-absorption-min="60" :initial="{ items: [] }"
+          @change="v => (lowValue = v)"
+        />
+        <div v-if="trial.form.bg !== undefined" class="hint">会同时记下当前血糖 {{ trial.form.bg.toFixed(1) }}</div>
+        <van-button block type="primary" class="low-save" :disabled="!lowValue || low.saving" @click="saveLow">记录</van-button>
+      </div>
+    </van-popup>
+
     <van-action-sheet
       :show="sheet.show" :actions="sheet.actions" description="还没填准备吃的食物" cancel-text="返回填写"
       :close-on-click-action="false" @select="(a: { value: NoFoodChoice }) => settleSheet(a.value)"
@@ -424,6 +477,13 @@ const deviation = computed(() => {
 .iob { padding: 4px 0; color: var(--c-primary); font-size: 14px; }
 .hint { padding: 4px 0 8px; color: var(--c-text-2); }
 .slow-cue { padding: 0 0 8px; font-size: 13px; color: var(--c-text-2); }
+.quick-line { padding: 4px 0 8px; font-size: 15px; color: var(--c-text); }
+.low-btn { min-height: 44px; margin-bottom: 8px; }
+.low-body { padding: 16px; }
+.low-body h3 { margin: 0 0 8px; font-size: 18px; font-weight: 600; color: var(--c-text); }
+.low-line { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 10px 0; font-size: 15px; color: var(--c-text); }
+.low-line input { flex: 1; min-width: 0; min-height: 44px; box-sizing: border-box; padding: 6px 8px; font-size: 16px; border: 1px solid var(--c-border); border-radius: 8px; background: var(--c-card); color: var(--c-text); }
+.low-save { margin-top: 12px; min-height: 44px; }
 .foot { font-size: 12px; color: var(--c-text-3); padding-bottom: 8px; }
 .ios-banner { background: var(--c-hypo-bg); color: var(--c-hypo-text); border: 1px solid var(--c-hypo-border); border-radius: 8px; padding: 8px 12px; margin-bottom: 12px; font-size: 14px; }
 .dev { background: var(--c-high-bg); color: var(--c-high-text); border: 1px solid var(--c-high-border); border-radius: 8px; padding: 10px 12px; margin: 12px 0; font-size: 15px; }

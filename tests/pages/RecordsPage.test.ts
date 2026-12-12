@@ -356,3 +356,42 @@ describe('RecordsPage', () => {
     expect(w.find('.occasion').text()).toContain('40 克')
   })
 })
+
+describe('RecordsPage eat form', () => {
+  it('补记 吃东西 can pick foods', async () => {
+    const pinia = await setup()
+    const w = await mountPage(pinia)
+    await btn(w, '补记')!.trigger('click')
+    await btn(w, '吃东西')!.trigger('click')
+    await w.findAll('.seg button').find(b => b.text() === '选食物')!.trigger('click')
+    await w.find('.record-form input[type="search"]').setValue('可乐')
+    await w.findAll('button.match').find(b => b.text().includes('可乐'))!.trigger('click')
+    await btn(w, '保存')!.trigger('click')
+    await vi.waitFor(async () => expect(await useRepository().listMeals(0, NOW + 1e9)).toHaveLength(1), { timeout: 5000 })
+    const m = (await useRepository().listMeals(0, NOW + 1e9))[0]
+    expect(m.items[0].foodId).toBe('cola')
+    expect(m.absorptionMin).toBeCloseTo(60, 6)
+  })
+
+  it('editing a meal whose food was deleted opens in grams mode', async () => {
+    const pinia = await setup()
+    await useRepository().saveMeal({ id: 'm1', time: at(5, 8, 10), items: [{ foodId: 'gone', name: '没了的食物', portions: 1, carbs: 33 }], totalCarbs: 33, absorptionMin: 120 })
+    const w = await mountPage(pinia)
+    await w.find('.occ-item, .record-row').trigger('click')
+    expect((w.find('.f-carbs').element as HTMLInputElement).value).toBe('33')
+    await btn(w, '保存')!.trigger('click')
+    await vi.waitFor(async () => expect((await useRepository().listMeals(0, NOW + 1e9))[0].time).toBe(at(5, 8, 10)), { timeout: 5000 })
+    const m = (await useRepository().listMeals(0, NOW + 1e9))[0]
+    expect(m.items[0].name).toBe('没了的食物')
+    expect(m.absorptionMin).toBe(120)
+  })
+
+  it('editing a meal of known foods opens in food mode', async () => {
+    const pinia = await setup()
+    await useRepository().saveMeal({ id: 'm1', time: at(5, 8, 10), items: [{ foodId: 'cola', name: '可乐', portions: 1, carbs: 35.3 }], totalCarbs: 35.3, absorptionMin: 60 })
+    const w = await mountPage(pinia)
+    await w.find('.occ-item, .record-row').trigger('click')
+    expect(w.find('.f-carbs').exists()).toBe(false)
+    expect(w.find('.record-form').text()).toContain('可乐')
+  })
+})

@@ -11,6 +11,8 @@ import { useProfileStore } from '../stores/profile'
 import { useRecordsStore } from '../stores/records'
 import PageHeader from '../components/ui/PageHeader.vue'
 import EmptyState from '../components/ui/EmptyState.vue'
+import EatForm, { type EatValue } from '../components/EatForm.vue'
+import type { Food } from '../data/schema'
 import { daySummary, type SummaryItem } from '../ui/daySummary'
 import { shortInsulinName } from '../ui/insulinLabel'
 import { buildOccasions, type Occasion, type Single } from '../ui/occasions'
@@ -147,7 +149,9 @@ const kind = ref<Kind>('dose')
 const timeText = ref('')
 const insulinId = ref<InsulinId>('aspart')
 const unitsText = ref('')
-const carbsText = ref('')
+const eatValue = ref<EatValue | undefined>()
+const eatKey = ref(0) // 每次打开表单重建 EatForm
+const eatInitial = ref<{ items: { food: Food; portions: number }[] } | { grams: number } | undefined>()
 const bgText = ref('')
 const exKind = ref<ExerciseRecord['kind']>('walk')
 const durationText = ref('30')
@@ -164,7 +168,8 @@ const insulinOptions = computed(() => {
 function resetForm() {
   timeText.value = toLocalInput(Date.now())
   insulinId.value = profile.profile?.bolusInsulinId ?? 'aspart'
-  unitsText.value = ''; carbsText.value = ''; bgText.value = ''
+  unitsText.value = ''; bgText.value = ''
+  eatValue.value = undefined; eatInitial.value = undefined; eatKey.value++
   exKind.value = 'walk'; durationText.value = '30'
   formError.value = ''
   unitsTouched.value = false
@@ -189,7 +194,13 @@ function openEdit(r: Row) {
   resetForm()
   timeText.value = toLocalInput(r.time)
   if (r.kind === 'dose') { insulinId.value = r.rec.insulinId; unitsText.value = String(r.rec.units) }
-  else if (r.kind === 'meal') carbsText.value = String(r.rec.totalCarbs)
+  else if (r.kind === 'meal') {
+    const all = profile.allFoods
+    const picked = r.rec.items.map(i => ({ food: all.find(f => f.id === i.foodId), portions: i.portions }))
+    if (picked.length > 0 && r.rec.items.every(i => i.foodId) && picked.every(p => p.food)) {
+      eatInitial.value = { items: picked as { food: Food; portions: number }[] }
+    } else eatInitial.value = { grams: r.rec.totalCarbs }
+  }
   else if (r.kind === 'exercise') { exKind.value = r.rec.kind; durationText.value = String(r.rec.durationMin) }
   else bgText.value = String(r.rec.value)
   show.value = true
@@ -222,12 +233,17 @@ async function save() {
       if (e?.kind === 'dose') await records.updateDose({ ...e.rec, time, insulinId: insulinId.value, units, role }, now)
       else await records.addDose({ time, insulinId: insulinId.value, units, role, source: 'manual' }, now)
     } else if (kind.value === 'meal') {
-      const carbs = num(carbsText.value)
+      const v = eatValue.value
+      if (!v) { formError.value = '请填写碳水克数或选择食物'; showFailToast(formError.value); return }
       if (e?.kind === 'meal') {
-        const items = carbs === e.rec.totalCarbs ? e.rec.items : [{ name: '手动记录', portions: 1, carbs }]
-        await records.updateMeal({ ...e.rec, time, totalCarbs: carbs, items }, now)
+        // 以克数打开：保留原来的吸收时间；克数没改时连明细一起保留
+        const fromGrams = !!eatInitial.value && 'grams' in eatInitial.value
+        const next = fromGrams
+          ? (v.totalCarbs === e.rec.totalCarbs ? { items: e.rec.items, totalCarbs: e.rec.totalCarbs } : { ...v, absorptionMin: e.rec.absorptionMin })
+          : v
+        await records.updateMeal({ ...e.rec, time, ...next }, now)
       } else {
-        await records.addMeal({ time, items: [{ name: '手动记录', portions: 1, carbs }], totalCarbs: carbs, absorptionMin: 180 }, now)
+        await records.addMeal({ time, ...v }, now)
       }
     } else if (kind.value === 'exercise') {
       const durationMin = num(durationText.value)
@@ -326,7 +342,7 @@ async function remove(r: Row): Promise<boolean> {
           </label>
           <label class="line">剂量<span class="field"><input v-model="unitsText" class="f-units" @input="unitsTouched = true" inputmode="decimal"><span class="suffix">单位</span></span></label>
         </template>
-        <label v-else-if="kind === 'meal'" class="line">碳水<span class="field"><input v-model="carbsText" class="f-carbs" inputmode="decimal"><span class="suffix">克</span></span></label>
+        <EatForm v-else-if="kind === 'meal'" :key="eatKey" :foods="profile.allFoods" :initial="eatInitial" @change="v => (eatValue = v)" />
         <template v-else-if="kind === 'exercise'">
           <div class="line">方式
             <span class="ex-kinds">
