@@ -216,12 +216,10 @@ describe('runTrial', () => {
     expect(runTrial({ ...form, bg: 8, exercise: { ...jog30, durationMin: 200 } }, ctx)).toEqual({ status: 'invalid', errors: ['运动时长应在 5–180 分钟之间'] })
   })
   it('a planned bolus with exercise gets a lower dose advice', () => {
-    const a = runTrial({ ...form, bg: 9, carbs: 60 }, ctx)
-    const b = runTrial({ ...form, bg: 9, carbs: 60, exercise: jog30 }, ctx)
-    expect(a.status === 'ok' && b.status === 'ok').toBe(true)
-    if (a.status === 'ok' && b.status === 'ok') {
-      expect(a.doseAdvice?.kind).toBe('range'); expect(b.doseAdvice?.kind).toBe('range')
-      if (a.doseAdvice?.kind === 'range' && b.doseAdvice?.kind === 'range') expect(b.doseAdvice.high).toBeLessThan(a.doseAdvice.high)
-    }
+    const a = runTrial({ ...form, bg: 8, units: 4, carbs: 60 }, ctx)
+    const b = runTrial({ ...form, bg: 8, units: 4, carbs: 60, exercise: jog30 }, ctx)
+    if (a.status !== 'ok' || b.status !== 'ok') throw new Error('expected ok')
+    if (a.doseAdvice?.kind !== 'range' || b.doseAdvice?.kind !== 'range') throw new Error('expected range advice')
+    expect(b.doseAdvice.high).toBeLessThan(a.doseAdvice.high)
   })
 })
