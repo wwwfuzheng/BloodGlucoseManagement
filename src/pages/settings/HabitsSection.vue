@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { showFailToast } from 'vant'
 import { checkMaxBolus } from '../../engine/bounds'
 import { INSULINS } from '../../engine/insulins'
 import type { InsulinId } from '../../engine/types'
 import { useProfileStore } from '../../stores/profile'
+import type { Profile } from '../../data/schema'
 import { insLabel, msg, parse, saved } from './shared'
 
 const store = useProfileStore()
@@ -41,6 +42,16 @@ async function saveHabits() {
     }
     // undefined weightKg is dropped by the store's JSON round trip, i.e. cleared
     await store.updateProfile({ ...patch, weightKg: w })
+    saved()
+  } catch (e) { showFailToast(msg(e, '保存失败')) }
+}
+const levels: { id: NonNullable<Profile['exerciseLevel']>; label: string }[] = [
+  { id: 'low', label: '偏小' }, { id: 'normal', label: '一般' }, { id: 'high', label: '偏大' },
+]
+const exerciseLevel = computed(() => store.profile?.exerciseLevel ?? 'normal')
+async function setLevel(id: NonNullable<Profile['exerciseLevel']>) {
+  try {
+    await store.updateProfile({ exerciseLevel: id })
     saved()
   } catch (e) { showFailToast(msg(e, '保存失败')) }
 }
@@ -82,6 +93,11 @@ onMounted(() => {
       <van-radio :name="1" class="opt">1 单位</van-radio>
       <van-radio :name="0.5" class="opt">0.5 单位</van-radio>
     </van-radio-group>
+    <h3>运动</h3>
+    <div class="seg">
+      <button v-for="l in levels" :key="l.id" type="button" :class="{ on: exerciseLevel === l.id }" @click="setLevel(l.id)">{{ l.label }}</button>
+    </div>
+    <p class="hint">运动后实际血糖总比预测低，就选偏大；总比预测高，就选偏小。</p>
     <van-button class="save" type="primary" block @click="saveHabits">保存用药与习惯</van-button>
   </div>
 </template>
@@ -89,5 +105,9 @@ onMounted(() => {
 <style scoped>
 .opt { padding: 10px 0; font-size: 16px; }
 .save { margin-top: 12px; }
+.seg { display: flex; border: 1px solid var(--c-primary); border-radius: 8px; overflow: hidden; margin: 4px 0 8px; }
+.seg button { flex: 1; min-height: 44px; border: 0; background: var(--c-card); color: var(--c-primary); padding: 0 12px; font-size: 14px; }
+.seg button.on { background: var(--c-primary); color: var(--c-card); }
+.hint { margin: 0; font-size: 13px; color: var(--c-text-2); }
 h3 { margin: 12px 0 4px; font-size: 15px; }
 </style>

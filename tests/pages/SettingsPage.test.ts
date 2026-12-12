@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
+import { createPinia, getActivePinia, setActivePinia } from 'pinia'
 import Vant from 'vant'
 import { setRepository, useRepository } from '../../src/data/repo'
 import { buildBackup } from '../../src/data/backup'
@@ -499,5 +499,19 @@ describe('SettingsPage', () => {
     const css = readFileSync('src/pages/SettingsPage.vue', 'utf8')
     expect(css).toMatch(/\.van-collapse-item__title--expanded\)\s*\{[^}]*background/)
     expect(css).toMatch(/\.van-collapse-item__content\)\s*\{[^}]*background/)
+  })
+  it('exercise effect setting saves and reloads', async () => {
+    const { w, profile } = await setup()
+    await open(w, '用药与习惯')
+    expect(btn(w, '一般').classes()).toContain('on')
+    await click(w, '偏大')
+    expect(profile.profile?.exerciseLevel).toBe('high')
+    expect(profile.exerciseScale).toBe(1.5)
+    expect(ui.success).toHaveBeenCalled()
+    const w2 = mount(SettingsPage, { global: { plugins: [getActivePinia()!, createAppRouter(), Vant] } })
+    await settle()
+    await open(w2, '用药与习惯')
+    expect(btn(w2, '偏大').classes()).toContain('on')
+    expect(btn(w2, '一般').classes()).not.toContain('on')
   })
 })
