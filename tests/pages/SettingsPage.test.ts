@@ -388,6 +388,25 @@ describe('SettingsPage', () => {
     expect(names.some(n => n.startsWith('纯牛奶'))).toBe(false)
   })
 
+  it('staples popup keeps already-selected non-主食 staples visible and untickable', async () => {
+    const { w, profile } = await setup()
+    const base = { unit: '份', portionDesc: '每份', carbsPerPortion: 10, absorptionMin: 180 as const, builtin: false }
+    await useRepository().saveFood({ ...base, id: 'old', name: '旧主食' })
+    await useRepository().saveFood({ ...base, id: 'fr', name: '怪水果', category: '水果' })
+    await useRepository().saveFood({ ...base, id: 'other', name: '没选的水果', category: '水果' })
+    await profile.reloadFoods()
+    await profile.updateProfile({ stapleFoodIds: ['old', 'fr'] })
+    await open(w, '食物')
+    await click(w, '修改')
+    const boxes = () => w.findAll('.van-checkbox').map(c => c.text())
+    expect(boxes()).toContain('旧主食'); expect(boxes()).toContain('怪水果'); expect(boxes()).not.toContain('没选的水果')
+    for (const n of ['旧主食', '怪水果'])
+      await w.findAll('.van-checkbox').find(c => c.text() === n)!.trigger('click')
+    await settle()
+    await click(w, '完成')
+    expect(profile.profile!.stapleFoodIds).toEqual([])
+  })
+
   it('unsaved curve edits survive saving another group', async () => {
     const { w } = await setup()
     await open(w, '高级：胰岛素曲线')

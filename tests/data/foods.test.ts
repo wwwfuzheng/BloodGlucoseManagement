@@ -59,4 +59,9 @@ describe('foods', () => {
   it('every builtin food has a category', () => {
     for (const f of BUILTIN_FOODS) expect(['主食', '菜', '水果', '奶', '零食', '调料'], f.id).toContain(f.category)
   })
+  it('builtin rich flags are pinned', () => {
+    const rich = BUILTIN_FOODS.filter(f => f.rich).map(f => f.id).sort()
+    expect(rich).toEqual(['baozi-pork', 'baozi-sanxian', 'croissant', 'instant-noodles', 'jiaozi-pork-cabbage', 'potato-chips', 'spring-roll', 'youbing', 'youtiao'])
+    expect(BUILTIN_FOODS.find(f => f.id === 'rice')!.rich).toBeUndefined()
+  })
 })

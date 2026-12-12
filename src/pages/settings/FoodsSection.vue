@@ -16,7 +16,8 @@ const draft = ref<string[]>([])
 const search = ref('')
 const shown = computed(() => {
   const q = search.value.trim()
-  const staplesOnly = store.allFoods.filter(f => f.category === '主食')
+  // 已选的常吃食物（含旧的无分类自定义食物）也要列出，才能取消勾选
+  const staplesOnly = store.allFoods.filter(f => f.category === '主食' || draft.value.includes(f.id) || staples.value.includes(f.id))
   return q === '' ? staplesOnly : staplesOnly.filter(f => f.name.includes(q))
 })
 function openPopup() { draft.value = [...staples.value]; search.value = ''; popup.value = true }

@@ -10,7 +10,7 @@ const query = ref('')
 const matches = computed(() => {
   const q = query.value.trim()
   if (!q) return []
-  return props.foods.filter(f => f.name.includes(q)).slice(0, 8)
+  return props.foods.filter(f => f.name.includes(q))
 })
 const ORDER = ['主食', '菜', '调料', '水果', '奶', '零食', '其他']
 const groups = computed(() => {
@@ -19,7 +19,8 @@ const groups = computed(() => {
     const c = f.category ?? '其他'
     map.set(c, [...(map.get(c) ?? []), f])
   }
-  return ORDER.filter(c => map.has(c)).map(c => ({ name: c, foods: map.get(c)! }))
+  // 每组最多 6 条，避免某一类把其他类挤掉
+  return ORDER.filter(c => map.has(c)).map(c => ({ name: c, foods: map.get(c)!.slice(0, 6) }))
 })
 function add(food: Food) {
   const existing = props.modelValue.find(i => i.food.id === food.id)
@@ -43,7 +44,7 @@ function remove(index: number) {
     <van-search v-model="query" placeholder="搜索食物，如 米饭" shape="round" :clearable="true" />
     <div v-if="matches.length" class="matches">
       <template v-for="g in groups" :key="g.name">
-        <div class="group-head">{{ g.name }}</div>
+        <div class="group-head" role="heading" aria-level="3">{{ g.name }}</div>
         <button v-for="f in g.foods" :key="f.id" type="button" class="match" @click="add(f)">
           {{ f.name }}<small>{{ f.portionDesc }}</small>
         </button>

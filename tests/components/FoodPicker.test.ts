@@ -19,10 +19,21 @@ describe('FoodPicker', () => {
     const w = mount_()
     await w.find('input').setValue('甲')
     const heads = w.findAll('.group-head').map(h => h.text())
+    expect(w.findAll('.group-head').every(h => h.attributes('role') === 'heading' && h.attributes('aria-level') === '3')).toBe(true)
     expect(heads).toEqual(['主食', '菜', '水果', '其他'])
     const sweet = mk('s', '红烧肉', { category: '菜', hint: '含糖，餐后可能偏高' })
     const w2 = mount_([{ food: sweet, portions: 1 }])
     expect(w2.find('.hint').text()).toBe('含糖，餐后可能偏高')
     expect(mount_([{ food: foods[0], portions: 1 }]).find('.hint').exists()).toBe(false)
+  })
+  it('a broad query shows every group, not just the first category', async () => {
+    const many = [
+      ...Array.from({ length: 12 }, (_, i) => mk(`m${i}`, `菜${i}`, { category: '菜' })),
+      ...Array.from({ length: 3 }, (_, i) => mk(`s${i}`, `菜主食${i}`, { category: '主食' })),
+    ]
+    const w = mount(FoodPicker, { props: { foods: many, modelValue: [] }, global: { plugins: [Vant] } })
+    await w.find('input').setValue('菜')
+    expect(w.findAll('.group-head').map(h => h.text())).toEqual(['主食', '菜'])
+    expect(w.findAll('.match').length).toBe(9)
   })
 })
