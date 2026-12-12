@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { bgChartOption, insulinChartOption } from '../../src/ui/chartOptions'
 import { DEFAULT_TARGETS } from '../../src/engine/params'
+import { COLORS } from '../../src/ui/colors'
 import { formatHHmm } from '../../src/engine/time'
 
 const T0 = new Date(2026, 0, 5, 12, 0).getTime()
@@ -16,6 +17,12 @@ describe('chartOptions', () => {
     const lines = o.series[0].markLine.data
     expect(lines.some((d: any) => d.yAxis === 5.0)).toBe(true)
     expect(lines.some((d: any) => d.xAxis === pts[0].t)).toBe(true)
+    const safe = lines.find((d: any) => d.yAxis === 5.0)
+    expect(safe.label).toMatchObject({ formatter: '安全下限 5.0', position: 'insideStartTop', color: COLORS.lowText })
+    expect(safe.lineStyle).toMatchObject({ type: 'dashed', color: COLORS.low })
+    const nowL = lines.find((d: any) => d.xAxis === pts[0].t)
+    expect(nowL.label).toMatchObject({ formatter: '现在', position: 'end', color: COLORS.text2 })
+    expect(nowL.lineStyle.type).toBe('solid')
     expect(o.yAxis.name).toBe('mmol/L')
     expect(o.tooltip.confine).toBe(true)
     expect(o.tooltip.formatter([{ value: [pts[1].t, 6.25], dataIndex: 1 }])).toBe(`${formatHHmm(pts[1].t)}　预计 6.3`)
@@ -37,6 +44,11 @@ describe('chartOptions', () => {
     expect(o.tooltip.formatter(paramsAt(o, 1))).toBe(`${formatHHmm(rows[1].t)}　长效 0.83　短效 1.20　这一针 0.50`)
     const z = insulinChartOption([{ t: T0, basalUph: 0, bolusUph: 0 }], undefined, T0) as any
     expect(z.tooltip.formatter(paramsAt(z, 0))).toBe(`${formatHHmm(T0)}　无`)
-    expect(o.series[1].markLine.label.position).toBe('insideEndTop')
+    const ml = o.series[1].markLine
+    expect(ml.label).toMatchObject({ formatter: '现在', position: 'end', color: COLORS.text2 })
+    expect(o.legend.icon).toBe('roundRect')
+    expect(o.series.map((s: any) => s.itemStyle.color)).toEqual([COLORS.insulinBasal, COLORS.insulinBolus, COLORS.insulinBolus])
+    expect(o.series[0].areaStyle.color).toBe(COLORS.insulinBasal)
+    expect(o.series[2].lineStyle.type).toBe('dashed')
   })
 })

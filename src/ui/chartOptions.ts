@@ -15,7 +15,7 @@ export function bgChartOption(points: PredictionPoint[], targets: Targets, min: 
   const yMax = Math.ceil(Math.max(targets.high, ...points.map(p => p.bg)) + 1)
   return {
     animation: false,
-    grid: { left: 44, right: 14, top: 22, bottom: 28 },
+    grid: { left: 44, right: 14, top: 30, bottom: 28 },
     tooltip: {
       trigger: 'axis',
       confine: true,
@@ -42,12 +42,12 @@ export function bgChartOption(points: PredictionPoint[], targets: Targets, min: 
           {
             yAxis: targets.safeLow,
             lineStyle: { color: COLORS.low, type: 'dashed' },
-            label: { formatter: `安全下限 ${targets.safeLow.toFixed(1)}`, position: 'insideEndTop', fontSize: 11, color: COLORS.lowText },
+            label: { formatter: `安全下限 ${targets.safeLow.toFixed(1)}`, position: 'insideStartTop', fontSize: 11, color: COLORS.lowText },
           },
           {
             xAxis: points[0]?.t,
             lineStyle: { color: COLORS.text3, type: 'solid' },
-            label: { formatter: '现在', position: 'insideEndTop', fontSize: 11, color: COLORS.text2 },
+            label: { formatter: '现在', position: 'end', fontSize: 11, color: COLORS.text2 },
           },
         ],
       },
@@ -69,14 +69,15 @@ export function insulinChartOption(series: Row[], plannedSeries: Row[] | undefin
   }) : []
   const area = (name: string, color: string, data: number[], dashed = false) => ({
     name, type: 'line', stack: 'u', showSymbol: false, smooth: false,
+    itemStyle: { color },
     lineStyle: { width: dashed ? 1.5 : 0, type: dashed ? 'dashed' : 'solid', color },
     areaStyle: { color, opacity: dashed ? 0.15 : 0.45 },
     data: series.map((p, i) => [p.t, r3(data[i] ?? 0)]),
   })
   return {
     animation: false,
-    grid: { left: 44, right: 14, top: 28, bottom: 52 },
-    legend: { bottom: 0, itemWidth: 14, textStyle: { fontSize: 12 } },
+    grid: { left: 44, right: 14, top: 34, bottom: 52 },
+    legend: { bottom: 0, icon: 'roundRect', itemWidth: 14, textStyle: { fontSize: 12 } },
     tooltip: {
       trigger: 'axis',
       confine: true,
@@ -90,15 +91,15 @@ export function insulinChartOption(series: Row[], plannedSeries: Row[] | undefin
     xAxis: { type: 'time', axisLabel: { formatter: (v: number) => formatHHmm(v), hideOverlap: true }, splitLine: { show: false } },
     yAxis: { type: 'value', name: '单位/小时', nameTextStyle: { fontSize: 11 }, splitLine: { lineStyle: { type: 'dashed' } } },
     series: [
-      area('长效', COLORS.primary, series.map(p => p.basalUph)),
+      area('长效', COLORS.insulinBasal, series.map(p => p.basalUph)),
       {
-        ...area('短效', COLORS.ok, series.map(p => p.bolusUph)),
+        ...area('短效', COLORS.insulinBolus, series.map(p => p.bolusUph)),
         markLine: {
           silent: true, symbol: 'none', lineStyle: { color: COLORS.text3, type: 'solid' },
-          label: { formatter: '现在', position: 'insideEndTop', fontSize: 11 }, data: [{ xAxis: now }],
+          label: { formatter: '现在', position: 'end', fontSize: 11, color: COLORS.text2 }, data: [{ xAxis: now }],
         },
       },
-      ...(plannedSeries ? [area('计划中的这一针', COLORS.low, extra, true)] : []),
+      ...(plannedSeries ? [area('计划中的这一针', COLORS.insulinBolus, extra, true)] : []),
     ],
   }
 }
