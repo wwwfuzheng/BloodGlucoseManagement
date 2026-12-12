@@ -1,5 +1,5 @@
 /** 碳水吸收时长预设（分钟），spec §8.2 */
-export const ABSORPTION = { fast: 120, medium: 180, slow: 270 } as const
+export const ABSORPTION = { veryFast: 60, fast: 120, medium: 180, slow: 270 } as const
 
 /**
  * 碳水累计吸收比例 F(t)，三角速率 S 曲线。

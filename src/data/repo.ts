@@ -79,9 +79,9 @@ const isTrialRecord = (x: unknown): x is TrialRecord =>
   && (x.review === undefined || (isObj(x.review) && isNum(x.review.dueAt)))
 const isFood = (x: unknown): x is Food =>
   isObj(x) && isStr(x.id) && isStr(x.name) && typeof x.unit === 'string' && typeof x.portionDesc === 'string'
-  && isOneOf(x.absorptionMin, [120, 180, 270]) && isNum(x.carbsPerPortion) && (x.carbsPerPortion as number) > 0
+  && isOneOf(x.absorptionMin, [60, 120, 180, 270]) && isNum(x.carbsPerPortion) && (x.carbsPerPortion as number) > 0
   && x.builtin === false
-  && (x.category === undefined || isOneOf(x.category, ['主食', '菜', '水果', '奶', '零食', '调料']))
+  && (x.category === undefined || isOneOf(x.category, ['快速升糖', '主食', '菜', '水果', '奶', '零食', '调料']))
   && (x.rich === undefined || typeof x.rich === 'boolean') && (x.hint === undefined || typeof x.hint === 'string')
   && (x.aliases === undefined || isStrArray(x.aliases))
 // 'HH:mm'，00:00–23:59

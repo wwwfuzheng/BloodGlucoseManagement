@@ -6,8 +6,8 @@ describe('foods', () => {
     expect(BUILTIN_FOODS.length).toBeGreaterThanOrEqual(30)
     expect(new Set(BUILTIN_FOODS.map(f => f.id)).size).toBe(BUILTIN_FOODS.length)
     for (const f of BUILTIN_FOODS) {
-      expect(f.carbsPerPortion).toBeGreaterThan(0); expect([120, 180, 270]).toContain(f.absorptionMin)
-      expect(f.source).toMatch(/中国食物成分表/)
+      expect(f.carbsPerPortion).toBeGreaterThan(0); expect([60, 120, 180, 270]).toContain(f.absorptionMin)
+      expect(f.source).toMatch(/中国食物成分表|包装标签/)
     }
     const rice = BUILTIN_FOODS.find(f => f.id === 'rice')!; expect(rice.carbsPerPortion).toBeGreaterThan(30); expect(rice.carbsPerPortion).toBeLessThan(50)
     expect(BUILTIN_FOODS.find(f => f.id === 'mantou')).toBeDefined()
@@ -41,7 +41,8 @@ describe('foods', () => {
   })
   it('absorption tiers follow the rule', () => {
     const tier = (id: string) => BUILTIN_FOODS.find(f => f.id === id)!.absorptionMin
-    for (const id of ['rice-congee', 'millet-congee', 'cola', 'cake']) expect(tier(id)).toBe(120)
+    for (const id of ['glucose', 'sugar-water', 'sugar-cube', 'hard-candy', 'cola', 'sprite', 'sports-drink']) expect(tier(id)).toBe(60)
+    for (const id of ['rice-congee', 'millet-congee', 'cake']) expect(tier(id)).toBe(120)
     for (const id of ['rice', 'mantou', 'bread', 'apple', 'milk', 'yogurt', 'noodles']) expect(tier(id)).toBe(180)
     for (const id of ['jiaozi-pork-cabbage', 'baozi-pork', 'youtiao', 'oatmeal']) expect(tier(id)).toBe(270)
   })
@@ -57,7 +58,35 @@ describe('foods', () => {
     expect(mealFromItems([{ food: a, portions: 1 }, { food: b, portions: 1 }]).absorptionMin).toBe(160)
   })
   it('every builtin food has a category', () => {
-    for (const f of BUILTIN_FOODS) expect(['主食', '菜', '水果', '奶', '零食', '调料'], f.id).toContain(f.category)
+    for (const f of BUILTIN_FOODS) expect(['快速升糖', '主食', '菜', '水果', '奶', '零食', '调料'], f.id).toContain(f.category)
+  })
+  it('quick sugars', () => {
+    const get = (id: string) => BUILTIN_FOODS.find(f => f.id === id)
+    const ids = ['glucose', 'sugar-water', 'sugar-cube', 'hard-candy', 'cola', 'sprite', 'sports-drink',
+      'honey', 'orange-juice', 'biscuit', 'soda-cracker']
+    for (const id of ids) expect(get(id)?.category, id).toBe('快速升糖')
+    expect(BUILTIN_FOODS.filter(f => f.category === '快速升糖').map(f => f.id).sort()).toEqual([...ids].sort())
+    for (const id of ['honey', 'orange-juice']) {
+      expect(get(id)!.absorptionMin, id).toBe(120)
+      expect(get(id)!.hint, id).toBe('含果糖多，比葡萄糖升得慢一些')
+    }
+    for (const id of ['biscuit', 'soda-cracker']) {
+      expect(get(id)!.absorptionMin, id).toBe(180)
+      expect(get(id)!.hint, id).toBe('比糖水升得慢，低得厉害时先喝糖水或吃葡萄糖')
+    }
+    expect(get('glucose')!.hint).toBe('看包装上每片 / 每袋几克')
+    expect(get('glucose')!.portionDesc).toMatch(/每份 \d+ 克/)
+    for (const id of ids) {
+      const f = get(id)!
+      expect(Math.round(f.carbsPerPortion * 10) / 10, id).toBe(f.carbsPerPortion)
+      // 出处：成分表详情页，或写明的包装标签
+      expect(f.source, id).toMatch(/nlc\.chinanutri\.cn\/fq\/foodinfo\/\d+\.html|^包装标签：/)
+    }
+    // 调料里的白糖、冰糖不动
+    for (const id of ['sugar-tsp', 'sugar-tbsp', 'rock-sugar']) {
+      expect(get(id)!.category, id).toBe('调料')
+      expect(get(id)!.absorptionMin, id).toBe(120)
+    }
   })
   it('dishes and condiments are present and well-formed', () => {
     const dishes = BUILTIN_FOODS.filter(f => f.category === '菜')

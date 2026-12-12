@@ -91,6 +91,38 @@ describe('FoodPicker', () => {
     expect(at('我家三鲜')).toBe(3)
     expect(at('地三鲜')).toBe(4)
   })
+  it('quick foods show without typing and can be picked', async () => {
+    const cola = mk('cola', '可乐', { category: '快速升糖', unit: '罐', portionDesc: '1 罐，约 330 克' })
+    const honey = mk('honey', '蜂蜜', { category: '快速升糖' })
+    const w = mount(FoodPicker, { props: { foods: [...foods, cola, honey], quick: [cola, honey], modelValue: [] }, global: { plugins: [Vant] } })
+    const heads = w.findAll('.group-head')
+    expect(heads.map(h => h.text())).toEqual(['快速升糖'])
+    expect(heads[0].attributes('role')).toBe('heading')
+    const names = w.findAll('.match').map(b => b.text())
+    expect(names).toHaveLength(2)
+    expect(names[0].startsWith('可乐')).toBe(true)
+    expect(names[1].startsWith('蜂蜜')).toBe(true)
+    await w.findAll('.match').find(b => b.text().startsWith('可乐'))!.trigger('click')
+    expect(w.emitted('update:modelValue')![0][0]).toEqual([{ food: cola, portions: 1 }])
+    // 一开始输入，就换成搜索结果
+    await w.find('input').setValue('甲')
+    expect(w.findAll('.group-head').map(h => h.text())).toEqual(['主食', '菜', '水果', '其他'])
+    // 不传 quick 时，空搜索框什么都不列
+    expect(mount_().find('.match').exists()).toBe(false)
+  })
+  it('picking a quick food again adds a portion', async () => {
+    const cola = mk('cola', '可乐', { category: '快速升糖' })
+    const w = mount(FoodPicker, { props: { foods: [cola], quick: [cola], modelValue: [{ food: cola, portions: 1 }] }, global: { plugins: [Vant] } })
+    await w.find('.match').trigger('click')
+    expect(w.emitted('update:modelValue')!.at(-1)![0]).toEqual([{ food: cola, portions: 2 }])
+  })
+  it('快速升糖 group comes first in search results', async () => {
+    const w = mount(FoodPicker, { props: { foods: BUILTIN_FOODS, modelValue: [] }, global: { plugins: [Vant] } })
+    await w.find('input').setValue('糖')
+    const heads = w.findAll('.group-head').map(h => h.text())
+    expect(heads[0]).toBe('快速升糖')
+    expect(heads).toEqual(expect.arrayContaining(['调料', '菜']))
+  })
   it('keeps the portion text of a picked row on its own line', () => {
     const w = mount_([{ food: foods[0], portions: 1 }])
     expect(w.find('.picked .portion').text()).toBe('1 份，约 100 克')

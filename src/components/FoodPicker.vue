@@ -3,7 +3,8 @@ import { computed, ref } from 'vue'
 import type { Food } from '../data/schema'
 
 interface Item { food: Food; portions: number }
-const props = defineProps<{ foods: Food[]; modelValue: Item[] }>()
+// quick：搜索框为空时直接列出这些食物（低血糖时不用打字就能点选）
+const props = defineProps<{ foods: Food[]; modelValue: Item[]; quick?: Food[] }>()
 const emit = defineEmits<{ 'update:modelValue': [Item[]] }>()
 
 const query = ref('')
@@ -15,8 +16,9 @@ const matches = computed(() => {
   const customFirst = (list: Food[]) => [...list.filter(f => !f.builtin), ...list.filter(f => f.builtin)]
   return [...customFirst(byName), ...customFirst(byAlias)] // 名称命中在前，别名命中在后；各自内部自己加的食物在前
 })
-const ORDER = ['主食', '菜', '调料', '水果', '奶', '零食', '其他']
+const ORDER = ['快速升糖', '主食', '菜', '调料', '水果', '奶', '零食', '其他']
 const groups = computed(() => {
+  if (!query.value.trim()) return props.quick?.length ? [{ name: '快速升糖', foods: props.quick, more: 0 }] : []
   const map = new Map<string, Food[]>()
   for (const f of matches.value) {
     const c = f.category ?? '其他'
@@ -49,7 +51,7 @@ function remove(index: number) {
 <template>
   <div class="food-picker">
     <van-search v-model="query" placeholder="搜索食物，如 米饭" shape="round" :clearable="true" />
-    <div v-if="matches.length" class="matches">
+    <div v-if="groups.length" class="matches">
       <template v-for="g in groups" :key="g.name">
         <div class="group-head" role="heading" aria-level="3">{{ g.name }}</div>
         <button v-for="f in g.foods" :key="f.id" type="button" class="match" @click="add(f)">

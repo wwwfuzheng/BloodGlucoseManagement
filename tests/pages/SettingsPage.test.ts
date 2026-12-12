@@ -241,6 +241,23 @@ describe('SettingsPage', () => {
     expect(profile.customFoods).toHaveLength(0)
   })
 
+  it('custom foods: very fast tier and the 快速升糖 category', async () => {
+    const { w, profile } = await setup()
+    await open(w, '食物')
+    const select = w.find('select.cat')
+    expect(select.findAll('option').map(o => o.text())[0]).toBe('快速升糖')
+    expect(w.findAll('.van-radio').map(r => r.text())[0]).toBe('很快（约 1 小时）')
+    await field(w, 'food-name').setValue('我的葡萄糖片')
+    await field(w, 'food-unit').setValue('片')
+    await field(w, 'food-carbs').setValue('4')
+    await select.setValue('快速升糖')
+    await w.findAll('.van-radio').find(r => r.text() === '很快（约 1 小时）')!.trigger('click')
+    await click(w, '添加食物')
+    expect(profile.customFoods[0]).toMatchObject({ name: '我的葡萄糖片', absorptionMin: 60, category: '快速升糖' })
+    await click(w, '编辑')
+    expect((select.element as HTMLSelectElement).value).toBe('快速升糖')
+  })
+
   it('custom food aliases: split, dedupe, save, prefill on edit, empty clears', async () => {
     const { w, profile } = await setup()
     await open(w, '食物')

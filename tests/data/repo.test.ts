@@ -122,6 +122,13 @@ describe('DexieRepository', () => {
     expect(got.foods.find(f => f.id === 'g')).toMatchObject({ category: '菜', rich: true, hint: '偏甜' })
   })
 
+  it('custom quick sugar: 60-minute absorption and the 快速升糖 category import fine', async () => {
+    const repo = freshRepo()
+    const quick = { ...food, id: 'q', absorptionMin: 60 as const, category: '快速升糖' as const }
+    await repo.importAll({ ...full, foods: [quick] }, 'replace')
+    expect((await repo.exportAll()).foods).toEqual([quick])
+  })
+
   it('aliases: optional, string array round-trips', async () => {
     const repo = freshRepo()
     await repo.importAll({ ...full, foods: [food, { ...food, id: 'h', aliases: ['土豆', '茄子'] }] }, 'replace')
@@ -143,6 +150,7 @@ describe('DexieRepository', () => {
     ['food bad rich', { ...full, foods: [{ ...food, rich: 'yes' as any }] }],
     ['food bad hint', { ...full, foods: [{ ...food, hint: 1 as any }] }],
     ['food bad absorption', { ...full, foods: [{ ...food, absorptionMin: 100 as any }] }],
+    ['food absorption 90', { ...full, foods: [{ ...food, absorptionMin: 90 as any }] }],
     ['profile bad penStep', { ...full, profile: { ...profile, penStep: 2 as any } }],
     ['profile bad targets', { ...full, profile: { ...profile, targets: { ...targets, high: undefined as any } } }],
     ['profile bad basal insulin', { ...full, profile: { ...profile, basalHabit: { ...profile.basalHabit, insulinId: 'z' as any } } }],

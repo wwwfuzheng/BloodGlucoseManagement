@@ -501,6 +501,108 @@
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/1224.html）：蛋糕（均值） 碳水化合物 67.1 g/100 g；份量按 60 g 计"
   },
   {
+    "id": "glucose",
+    "name": "葡萄糖（片或粉）",
+    "unit": "份",
+    "portionDesc": "每份 5 克",
+    "carbsPerPortion": 4.6,
+    "absorptionMin": 60,
+    "builtin": true,
+    "category": "快速升糖",
+    "hint": "看包装上每片 / 每袋几克",
+    "source": "包装标签：葡萄糖片（Dextro Energy Classic 葡萄糖片 47 克装，配料葡萄糖 89%），碳水化合物 91 g/100 g；份量按 5 g 计"
+  },
+  {
+    "id": "sugar-water",
+    "name": "白糖水（1 汤匙糖）",
+    "unit": "杯",
+    "portionDesc": "1 杯，用 1 汤匙白糖（约 15 克）冲",
+    "carbsPerPortion": 15.0,
+    "absorptionMin": 60,
+    "builtin": true,
+    "category": "快速升糖",
+    "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/1448.html）：糖（白砂糖） 碳水化合物 99.9 g/100 g；份量按 15 g 白糖计（水不含碳水）"
+  },
+  {
+    "id": "sugar-cube",
+    "name": "方糖",
+    "unit": "块",
+    "portionDesc": "1 块，约 5 克",
+    "carbsPerPortion": 5.0,
+    "absorptionMin": 60,
+    "builtin": true,
+    "category": "快速升糖",
+    "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/1448.html）：糖（白砂糖；方糖由白砂糖压制） 碳水化合物 99.9 g/100 g；份量按 5 g 计"
+  },
+  {
+    "id": "hard-candy",
+    "name": "硬糖（水果糖）",
+    "unit": "颗",
+    "portionDesc": "1 颗，约 5 克",
+    "carbsPerPortion": 4.9,
+    "absorptionMin": 60,
+    "builtin": true,
+    "category": "快速升糖",
+    "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/1457.html）：酸三色糖（水果味硬糖） 碳水化合物 98.4 g/100 g；份量按 5 g 计"
+  },
+  {
+    "id": "cola",
+    "name": "可乐",
+    "unit": "罐",
+    "portionDesc": "1 罐，约 330 克（约 330 毫升）",
+    "carbsPerPortion": 35.3,
+    "absorptionMin": 60,
+    "builtin": true,
+    "category": "快速升糖",
+    "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/1367.html）：可口可乐 碳水化合物 10.7 g/100 g；份量按 330 g 计"
+  },
+  {
+    "id": "sprite",
+    "name": "雪碧",
+    "unit": "罐",
+    "portionDesc": "1 罐，约 330 克（约 330 毫升）",
+    "carbsPerPortion": 36.3,
+    "absorptionMin": 60,
+    "builtin": true,
+    "category": "快速升糖",
+    "source": "包装标签：雪碧（清爽柠檬味汽水，330 毫升罐装，条码 6901939621202），碳水化合物 11.0 g/100 mL；份量按 330 mL 计"
+  },
+  {
+    "id": "sports-drink",
+    "name": "运动饮料",
+    "unit": "瓶",
+    "portionDesc": "1 瓶，约 500 克（约 500 毫升）",
+    "carbsPerPortion": 31.0,
+    "absorptionMin": 60,
+    "builtin": true,
+    "category": "快速升糖",
+    "source": "包装标签：宝矿力水特（POCARI SWEAT，大塚制药官网营养标示，塑料瓶装），碳水化合物 6.2 g/100 mL；份量按 500 mL 计"
+  },
+  {
+    "id": "honey",
+    "name": "蜂蜜",
+    "unit": "汤匙",
+    "portionDesc": "1 汤匙，约 20 克",
+    "carbsPerPortion": 15.1,
+    "absorptionMin": 120,
+    "builtin": true,
+    "category": "快速升糖",
+    "hint": "含果糖多，比葡萄糖升得慢一些",
+    "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/1487.html）：蜂蜜 碳水化合物 75.6 g/100 g；份量按 20 g 计"
+  },
+  {
+    "id": "orange-juice",
+    "name": "橙汁",
+    "unit": "杯",
+    "portionDesc": "1 杯，约 200 克（约 200 毫升）",
+    "carbsPerPortion": 22.0,
+    "absorptionMin": 120,
+    "builtin": true,
+    "category": "快速升糖",
+    "hint": "含果糖多，比葡萄糖升得慢一些",
+    "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/1371.html）：橙汁饮料（汇源牌；表内 4 个品牌橙汁饮料 10.2-12.8，取居中的汇源牌） 碳水化合物 11.0 g/100 g；份量按 200 g 计"
+  },
+  {
     "id": "biscuit",
     "name": "饼干",
     "unit": "份",
@@ -508,7 +610,8 @@
     "carbsPerPortion": 21.5,
     "absorptionMin": 180,
     "builtin": true,
-    "category": "零食",
+    "category": "快速升糖",
+    "hint": "比糖水升得慢，低得厉害时先喝糖水或吃葡萄糖",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/1322.html）：饼干（均值） 碳水化合物 71.7 g/100 g；份量按 30 g 计"
   },
   {
@@ -519,7 +622,8 @@
     "carbsPerPortion": 19.1,
     "absorptionMin": 180,
     "builtin": true,
-    "category": "零食",
+    "category": "快速升糖",
+    "hint": "比糖水升得慢，低得厉害时先喝糖水或吃葡萄糖",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/1323.html）：苏打饼干 碳水化合物 76.2 g/100 g；份量按 25 g 计"
   },
   {
@@ -554,17 +658,6 @@
     "builtin": true,
     "category": "零食",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/1393.html）：冰淇淋 碳水化合物 17.3 g/100 g；份量按 80 g 计"
-  },
-  {
-    "id": "cola",
-    "name": "可乐",
-    "unit": "罐",
-    "portionDesc": "1 罐，约 330 克（约 330 毫升）",
-    "carbsPerPortion": 35.3,
-    "absorptionMin": 120,
-    "builtin": true,
-    "category": "零食",
-    "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/1367.html）：可口可乐 碳水化合物 10.7 g/100 g；份量按 330 g 计"
   },
   {
     "id": "potato-chips",

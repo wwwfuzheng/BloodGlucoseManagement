@@ -29,9 +29,9 @@ export interface TrialRecord {
   doseId?: string; mealId?: string; bgId?: string; exerciseId?: string
   review?: { dueAt: EpochMs; actualBg?: number; interfered?: boolean; filledAt?: EpochMs }
 }
-export type FoodCategory = '主食' | '菜' | '水果' | '奶' | '零食' | '调料'
+export type FoodCategory = '快速升糖' | '主食' | '菜' | '水果' | '奶' | '零食' | '调料'
 export interface Food extends FoodPortion {
-  id: string; portionDesc: string; absorptionMin: 120 | 180 | 270; builtin: boolean; source?: string
+  id: string; portionDesc: string; absorptionMin: 60 | 120 | 180 | 270; builtin: boolean; source?: string
   category?: FoodCategory; rich?: boolean; hint?: string
   aliases?: string[] // 其他叫法与菜里的主要原料，仅用于搜索
 }

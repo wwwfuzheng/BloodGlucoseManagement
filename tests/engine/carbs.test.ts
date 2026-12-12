@@ -3,7 +3,7 @@ import { ABSORPTION, absorbedFraction, mealAbsorptionMin } from '../../src/engin
 
 describe('carbs', () => {
   it('ABSORPTION has the fixed presets', () => {
-    expect(ABSORPTION).toEqual({ fast: 120, medium: 180, slow: 270 })
+    expect(ABSORPTION).toEqual({ veryFast: 60, fast: 120, medium: 180, slow: 270 })
   })
   it('absorbedFraction is the triangle-rate S curve', () => {
     expect(absorbedFraction(-5, 180)).toBe(0)

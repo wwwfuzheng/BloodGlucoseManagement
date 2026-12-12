@@ -27,9 +27,12 @@ async function saveStaples(ids: string[]): Promise<boolean> {
 async function done() { if (await saveStaples(draft.value)) popup.value = false }
 
 // ---- 自定义食物 ----
-const TIERS: { v: 120 | 180 | 270; label: string }[] = [{ v: 120, label: '快（约 2 小时）' }, { v: 180, label: '中（约 3 小时）' }, { v: 270, label: '慢（约 4.5 小时）' }]
-const CATS: (FoodCategory | '其他')[] = ['主食', '菜', '调料', '水果', '奶', '零食', '其他']
-const food = reactive({ id: '', name: '', unit: '', carbs: '', tier: 180 as 120 | 180 | 270, cat: '其他' as FoodCategory | '其他', aliases: '' })
+type Tier = Food['absorptionMin']
+const TIERS: { v: Tier; label: string }[] = [
+  { v: 60, label: '很快（约 1 小时）' }, { v: 120, label: '快（约 2 小时）' }, { v: 180, label: '中（约 3 小时）' }, { v: 270, label: '慢（约 4.5 小时）' },
+]
+const CATS: (FoodCategory | '其他')[] = ['快速升糖', '主食', '菜', '调料', '水果', '奶', '零食', '其他']
+const food = reactive({ id: '', name: '', unit: '', carbs: '', tier: 180 as Tier, cat: '其他' as FoodCategory | '其他', aliases: '' })
 const editingFood = ref(false)
 function resetFood() { Object.assign(food, { id: '', name: '', unit: '', carbs: '', tier: 180, cat: '其他', aliases: '' }); editingFood.value = false }
 function editFood(f: Food) {
