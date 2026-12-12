@@ -47,9 +47,9 @@ describe('RecordsPage', () => {
     await repo.saveBg({ id: 'b1', time: at(5, 9, 0), value: 7.2, source: 'manual' })
     const w = await mountPage(pinia)
     const t = w.text()
-    expect(t).toContain('08:05 💉 门冬胰岛素 6 单位')
-    expect(t).toContain('08:10 🍚 50 克碳水（米饭、馒头）')
-    expect(t).toContain('09:00 🩸 7.2 mmol/L')
+    expect(t).toContain('08:05 门冬胰岛素 6 单位')
+    expect(t).toContain('08:10 50 克碳水（米饭、馒头）')
+    expect(t).toContain('09:00 7.2 mmol/L')
     expect(t.indexOf('09:00')).toBeLessThan(t.indexOf('08:10'))
   })
 
@@ -64,8 +64,8 @@ describe('RecordsPage', () => {
     expect(titles[0]).toContain('2026-01-05')
     expect(titles[1]).toContain('2026-01-04')
     const days = w.findAll('.day')
-    expect(days[0]!.text()).toContain('00:10 🩸 6.1')
-    expect(days[1]!.text()).toContain('23:30 🍚')
+    expect(days[0]!.text()).toContain('00:10 6.1')
+    expect(days[1]!.text()).toContain('23:30 25 克碳水')
   })
 
   it('loads earlier days on demand', async () => {
@@ -75,7 +75,7 @@ describe('RecordsPage', () => {
     expect(w.text()).not.toContain('5.5 mmol/L')
     await btn(w, '加载更早')!.trigger('click')
     await settle()
-    expect(w.text()).toContain('10:00 🩸 5.5 mmol/L')
+    expect(w.text()).toContain('10:00 5.5 mmol/L')
   })
 
   it('adds a dose, a meal and a glucose reading via 补记', async () => {
@@ -85,21 +85,21 @@ describe('RecordsPage', () => {
     await w.find('.f-units').setValue('5')
     await btn(w, '保存')!.trigger('click')
     // save + reload go through IndexedDB: wait for the row itself (a fixed delay flakes under full-suite load)
-    await vi.waitFor(() => expect(w.text()).toContain('12:00 💉 门冬胰岛素 5 单位'), { timeout: 5000 })
+    await vi.waitFor(() => expect(w.text()).toContain('12:00 门冬胰岛素 5 单位'), { timeout: 5000 })
 
     await btn(w, '补记')!.trigger('click')
     await btn(w, '吃饭')!.trigger('click')
     await w.find('.f-carbs').setValue('40')
     await btn(w, '保存')!.trigger('click')
     // save + reload go through IndexedDB: wait for the row itself (a fixed delay flakes under full-suite load)
-    await vi.waitFor(() => expect(w.text()).toContain('12:00 🍚 40 克碳水'), { timeout: 5000 })
+    await vi.waitFor(() => expect(w.text()).toContain('12:00 40 克碳水'), { timeout: 5000 })
 
     await btn(w, '补记')!.trigger('click')
     await btn(w, '血糖')!.trigger('click')
     await w.find('.f-bg').setValue('6.8')
     await btn(w, '保存')!.trigger('click')
     // save + reload go through IndexedDB: wait for the row itself (a fixed delay flakes under full-suite load)
-    await vi.waitFor(() => expect(w.text()).toContain('12:00 🩸 6.8 mmol/L'), { timeout: 5000 })
+    await vi.waitFor(() => expect(w.text()).toContain('12:00 6.8 mmol/L'), { timeout: 5000 })
     expect(await useRepository().listDoses(0, NOW + 1e9)).toHaveLength(1)
   })
 
@@ -129,7 +129,7 @@ describe('RecordsPage', () => {
     await w.find('.f-units').setValue('4')
     await btn(w, '保存')!.trigger('click')
     await settle()
-    expect(w.text()).toContain('08:05 💉 门冬胰岛素 4 单位')
+    expect(w.text()).toContain('08:05 门冬胰岛素 4 单位')
     expect(w.text()).not.toContain('6 单位')
     expect((await useRepository().listDoses(0, NOW + 1e9))[0]!.units).toBe(4)
   })
@@ -224,5 +224,14 @@ describe('RecordsPage', () => {
     await settle()
     expect(w.find('.form-error').text()).toBe('剂量应在 0–50 单位之间')
     expect(dialog.fail).toHaveBeenCalledWith('剂量应在 0–50 单位之间')
+  })
+
+  it('typed units survive an insulin switch', async () => {
+    const pinia = await setup()
+    const w = await mountPage(pinia)
+    await btn(w, '补记')!.trigger('click')
+    await w.find('.f-units').setValue('8')
+    await w.find('.f-insulin').setValue('glargineU300')
+    expect((w.find('.f-units').element as HTMLInputElement).value).toBe('8')
   })
 })

@@ -69,12 +69,12 @@ const todayKey = computed(() => localDateKey(Date.now()))
 
 function label(r: Row): string {
   const hm = formatHHmm(r.time)
-  if (r.kind === 'dose') return `${hm} 💉 ${INSULINS[r.rec.insulinId]?.name ?? r.rec.insulinId} ${r.rec.units} 单位`
+  if (r.kind === 'dose') return `${hm} ${INSULINS[r.rec.insulinId]?.name ?? r.rec.insulinId} ${r.rec.units} 单位`
   if (r.kind === 'meal') {
     const names = r.rec.items.map(i => i.name).join('、')
-    return `${hm} 🍚 ${r.rec.totalCarbs} 克碳水${names ? `（${names}）` : ''}`
+    return `${hm} ${r.rec.totalCarbs} 克碳水${names ? `（${names}）` : ''}`
   }
-  return `${hm} 🩸 ${r.rec.value} mmol/L`
+  return `${hm} ${r.rec.value} mmol/L`
 }
 
 // ---- 表单 ----
@@ -93,6 +93,7 @@ const carbsText = ref('')
 const bgText = ref('')
 const saving = ref(false)
 const formError = ref('')
+const unitsTouched = ref(false)
 
 const insulinOptions = computed(() => {
   const p = profile.profile
@@ -105,6 +106,7 @@ function resetForm() {
   insulinId.value = profile.profile?.bolusInsulinId ?? 'aspart'
   unitsText.value = ''; carbsText.value = ''; bgText.value = ''
   formError.value = ''
+  unitsTouched.value = false
 }
 function defaultUnits(id: InsulinId): string {
   const p = profile.profile
@@ -112,7 +114,7 @@ function defaultUnits(id: InsulinId): string {
   const v = (INSULINS[id]?.role ?? 'bolus') === 'basal' ? p.basalHabit.unitsPerDose : habitDoseFor(Date.now(), p.bolusHabit)
   return v > 0 ? String(v) : ''
 }
-watch(insulinId, (id) => { if (show.value && !editing.value) unitsText.value = defaultUnits(id) })
+watch(insulinId, (id) => { if (show.value && !editing.value && !unitsTouched.value) unitsText.value = defaultUnits(id) })
 function openAdd() {
   editing.value = undefined
   kind.value = 'dose'
@@ -235,7 +237,7 @@ async function remove(r: Row) {
               <option v-for="o in insulinOptions" :key="o.id" :value="o.id">{{ o.name }}</option>
             </select>
           </label>
-          <label class="line">剂量<span class="field"><input v-model="unitsText" class="f-units" inputmode="decimal"><span class="suffix">单位</span></span></label>
+          <label class="line">剂量<span class="field"><input v-model="unitsText" class="f-units" @input="unitsTouched = true" inputmode="decimal"><span class="suffix">单位</span></span></label>
         </template>
         <label v-else-if="kind === 'meal'" class="line">碳水<span class="field"><input v-model="carbsText" class="f-carbs" inputmode="decimal"><span class="suffix">克</span></span></label>
         <label v-else class="line">血糖<span class="field"><input v-model="bgText" class="f-bg" inputmode="decimal"><span class="suffix">mmol/L</span></span></label>
@@ -250,12 +252,12 @@ async function remove(r: Row) {
 .add-btn { min-height: 44px; padding: 0 8px; border: 0; background: none; font-size: 16px; font-weight: 600; color: var(--c-primary); }
 .day-title { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 12px 0 6px; font-size: 14px; font-weight: 600; color: var(--c-text-2); }
 .day-sum { font-size: 13px; font-weight: 400; color: var(--c-text-3); text-align: right; }
-.day-card { background: var(--c-card); border-radius: var(--radius); overflow: hidden; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04); }
+.day-card { background: var(--c-card); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow-card); }
 .record-row { min-height: 48px; align-items: center; font-size: 15px; color: var(--c-text); }
-.badge { align-self: center; margin-right: 8px; padding: 1px 8px; border-radius: 10px; font-size: 12px; color: #fff; white-space: nowrap; }
-.badge-dose { background: var(--c-primary); }
-.badge-meal { background: var(--c-low); }
-.badge-bg { background: var(--c-hypo); }
+.badge { align-self: center; margin-right: 8px; padding: 1px 8px; border-radius: 10px; font-size: 12px; white-space: nowrap; }
+.badge-dose { background: var(--c-primary-bg); color: var(--c-primary); }
+.badge-meal { background: var(--c-low-bg); color: var(--c-low-text); }
+.badge-bg { background: var(--c-hypo-bg); color: var(--c-hypo-text); }
 .more { text-align: center; margin: 16px 0; }
 .form-body { padding: 16px; }
 .form-head { display: flex; justify-content: space-between; align-items: center; }
