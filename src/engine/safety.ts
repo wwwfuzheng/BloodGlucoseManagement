@@ -2,16 +2,18 @@ import type { Prediction, Targets, Trend } from './types'
 import { formatHHmm } from './time'
 
 export type WarningCode = 'LOW_NOW' | 'LOW_FALLING' | 'PRED_HYPO' | 'PRED_LOW' | 'STACKING' | 'OVER_MAX'
+  | 'EX_LOW_START' | 'EX_SNACK' | 'EX_KETONES'
 export interface Warning { code: WarningCode; level: 'block' | 'red' | 'yellow' | 'confirm'; message: string }
 
 const provided = (x: number | undefined): x is number => x !== undefined && !Number.isNaN(x)
 
-/** 输入校验：只检查已提供（非 undefined、非 NaN）的字段；范围闭区间；返回顺序为 血糖、碳水、剂量 */
-export function validateInputs(i: { bg?: number; carbs?: number; units?: number }): string[] {
+/** 输入校验：只检查已提供（非 undefined、非 NaN）的字段；范围闭区间；返回顺序为 血糖、碳水、剂量、运动时长 */
+export function validateInputs(i: { bg?: number; carbs?: number; units?: number; exerciseMin?: number }): string[] {
   const errors: string[] = []
   if (provided(i.bg) && (i.bg < 1.1 || i.bg > 33.3)) errors.push('血糖应在 1.1–33.3 之间')
   if (provided(i.carbs) && (i.carbs < 0 || i.carbs > 300)) errors.push('碳水应在 0–300 克之间')
   if (provided(i.units) && (i.units < 0 || i.units > 50)) errors.push('剂量应在 0–50 单位之间')
+  if (provided(i.exerciseMin) && (i.exerciseMin < 5 || i.exerciseMin > 180)) errors.push('运动时长应在 5–180 分钟之间')
   return errors
 }
 
@@ -60,6 +62,23 @@ export function assessSafety(a: {
   }
   if (plannedUnits > maxBolus) {
     out.push({ code: 'OVER_MAX', level: 'confirm', message: `剂量超过单次上限 ${maxBolus} 单位，请再确认` })
+  }
+  return out
+}
+
+/** 运动前提示：有运动、没吃东西时按血糖给补糖提示；血糖高于 15 时提示查酮体（与是否吃无关） */
+export function exerciseWarnings(a: {
+  bg: number; targets: Targets; exercisePlanned: boolean; mealPlanned: boolean
+}): Warning[] {
+  if (!a.exercisePlanned) return []
+  const out: Warning[] = []
+  if (!a.mealPlanned && a.bg >= a.targets.hypo && a.bg < 5.0) {
+    out.push({ code: 'EX_LOW_START', level: 'yellow', message: '运动前血糖偏低：先吃 10–20 克，升到 5.0 以上再去' })
+  } else if (!a.mealPlanned && a.bg >= 5.0 && a.bg < 7.0) {
+    out.push({ code: 'EX_SNACK', level: 'yellow', message: '运动前先吃约 10 克再去' })
+  }
+  if (a.bg > 15) {
+    out.push({ code: 'EX_KETONES', level: 'yellow', message: '血糖高于 15：先查血酮或尿酮，有酮体先别运动' })
   }
   return out
 }

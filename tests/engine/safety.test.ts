@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { validateInputs, assessSafety } from '../../src/engine/safety'
+import { validateInputs, assessSafety, exerciseWarnings } from '../../src/engine/safety'
 import { DEFAULT_TARGETS as T } from '../../src/engine/params'
 import type { Prediction } from '../../src/engine/types'
 
@@ -70,5 +70,25 @@ describe('safety rules', () => {
     expect(assessSafety({ ...base, bg: 7, iob: 1.2 })).toContainEqual({ code: 'STACKING', level: 'yellow', message: '上一针还有 1.2 单位没起完作用' })
     expect(assessSafety({ ...base, bg: 7, iob: 1.0 }).map(w => w.code)).not.toContain('STACKING')
     expect(assessSafety({ ...base, bg: 7, plannedUnits: 16 }).find(w => w.code === 'OVER_MAX')!.level).toBe('confirm')
+  })
+
+  it('exerciseWarnings boundaries', () => {
+    const w = (bg: number, o = {}) => exerciseWarnings({ bg, targets: T, exercisePlanned: true, mealPlanned: false, ...o }).map(x => x.code)
+    expect(w(4.0)).toEqual(['EX_LOW_START'])
+    expect(w(5.0)).toEqual(['EX_SNACK'])
+    expect(w(6.9)).toEqual(['EX_SNACK'])
+    expect(w(7.0)).toEqual([])
+    expect(w(15)).toEqual([])
+    expect(w(15.1)).toEqual(['EX_KETONES'])
+    expect(w(15.1, { mealPlanned: true })).toEqual(['EX_KETONES'])
+    expect(w(5.0, { mealPlanned: true })).toEqual([])
+    expect(w(5.0, { exercisePlanned: false })).toEqual([])
+    expect(exerciseWarnings({ bg: 5, targets: T, exercisePlanned: true, mealPlanned: false })[0]).toEqual({ code: 'EX_SNACK', level: 'yellow', message: '运动前先吃约 10 克再去' })
+  })
+  it('validateInputs exercise duration', () => {
+    expect(validateInputs({ exerciseMin: 4 })).toEqual(['运动时长应在 5–180 分钟之间'])
+    expect(validateInputs({ exerciseMin: 5 })).toEqual([])
+    expect(validateInputs({ exerciseMin: 180 })).toEqual([])
+    expect(validateInputs({ exerciseMin: 181 })).toEqual(['运动时长应在 5–180 分钟之间'])
   })
 })

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { runTrial } from '../../src/engine/trial'
+import { runTrial, exerciseSnackFloor } from '../../src/engine/trial'
 import type { TrialForm, TrialContext } from '../../src/engine/trial'
 import { INSULINS } from '../../src/engine/insulins'
 import { activitySeries, bolusIob } from '../../src/engine/insulinCurve'
@@ -8,6 +8,7 @@ import { adviseCarbs, adviseDose } from '../../src/engine/advise'
 import { DEFAULT_TARGETS } from '../../src/engine/params'
 import { formatHHmm } from '../../src/engine/time'
 
+const MIN = 60000
 const NOW = new Date(2026, 11, 10, 12).getTime()
 const form: TrialForm = { trend: 'flat', insulinId: 'aspart', units: 0, mealOffsetMin: 0, absorptionMin: 180 }
 const ctx: TrialContext = {
@@ -155,5 +156,72 @@ describe('runTrial', () => {
   it('skips history doses with unknown insulin ids', () => {
     const c = { ...ctx, history: { doses: [{ time: NOW - 60000, insulinId: 'bogus' as never, units: 3 }], meals: [] } }
     expect(runTrial({ ...form, bg: 7 }, c).status).toBe('ok')
+  })
+
+  const jog30 = { kind: 'jog' as const, durationMin: 30, offsetMin: 0 as const }
+  it('planned exercise lowers the prediction and reports its effect', () => {
+    const r = runTrial({ ...form, bg: 8, exercise: jog30 }, ctx)
+    expect(r.status === 'ok' && r.exerciseEffect).toBeCloseTo(-1.80, 1)
+    const none = runTrial({ ...form, bg: 8 }, ctx)
+    expect(none.status === 'ok' && none.exerciseEffect).toBe(0)
+  })
+  it('history exercise and scale are used', () => {
+    const past = { time: NOW - 120 * MIN, kind: 'jog' as const, durationMin: 60 }
+    const r = runTrial({ ...form, bg: 8 }, { ...ctx, history: { ...ctx.history, exercises: [past] } })
+    expect(r.status === 'ok' && r.exerciseEffect).toBeCloseTo(-1.48, 1)
+    const half = runTrial({ ...form, bg: 8, exercise: jog30 }, { ...ctx, exerciseScale: 0.5 })
+    expect(half.status === 'ok' && half.exerciseEffect).toBeCloseTo(-0.90, 1)
+  })
+  it('offset moves the exercise start', () => {
+    const a = runTrial({ ...form, bg: 8 }, ctx)
+    const b = runTrial({ ...form, bg: 8, exercise: { ...jog30, offsetMin: 60 } }, ctx)
+    expect(a.status === 'ok' && b.status === 'ok').toBe(true)
+    if (a.status === 'ok' && b.status === 'ok') {
+      a.prediction.points.filter(p => p.t <= NOW + 60 * MIN).forEach((p, i) => expect(b.prediction.points[i]!.bg).toBeCloseTo(p.bg, 6))
+      const later = b.prediction.points.find(p => p.t === NOW + 180 * MIN)!
+      const laterA = a.prediction.points.find(p => p.t === NOW + 180 * MIN)!
+      expect(later.bg).toBeLessThan(laterA.bg)
+    }
+  })
+  it('exerciseSnackFloor', () => {
+    expect(exerciseSnackFloor(4.5)).toBe(15)
+    expect(exerciseSnackFloor(5)).toBe(10)
+    expect(exerciseSnackFloor(6.9)).toBe(10)
+    expect(exerciseSnackFloor(7)).toBe(0)
+  })
+  it('exercise-only snack advice with the consensus floor', () => {
+    const at = (bg: number) => runTrial({ ...form, bg, exercise: jog30 }, ctx)
+    const a6 = at(6); expect(a6.status === 'ok' && a6.carbAdvice?.kind === 'range' && a6.carbAdvice.low).toBeGreaterThanOrEqual(10)
+    const a45 = at(4.5); expect(a45.status === 'ok' && a45.carbAdvice?.kind === 'range' && a45.carbAdvice.low).toBeGreaterThanOrEqual(15)
+    const a12 = at(12); expect(a12.status === 'ok' && a12.carbAdvice).toBeUndefined()
+    for (const r of [a6, a45]) if (r.status === 'ok' && r.carbAdvice?.kind === 'range') {
+      r.carbAdvice.flags.forEach(f => expect(['safetyRaisedLow', 'safetyOverBand']).toContain(f))
+    }
+  })
+  it('no snack advice when a meal or a bolus is planned, or for basal', () => {
+    const meal = runTrial({ ...form, bg: 6, exercise: jog30, carbs: 30 }, ctx)
+    expect(meal.status === 'ok' && meal.carbAdvice).toBeUndefined()
+    const bolus = runTrial({ ...form, bg: 6, exercise: jog30, units: 2 }, ctx)
+    expect(bolus.status === 'ok' && bolus.carbAdvice?.kind === 'range' && bolus.carbAdvice.low !== undefined).toBe(true)
+    const basal = runTrial({ ...form, bg: 6, exercise: jog30, insulinId: 'glargineU300', units: 20 }, ctx)
+    expect(basal.status === 'ok' && basal.carbAdvice).toBeUndefined()
+  })
+  it('exercise warnings', () => {
+    const codes = (bg: number, extra = {}) => { const r = runTrial({ ...form, bg, exercise: jog30, ...extra }, ctx); return r.status === 'ok' ? r.warnings.map(w => w.code) : [] }
+    expect(codes(4.5)).toContain('EX_LOW_START'); expect(codes(6)).toContain('EX_SNACK'); expect(codes(16)).toContain('EX_KETONES')
+    expect(codes(4.5, { carbs: 30 })).not.toContain('EX_LOW_START'); expect(codes(8)).toEqual(expect.not.arrayContaining(['EX_LOW_START', 'EX_SNACK', 'EX_KETONES']))
+    expect(runTrial({ ...form, bg: 3.5, exercise: jog30 }, ctx)).toMatchObject({ status: 'blocked', warnings: [{ code: 'LOW_NOW' }] })
+  })
+  it('invalid exercise duration', () => {
+    expect(runTrial({ ...form, bg: 8, exercise: { ...jog30, durationMin: 200 } }, ctx)).toEqual({ status: 'invalid', errors: ['运动时长应在 5–180 分钟之间'] })
+  })
+  it('a planned bolus with exercise gets a lower dose advice', () => {
+    const a = runTrial({ ...form, bg: 9, carbs: 60 }, ctx)
+    const b = runTrial({ ...form, bg: 9, carbs: 60, exercise: jog30 }, ctx)
+    expect(a.status === 'ok' && b.status === 'ok').toBe(true)
+    if (a.status === 'ok' && b.status === 'ok') {
+      expect(a.doseAdvice?.kind).toBe('range'); expect(b.doseAdvice?.kind).toBe('range')
+      if (a.doseAdvice?.kind === 'range' && b.doseAdvice?.kind === 'range') expect(b.doseAdvice.high).toBeLessThan(a.doseAdvice.high)
+    }
   })
 })
