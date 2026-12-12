@@ -4,6 +4,7 @@ import { mount } from '@vue/test-utils'
 import Vant from 'vant'
 import FoodPicker from '../../src/components/FoodPicker.vue'
 import type { Food } from '../../src/data/schema'
+import { BUILTIN_FOODS } from '../../src/data/foods'
 
 const mk = (id: string, name: string, extra: Partial<Food> = {}): Food =>
   ({ id, name, unit: '份', portionDesc: '1 份，约 100 克', carbsPerPortion: 20, absorptionMin: 180, builtin: true, ...extra })
@@ -35,5 +36,17 @@ describe('FoodPicker', () => {
     await w.find('input').setValue('菜')
     expect(w.findAll('.group-head').map(h => h.text())).toEqual(['主食', '菜'])
     expect(w.findAll('.match').length).toBe(9)
+  })
+  it('searching 番茄酱 finds both sauces, and the paste warns about the bottled kind', async () => {
+    const w = mount(FoodPicker, { props: { foods: BUILTIN_FOODS, modelValue: [] }, global: { plugins: [Vant] } })
+    await w.find('input').setValue('番茄酱')
+    const names = w.findAll('.match').map(b => b.text())
+    expect(names.some(n => n.startsWith('番茄酱（浓缩罐装，不加糖）'))).toBe(true)
+    expect(names.some(n => n.startsWith('番茄酱（瓶装挤的，番茄沙司）'))).toBe(true)
+    await w.findAll('.match').find(b => b.text().startsWith('番茄酱（浓缩罐装'))!.trigger('click')
+    const picked = (w.emitted('update:modelValue')![0][0] as { food: Food; portions: number }[])
+    expect(picked.map(i => i.food.id)).toEqual(['tomato-paste'])
+    const w2 = mount(FoodPicker, { props: { foods: BUILTIN_FOODS, modelValue: picked }, global: { plugins: [Vant] } })
+    expect(w2.find('.hint').text()).toBe('家里挤的瓶装番茄酱请选"番茄酱（瓶装挤的，番茄沙司）"')
   })
 })

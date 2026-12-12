@@ -567,6 +567,7 @@
     "absorptionMin": 180,
     "builtin": true,
     "category": "菜",
+    "hint": "做得偏甜，可以另外加\"白糖 1 勺\"",
     "source": "按常见做法估算：每份生料 番茄 150 g、鸡蛋 75 g（约 1.5 个，去壳）、白糖 3 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/405.html 番茄 4.0 g/100 g；nlc.chinanutri.cn/fq/foodinfo/978.html 鸡蛋（均值） 2.8 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1448.html 白砂糖 99.9 g/100 g）"
   },
   {
@@ -590,6 +591,7 @@
     "builtin": true,
     "category": "菜",
     "rich": true,
+    "hint": "做得偏甜，可以另外加\"白糖 1 勺\"",
     "source": "按常见做法估算：每份生料 土豆 70 g、茄子 100 g、青椒 40 g、淀粉 5 g（茄子裹粉与勾芡）、白糖 2 g、食用油约 20 g（过油后吸附）；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/313.html 马铃薯 17.2 g/100 g；nlc.chinanutri.cn/fq/foodinfo/402.html 茄子（均值） 4.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/410.html 甜椒（柿子椒） 5.4 g/100 g；nlc.chinanutri.cn/fq/foodinfo/320.html 玉米淀粉 85.0 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1448.html 白砂糖 99.9 g/100 g）"
   },
   {
@@ -633,7 +635,7 @@
     "id": "sweet-sour-ribs",
     "name": "糖醋排骨",
     "unit": "份",
-    "portionDesc": "1 人份，约 130 克（带骨）",
+    "portionDesc": "1 人份，约 150 克生排骨（带骨），做好约 130 克",
     "carbsPerPortion": 14.3,
     "absorptionMin": 180,
     "builtin": true,
@@ -665,13 +667,14 @@
     "builtin": true,
     "category": "菜",
     "rich": true,
+    "hint": "做得偏甜，可以另外加\"白糖 1 勺\"",
     "source": "按常见做法估算：每份生料 五花肉 100 g、蒜苗 60 g（青蒜）、青椒 30 g、郫县豆瓣 10 g、甜面酱 8 g、白糖 2 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/786.html 猪肉（奶面，硬五花） 2.2 g/100 g；nlc.chinanutri.cn/fq/foodinfo/437.html 青蒜 6.2 g/100 g；nlc.chinanutri.cn/fq/foodinfo/410.html 甜椒（柿子椒） 5.4 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1529.html 郫县辣酱 24.8 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1527.html 甜面酱 28.5 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1448.html 白砂糖 99.9 g/100 g）"
   },
   {
     "id": "cola-chicken-wings",
     "name": "可乐鸡翅",
     "unit": "份",
-    "portionDesc": "1 人份，约 130 克（带骨，约 3 个翅中）",
+    "portionDesc": "1 人份，约 150 克生鸡翅（带骨，约 3 个翅中），做好约 130 克",
     "carbsPerPortion": 17.2,
     "absorptionMin": 180,
     "builtin": true,
@@ -750,6 +753,7 @@
     "builtin": true,
     "category": "菜",
     "rich": true,
+    "hint": "做得偏甜，可以另外加\"白糖 1 勺\"",
     "source": "按常见做法估算：每份生料 牛腩 120 g、土豆 100 g、胡萝卜 30 g、冰糖 3 g、老抽 3 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/824.html 牛肉（腑肋） Tr（未检出，按 0 计）；nlc.chinanutri.cn/fq/foodinfo/313.html 马铃薯 17.2 g/100 g；nlc.chinanutri.cn/fq/foodinfo/380.html 胡萝卜（红） 8.8 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1450.html 冰糖 99.3 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1581.html 老抽 23.8 g/100 g）"
   },
   {
@@ -762,6 +766,7 @@
     "builtin": true,
     "category": "菜",
     "rich": true,
+    "hint": "做得偏甜，可以另外加\"白糖 1 勺\"",
     "source": "按常见做法估算：每份生料 牛腩 125 g、番茄 125 g、洋葱 25 g、番茄酱 8 g、白糖 3 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/824.html 牛肉（腑肋） Tr（未检出，按 0 计）；nlc.chinanutri.cn/fq/foodinfo/405.html 番茄 4.0 g/100 g；nlc.chinanutri.cn/fq/foodinfo/444.html 洋葱 9.0 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1539.html 番茄酱 16.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1448.html 白砂糖 99.9 g/100 g）"
   },
   {
@@ -798,6 +803,7 @@
     "absorptionMin": 180,
     "builtin": true,
     "category": "菜",
+    "rich": true,
     "source": "按常见做法估算：每份生料 韭菜 125 g、鸡蛋 75 g（约 1.5 个，去壳）；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/445.html 韭菜 4.6 g/100 g；nlc.chinanutri.cn/fq/foodinfo/978.html 鸡蛋（均值） 2.8 g/100 g）"
   },
   {
@@ -809,13 +815,14 @@
     "absorptionMin": 180,
     "builtin": true,
     "category": "菜",
+    "hint": "做得偏甜，可以另外加\"白糖 1 勺\"",
     "source": "按常见做法估算：每份生料 黄瓜 150 g、蒜 6 g、醋 10 g、白糖 2 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/422.html 黄瓜 2.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/436.html 大蒜 27.6 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1520.html 醋（均值） 4.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1448.html 白砂糖 99.9 g/100 g）"
   },
   {
     "id": "ribs-potato-stew",
     "name": "土豆烧排骨",
     "unit": "份",
-    "portionDesc": "1 人份，约 240 克（带骨）",
+    "portionDesc": "1 人份，约 150 克生排骨（带骨）和 100 克土豆，做好约 240 克",
     "carbsPerPortion": 24.1,
     "absorptionMin": 180,
     "builtin": true,
@@ -868,6 +875,7 @@
     "builtin": true,
     "category": "菜",
     "rich": true,
+    "hint": "做得偏甜，可以另外加\"白糖 1 勺\"",
     "source": "按常见做法估算：每份生料 茄子 200 g、猪肉末 40 g、郫县豆瓣 8 g、白糖 3 g、淀粉 3 g（勾芡）、蒜 5 g、食用油约 20 g（茄子吸油）；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/402.html 茄子（均值） 4.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/779.html 猪肉（肥瘦，均值） 2.4 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1529.html 郫县辣酱 24.8 g/100 g；nlc.chinanutri.cn/fq/foodinfo/1448.html 白砂糖 99.9 g/100 g；nlc.chinanutri.cn/fq/foodinfo/320.html 玉米淀粉 85.0 g/100 g；nlc.chinanutri.cn/fq/foodinfo/436.html 大蒜 27.6 g/100 g）"
   },
   {
@@ -919,11 +927,12 @@
     "id": "corn-ribs-soup",
     "name": "玉米排骨汤",
     "unit": "份",
-    "portionDesc": "1 人份，约 300 克（1 碗连汤带料）",
+    "portionDesc": "1 人份，约 100 克生排骨（带骨）和 60 克玉米粒，连汤 1 碗约 300 克",
     "carbsPerPortion": 16.8,
     "absorptionMin": 180,
     "builtin": true,
     "category": "菜",
+    "rich": true,
     "source": "按常见做法估算：每份生料 排骨 100 g（带骨，按可食部 72% 计 72 g）、鲜玉米 60 g（可食部，约 2/3 根）、胡萝卜 30 g、汤 150 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/794.html 猪小排 0.7 g/100 g；nlc.chinanutri.cn/fq/foodinfo/292.html 玉米（鲜） 22.8 g/100 g；nlc.chinanutri.cn/fq/foodinfo/380.html 胡萝卜（红） 8.8 g/100 g）"
   },
   {
@@ -972,18 +981,19 @@
   },
   {
     "id": "tomato-paste",
-    "name": "番茄酱",
+    "name": "番茄酱（浓缩罐装，不加糖）",
     "unit": "汤匙",
     "portionDesc": "1 汤匙，约 15 克",
     "carbsPerPortion": 2.5,
     "absorptionMin": 180,
     "builtin": true,
     "category": "调料",
+    "hint": "家里挤的瓶装番茄酱请选\"番茄酱（瓶装挤的，番茄沙司）\"",
     "source": "中国食物成分表（标准版第6版，中国疾控中心营养与健康所食物营养成分查询平台 nlc.chinanutri.cn/fq/foodinfo/1539.html）：番茄酱 碳水化合物 16.9 g/100 g；份量按 15 g 计"
   },
   {
     "id": "ketchup",
-    "name": "番茄沙司（甜番茄酱）",
+    "name": "番茄酱（瓶装挤的，番茄沙司）",
     "unit": "汤匙",
     "portionDesc": "1 汤匙，约 15 克",
     "carbsPerPortion": 4.2,

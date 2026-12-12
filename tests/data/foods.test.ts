@@ -96,15 +96,38 @@ describe('foods', () => {
     }
     expect(BUILTIN_FOODS.find(f => f.id === 'stir-fried-greens')?.hint).toBeUndefined()
   })
+  it('every dish cooked with white or rock sugar carries the sugar hint', () => {
+    const sugared = BUILTIN_FOODS.filter(f => f.category === '菜' && /foodinfo\/(1448|1450)\.html/.test(f.source!))
+    expect(sugared.map(f => f.id)).toEqual(expect.arrayContaining(['beef-potato-stew', 'tomato-beef-brisket']))
+    for (const d of sugared) expect(d.hint, d.id).toContain('白糖')
+  })
+  it('the two tomato sauces are both found as 番茄酱 and told apart', () => {
+    const paste = BUILTIN_FOODS.find(f => f.id === 'tomato-paste')!
+    const ketchup = BUILTIN_FOODS.find(f => f.id === 'ketchup')!
+    expect(paste.name).toBe('番茄酱（浓缩罐装，不加糖）')
+    expect(ketchup.name).toBe('番茄酱（瓶装挤的，番茄沙司）')
+    expect(paste.hint).toBe('家里挤的瓶装番茄酱请选"番茄酱（瓶装挤的，番茄沙司）"')
+    expect(paste.hint).toContain(ketchup.name)
+    expect(ketchup.hint).toBeUndefined()
+  })
+  it('bone-in dishes state the raw bone-in grams the recipe is based on', () => {
+    for (const id of ['sweet-sour-ribs', 'cola-chicken-wings', 'ribs-potato-stew', 'corn-ribs-soup']) {
+      const d = BUILTIN_FOODS.find(f => f.id === id)!
+      const m = d.portionDesc.match(/^1 人份，约 (\d+) 克生(排骨|鸡翅)（带骨/)
+      expect(m, `${id}: ${d.portionDesc}`).not.toBeNull()
+      expect(d.source, id).toContain(`${m![2]} ${m![1]} g（带骨`)
+    }
+  })
   it('builtin rich flags are pinned', () => {
     const rich = BUILTIN_FOODS.filter(f => f.rich).map(f => f.id).sort()
     expect(rich).toEqual([
       'baozi-pork', 'baozi-sanxian', 'beef-potato-stew', 'braised-eggplant', 'braised-fish', 'braised-pork-belly',
       'cola-chicken-wings', 'croissant', 'di-san-xian', 'dry-fried-green-beans', 'instant-noodles', 'jiaozi-pork-cabbage',
+      'chive-egg', 'corn-ribs-soup',
       'kung-pao-chicken', 'mapo-tofu', 'minced-pork-eggplant', 'muxu-pork', 'pork-vermicelli-stew', 'potato-chips',
       'ribs-potato-stew', 'spring-roll', 'steamed-fish', 'sweet-sour-ribs', 'tomato-beef-brisket', 'twice-cooked-pork',
-      'youbing', 'youtiao', 'yuxiang-pork'])
-    for (const id of ['tomato-egg', 'stir-fried-greens', 'cucumber-salad', 'steamed-egg-custard', 'corn-ribs-soup'])
+      'youbing', 'youtiao', 'yuxiang-pork'].sort())
+    for (const id of ['tomato-egg', 'green-pepper-pork', 'stir-fried-greens', 'cucumber-salad', 'steamed-egg-custard'])
       expect(BUILTIN_FOODS.find(f => f.id === id)!.rich, id).toBeUndefined()
     expect(BUILTIN_FOODS.find(f => f.id === 'rice')!.rich).toBeUndefined()
   })
