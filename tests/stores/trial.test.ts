@@ -7,6 +7,7 @@ import { useTrialStore } from '../../src/stores/trial'
 import { BUILTIN_FOODS } from '../../src/data/foods'
 import { bolusIob } from '../../src/engine/insulinCurve'
 import { INSULINS } from '../../src/engine/insulins'
+import { formatHHmm } from '../../src/engine/time'
 import { freshRepo } from '../helpers'
 
 // 2026-01-05 12:00 local (lunch slot -> habit lunch dose 6)
@@ -289,6 +290,127 @@ describe('trial store', () => {
       await records.addDose({ time: NOW - 5 * HOUR, insulinId: 'aspart', units: 4, role: 'bolus', source: 'manual' }, NOW)
       await records.addDose({ time: NOW - 2 * HOUR, insulinId: 'aspart', units: 4, role: 'bolus', source: 'manual' }, NOW)
       expect(trial.lastBolusHoursAgo).toBeCloseTo(2, 6)
+    })
+  })
+  describe('exercise', () => {
+    const effectOf = () => { const r = trial.result; if (r.status !== 'ok') throw new Error('expected ok'); return r.exerciseEffect }
+    const jog = (offsetMin: 0 | 30 | 60 = 0, durationMin = 30) => ({ kind: 'jog' as const, durationMin, offsetMin })
+
+    it('resetForm and confirm leave no exercise selected', async () => {
+      trial.setExercise(jog())
+      trial.resetForm(NOW)
+      expect(trial.form.exercise).toBeUndefined()
+      trial.setExercise(jog())
+      trial.form = { ...trial.form, bg: 7, units: 0 }
+      await trial.confirm(NOW)
+      expect(trial.form.exercise).toBeUndefined()
+    })
+
+    it('setExercise never stores an invalid duration', () => {
+      trial.setExercise(jog(0, NaN))
+      expect(trial.form.exercise!.durationMin).toBe(30)
+      trial.setExercise(jog(0, 45))
+      trial.setExercise(jog(0, NaN))
+      expect(trial.form.exercise!.durationMin).toBe(45)
+      trial.setExercise(jog(0, 1))
+      expect(trial.form.exercise!.durationMin).toBe(5)
+      trial.setExercise(jog(0, 999))
+      expect(trial.form.exercise!.durationMin).toBe(180)
+      trial.setExercise(undefined)
+      expect(trial.form.exercise).toBeUndefined()
+      expect('exercise' in trial.form).toBe(false)
+    })
+
+    it('confirm saves the exercise at now + offset and links it to the trial', async () => {
+      trial.form = { ...trial.form, bg: 7, units: 0 }
+      trial.setExercise(jog(30, 30))
+      const id = (await trial.confirm(NOW))!
+      const repo = useRepository()
+      const ex = (await repo.listExercises(0, Infinity))[0]!
+      expect(ex).toMatchObject({ time: NOW + 30 * MIN, kind: 'jog', durationMin: 30, source: 'trial' })
+      const t = (await repo.getTrial(id))!
+      expect(t.exerciseId).toBe(ex.id)
+      expect(t.form.exercise).toEqual({ kind: 'jog', durationMin: 30, offsetMin: 30 })
+      expect(records.exercises).toHaveLength(1)
+    })
+
+    it('only bg + exercise can be confirmed', async () => {
+      trial.form = { ...trial.form, bg: 7, units: 0 }
+      trial.setExercise({ kind: 'walk', durationMin: 40, offsetMin: 0 })
+      expect(trial.result.status).toBe('ok')
+      const id = await trial.confirm(NOW)
+      expect(id).toBeDefined()
+      const repo = useRepository()
+      expect(await repo.listDoses(0, Infinity)).toHaveLength(0)
+      expect(await repo.listMeals(0, Infinity)).toHaveLength(0)
+      expect(await repo.listExercises(0, Infinity)).toHaveLength(1)
+      expect((await repo.getTrial(id!))!.exerciseId).toBeDefined()
+    })
+
+    it('a confirmed planned exercise counts once in the next trial', async () => {
+      trial.form = { ...trial.form, bg: 7, units: 0 }
+      trial.setExercise(jog())
+      const before = effectOf()
+      expect(before).toBeLessThan(0)
+      await trial.confirm(NOW)
+      trial.resetForm(NOW)
+      trial.form = { ...trial.form, bg: 7, units: 0 }
+      expect(effectOf()).toBeCloseTo(before, 2)
+    })
+
+    it('deleteExercise reverts the prediction', async () => {
+      trial.form = { ...trial.form, bg: 7, units: 0 }
+      trial.setExercise(jog())
+      await trial.confirm(NOW)
+      trial.resetForm(NOW)
+      trial.form = { ...trial.form, bg: 7, units: 0 }
+      expect(effectOf()).toBeLessThan(0)
+      await trial.deleteExercise(records.exercises[0]!.id)
+      expect(effectOf()).toBe(0)
+    })
+
+    it('recentExercises, exerciseOverlap, exerciseNames', async () => {
+      const at = (h: number, durationMin: number, kind: 'walk' | 'jog' = 'walk') =>
+        ({ time: NOW + h * HOUR, kind, durationMin, source: 'manual' as const })
+      await records.addExercise(at(-20, 30), NOW) // 20 小时前，不计
+      await records.addExercise(at(-5, 30), NOW) // 4.5 小时前结束：不在 recent，但在 names
+      await records.addExercise(at(-2, 60), NOW) // 1 小时前结束
+      await records.addExercise(at(0.5, 30), NOW) // 还没开始
+      expect(trial.recentExercises.map(e => e.time)).toEqual([NOW - 2 * HOUR, NOW + 0.5 * HOUR])
+      expect(trial.exerciseNames).toEqual([
+        `${formatHHmm(NOW - 5 * HOUR)} 走路 30 分钟`, `${formatHHmm(NOW - 2 * HOUR)} 走路 60 分钟`,
+        `${formatHHmm(NOW + 0.5 * HOUR)} 走路 30 分钟`,
+      ])
+      trial.setExercise(jog(0, 30)) // [NOW, NOW+30)，与 [+30,+60) 首尾相接
+      expect(trial.exerciseOverlap).toBeUndefined()
+      expect(trial.exerciseNames[0]).toBe('这次慢跑 30 分钟')
+      expect(trial.exerciseSpans.map(s => s.label)).toContain('慢跑')
+      trial.setExercise(jog(30, 30)) // [+30,+60) 与已记录的重叠
+      expect(trial.exerciseOverlap?.time).toBe(NOW + 0.5 * HOUR)
+      trial.setExercise(jog(0, 60)) // [NOW,+60) 与 [+30,+60) 重叠
+      expect(trial.exerciseOverlap?.time).toBe(NOW + 0.5 * HOUR)
+      trial.setExercise(undefined)
+      expect(trial.exerciseOverlap).toBeUndefined()
+    })
+
+    it('planExercise assembles names and the recent flag', async () => {
+      expect(trial.planExercise).toEqual({ names: [], recent: false })
+      await records.addExercise({ time: NOW - 10 * HOUR, kind: 'jog', durationMin: 30, source: 'manual' }, NOW)
+      expect(trial.planExercise.recent).toBe(true)
+      expect(trial.planExercise.names).toHaveLength(1)
+    })
+
+    it('profile exercise setting feeds the context', async () => {
+      expect(trial.context?.exerciseScale).toBe(1)
+      await useProfileStore().updateProfile({ exerciseLevel: 'high' })
+      expect(trial.context?.exerciseScale).toBe(1.5)
+    })
+
+    it('applySuggestedCarbs and setUnits keep the exercise', () => {
+      trial.setExercise(jog(30, 45))
+      trial.applySuggestedCarbs(20)
+      trial.setUnits(3)
+      expect(trial.form.exercise).toEqual({ kind: 'jog', durationMin: 45, offsetMin: 30 })
     })
   })
 })

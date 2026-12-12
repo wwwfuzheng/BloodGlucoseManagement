@@ -126,3 +126,42 @@ describe('bgZone', () => {
     expect(bgZone(undefined, T)).toBeUndefined()
   })
 })
+
+describe('summarizePlan exercise', () => {
+  const ex = { names: ['这次慢跑 30 分钟'], recent: false }
+  const withEffect = (e: number) => {
+    const m = mk({})
+    return { ...m, result: { ...m.result, exerciseEffect: e } }
+  }
+  const only = (carbAdvice?: CarbAdvice, exercise = ex) => {
+    const m = mk({ units: 0, carbAdvice })
+    return { ...m, form: { ...m.form, exercise: { kind: 'jog' as const, durationMin: 30, offsetMin: 0 as const } }, exercise }
+  }
+
+  it('exercise line', () => {
+    expect(summarizePlan({ ...withEffect(-2.1), exercise: ex }).exerciseLine)
+      .toBe('运动预计让未来 5 小时血糖多降约 2.1（这次慢跑 30 分钟）')
+    expect(summarizePlan({ ...withEffect(-0.2), exercise: ex }).exerciseLine).toBe('')
+    expect(summarizePlan(withEffect(-2.1)).exerciseLine).toBe('')
+    const m = withEffect(-1.5)
+    m.result.prediction.horizonMin = 330
+    expect(summarizePlan({ ...m, exercise: { names: ['a', 'b'], recent: true } }).exerciseLine)
+      .toBe('运动预计让未来 5.5 小时血糖多降约 1.5（a、b）')
+  })
+
+  it('exercise-only snack title and button', () => {
+    const s = summarizePlan(only({ kind: 'range', low: 20, high: 30, flags: [] }))
+    expect(s.level).toBe('needFood')
+    expect(s.title).toBe('运动前建议先吃 25 克')
+    expect(s.adjustments).toEqual([{ kind: 'carbs', value: 25, label: '按建议吃 25 克' }])
+    expect(summarizePlan(only(undefined)).title).not.toContain('运动前建议先吃')
+    expect(summarizePlan(only({ kind: 'range', low: 0, high: 10, flags: [] })).title).not.toContain('运动前建议先吃')
+  })
+
+  it('post-exercise note', () => {
+    const note = '运动后 6–15 小时容易低血糖，睡前多测一次'
+    expect(summarizePlan(mk({})).notes).not.toContain(note)
+    expect(summarizePlan(only(undefined, { names: [], recent: false })).notes).toContain(note)
+    expect(summarizePlan({ ...mk({}), exercise: { names: ['x'], recent: true } }).notes).toContain(note)
+  })
+})

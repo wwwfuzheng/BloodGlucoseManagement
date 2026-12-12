@@ -27,6 +27,23 @@ describe('chartOptions', () => {
     expect(o.tooltip.confine).toBe(true)
     expect(o.tooltip.formatter([{ value: [pts[1].t, 6.25], dataIndex: 1 }])).toBe(`${formatHHmm(pts[1].t)}　预计 6.3`)
   })
+  it('exercise spans are clipped to the chart', () => {
+    const end = pts[pts.length - 1].t
+    const o = bgChartOption(pts, DEFAULT_TARGETS, pts[0], [
+      { from: T0 - 60000, to: T0 + 5 * 60000, label: '走路' }, // 左侧超出
+      { from: end - 60000, to: end + 99 * 60000, label: '慢跑' }, // 右侧超出
+      { from: end + 60000, to: end + 120000, label: '走路' }, // 完全在图外
+      { from: T0 - 99 * 60000, to: T0 - 60000, label: '走路' }, // 完全在图外
+    ]) as any
+    const areas = o.series[0].markArea.data.filter((d: any) => d[0].xAxis !== undefined)
+    expect(areas).toHaveLength(2)
+    expect(areas[0][0]).toMatchObject({ xAxis: T0, name: '走路' })
+    expect(areas[0][1]).toMatchObject({ xAxis: T0 + 5 * 60000 })
+    expect(areas[1][0]).toMatchObject({ xAxis: end - 60000, name: '慢跑' })
+    expect(areas[1][1]).toMatchObject({ xAxis: end })
+    expect(o.series[0].markArea.data).toHaveLength(4)
+    expect((bgChartOption(pts, DEFAULT_TARGETS, pts[0]) as any).series[0].markArea.data).toHaveLength(2)
+  })
   it('bg tooltip shows <2 for impossible values', () => {
     const o = bgChartOption(pts, DEFAULT_TARGETS, pts[3]) as any
     expect(o.tooltip.formatter([{ value: [pts[3].t, 2], dataIndex: 3 }])).toBe(`${formatHHmm(pts[3].t)}　预计 <2`)

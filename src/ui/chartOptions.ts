@@ -9,7 +9,19 @@ const FLOOR = 2
 const shown = (bg: number) => Math.max(FLOOR, bg)
 const label = (bg: number) => (bg < FLOOR ? '<2' : bg.toFixed(1))
 
-export function bgChartOption(points: PredictionPoint[], targets: Targets, min: PredictionPoint) {
+const EXERCISE_FILL = 'rgba(124,92,255,0.14)'
+
+export function bgChartOption(
+  points: PredictionPoint[], targets: Targets, min: PredictionPoint,
+  exercises: { from: EpochMs; to: EpochMs; label: string }[] = [],
+) {
+  const x0 = points[0]?.t, x1 = points[points.length - 1]?.t
+  const exerciseAreas = x0 === undefined || x1 === undefined ? [] : exercises
+    .filter(e => e.to > x0 && e.from < x1)
+    .map(e => [
+      { xAxis: Math.max(e.from, x0), name: e.label, itemStyle: { color: EXERCISE_FILL }, label: { show: true, position: 'top', fontSize: 11, color: COLORS.text2 } },
+      { xAxis: Math.min(e.to, x1) },
+    ])
   const minShown = shown(min.bg)
   const yMin = Math.max(0, Math.floor(Math.min(minShown, targets.hypo) - 1))
   const yMax = Math.ceil(Math.max(targets.high, ...points.map(p => p.bg)) + 1)
@@ -34,6 +46,7 @@ export function bgChartOption(points: PredictionPoint[], targets: Targets, min: 
         data: [
           [{ yAxis: yMin, itemStyle: { color: 'rgba(229,72,77,0.12)' } }, { yAxis: targets.hypo }],
           [{ yAxis: targets.hypo, itemStyle: { color: 'rgba(47,158,68,0.10)' } }, { yAxis: targets.high }],
+          ...exerciseAreas,
         ],
       },
       markLine: {

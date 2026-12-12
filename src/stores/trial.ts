@@ -1,13 +1,14 @@
 import { defineStore } from 'pinia'
 import { toRaw } from 'vue'
-import type { DoseEvent, EpochMs, InsulinId } from '../engine/types'
+import type { DoseEvent, EpochMs, ExerciseKind, InsulinId } from '../engine/types'
 import { bolusIob } from '../engine/insulinCurve'
 import { runTrial, type TrialContext, type TrialForm, type TrialResult } from '../engine/trial'
+import { formatHHmm } from '../engine/time'
 import { habitDoseFor } from '../engine/params'
 import { INSULINS } from '../engine/insulins'
 import { mealFromItems } from '../data/foods'
 import { newId, useRepository } from '../data/repo'
-import type { BgReading, DoseRecord, Food, MealRecord, TrialRecord } from '../data/schema'
+import type { BgReading, DoseRecord, ExerciseRecord, Food, MealRecord, TrialRecord } from '../data/schema'
 import { useProfileStore } from './profile'
 import { useRecordsStore } from './records'
 
@@ -16,6 +17,11 @@ const HOUR = 3_600_000
 /** 血糖输入超过 15 分钟就过时，需要重新输入 */
 export const BG_STALE_MS = 15 * MIN
 const plain = <T>(x: T): T => JSON.parse(JSON.stringify(toRaw(x))) as T
+
+const KIND_LABEL: Record<ExerciseKind, '走路' | '慢跑'> = { walk: '走路', jog: '慢跑' }
+/** 已记录的运动里，计入预测的：结束不到 15 小时（含还没结束的） */
+const EXERCISE_WINDOW_MS = 15 * HOUR
+const exerciseEnd = (e: { time: EpochMs; durationMin: number }): EpochMs => e.time + e.durationMin * MIN
 
 export interface MealItemInput { food: Food; portions: number }
 
@@ -64,7 +70,7 @@ export const useTrialStore = defineStore('trial', {
       return {
         now: s.now, params: { icr: profile.params.icr, isf: profile.params.isf }, catalog: profile.catalog,
         targets: profile.targets, basalHabit: profile.profile.basalHabit,
-        penStep: profile.profile.penStep, maxBolus: profile.profile.maxBolus, history: records.history,
+        penStep: profile.profile.penStep, maxBolus: profile.profile.maxBolus, history: records.history, exerciseScale: profile.exerciseScale,
         ...(s.basalDismissedOn !== undefined ? { basalDismissedOn: s.basalDismissedOn } : {}),
       }
     },
@@ -72,6 +78,52 @@ export const useTrialStore = defineStore('trial', {
       const ctx = this.context
       if (!ctx) return { status: 'needBg' }
       return runTrial(this.effectiveForm, ctx)
+    },
+    /** 表单里计划的运动（开始时间 = 现在 + 偏移） */
+    plannedExercise(s): { from: EpochMs; to: EpochMs; kind: ExerciseKind; durationMin: number } | undefined {
+      const e = s.form.exercise
+      if (!e || !Number.isFinite(e.durationMin)) return undefined
+      const from = s.now + e.offsetMin * MIN
+      return { from, to: from + e.durationMin * MIN, kind: e.kind, durationMin: e.durationMin }
+    },
+    /** 还没开始、正在进行或 3 小时内刚结束的已记录运动，按开始时间升序 */
+    recentExercises(s): ExerciseRecord[] {
+      return [...useRecordsStore().exercises]
+        .filter(e => exerciseEnd(e) >= s.now - 3 * HOUR)
+        .sort((a, b) => a.time - b.time)
+    },
+    /** 表单里的运动与某条已记录运动时间重叠（半开区间） */
+    exerciseOverlap(): ExerciseRecord | undefined {
+      const p = this.plannedExercise
+      if (!p) return undefined
+      return useRecordsStore().exercises.find(e => p.from < exerciseEnd(e) && e.time < p.to)
+    },
+    /** 已记录的、计入预测的运动：15 小时内结束或还没结束，按开始时间升序 */
+    countedExercises(s): ExerciseRecord[] {
+      return [...useRecordsStore().exercises]
+        .filter(e => exerciseEnd(e) >= s.now - EXERCISE_WINDOW_MS)
+        .sort((a, b) => a.time - b.time)
+    },
+    exerciseNames(): string[] {
+      const p = this.plannedExercise
+      return [
+        ...(p ? [`这次${KIND_LABEL[p.kind]} ${p.durationMin} 分钟`] : []),
+        ...this.countedExercises.map(e => `${formatHHmm(e.time)} ${KIND_LABEL[e.kind]} ${e.durationMin} 分钟`),
+      ]
+    },
+    exerciseSpans(): { from: EpochMs; to: EpochMs; label: '走路' | '慢跑' }[] {
+      const p = this.plannedExercise
+      return [
+        ...(p ? [{ from: p.from, to: p.to, label: KIND_LABEL[p.kind] }] : []),
+        ...this.countedExercises.map(e => ({ from: e.time, to: exerciseEnd(e), label: KIND_LABEL[e.kind] })),
+      ]
+    },
+    /** 交给 summarizePlan 的运动参数（单一来源）；recent = 15 小时内结束过已记录的运动 */
+    planExercise(s): { names: string[]; recent: boolean } {
+      return {
+        names: this.exerciseNames,
+        recent: useRecordsStore().exercises.some(e => exerciseEnd(e) <= s.now && s.now - exerciseEnd(e) <= EXERCISE_WINDOW_MS),
+      }
     },
     /** 当前短效剩余量（与是否填了血糖无关） */
     iobNow(s): number | undefined {
@@ -143,6 +195,21 @@ export const useTrialStore = defineStore('trial', {
       this.form = { ...this.form, carbs, absorptionMin }
       this.suggestedCarbs = carbs
     },
+    /** 选择 / 取消计划运动；时长只存 5–180 的有限数（非法值沿用之前的时长，没有则 30） */
+    setExercise(ex: TrialForm['exercise'] | undefined) {
+      if (!ex) {
+        const { exercise: _e, ...rest } = this.form
+        this.form = rest
+        return
+      }
+      const prev = this.form.exercise?.durationMin
+      const raw = Number.isFinite(ex.durationMin) ? ex.durationMin : (prev !== undefined && Number.isFinite(prev) ? prev : 30)
+      this.form = { ...this.form, exercise: { kind: ex.kind, offsetMin: ex.offsetMin, durationMin: Math.min(180, Math.max(5, raw)) } }
+    },
+    /** 删除已记录的运动；records 重新加载后预测随之重算 */
+    async deleteExercise(id: string) {
+      await useRecordsStore().deleteExercise(id)
+    },
     setUnits(units: number) {
       this.form = { ...this.form, units }
     },
@@ -175,6 +242,7 @@ export const useTrialStore = defineStore('trial', {
           bg, trend: eff.trend, insulinId: eff.insulinId, units, mealOffsetMin: eff.mealOffsetMin,
           absorptionMin: Number.isFinite(eff.absorptionMin) && eff.absorptionMin > 0 ? eff.absorptionMin : 180,
           ...(carbs > 0 ? { carbs } : {}),
+          ...(eff.exercise ? { exercise: { kind: eff.exercise.kind, durationMin: eff.exercise.durationMin, offsetMin: eff.exercise.offsetMin } } : {}),
         }
         const trialId = newId()
         const trial: TrialRecord = {
@@ -203,18 +271,27 @@ export const useTrialStore = defineStore('trial', {
           }
           trial.mealId = meal.id
         }
+        let exercise: ExerciseRecord | undefined
+        if (form.exercise) {
+          exercise = {
+            id: newId(), time: now + form.exercise.offsetMin * MIN, kind: form.exercise.kind,
+            durationMin: form.exercise.durationMin, source: 'trial',
+          }
+          trial.exerciseId = exercise.id
+        }
         const reading: BgReading = { id: trial.bgId as string, time: now, value: bg, trend: form.trend, source: 'trial' }
         if (role === 'bolus') trial.review = { dueAt: now + profile.profile.reviewDelayMin * MIN }
         const repo = useRepository()
         await repo.transaction(async () => {
           if (dose) await repo.saveDose(plain(dose))
           if (meal) await repo.saveMeal(plain(meal))
+          if (exercise) await repo.saveExercise(plain(exercise))
           await repo.saveBg(plain(reading))
           await repo.saveTrial(plain(trial))
         })
         // 已提交：先把这次的记录放进本地历史（重新读取失败时预填和短效剩余也不会漏掉这一针），
         // 再重置表单，防止再次点击重复记录
-        records.remember({ dose, meal, bg: reading })
+        records.remember({ dose, meal, bg: reading, exercise })
         this.resetForm(now)
         try { await records.loadRecent(now) } catch { /* 刷新失败不影响已保存的记录 */ }
         return trialId

@@ -6,6 +6,7 @@ import PlanCard from '../../src/components/PlanCard.vue'
 import type { PlanSummary } from '../../src/ui/planSummary'
 
 const base: PlanSummary = {
+  exerciseLine: '',
   level: 'low', title: '可能偏低', stats: '预测最低 4.2（14:44）· 最高 7.8（13:05）',
   adjustments: [{ kind: 'carbs', value: 75, label: '改为吃 75 克' }, { kind: 'units', value: 5, label: '改打 5 单位' }],
   inRange: ['✓ 剂量在参考范围内（4–5 单位）'], portion: '≈ 2 碗米饭', notes: ['餐后可能偏高，可换慢一点的食物或提前打针'], alerts: [],
@@ -18,6 +19,12 @@ describe('PlanCard', () => {
     const t = w.text()
     for (const x of ['可能偏低', '预测最低 4.2', '怎么调', '改为吃 75 克', '改打 5 单位', '≈ 2 碗米饭', '✓ 剂量在参考范围内', '餐后可能偏高，可换慢一点', '预测仅供参考，不能替代医生建议'])
       expect(t).toContain(x)
+  })
+  it('renders the exercise line', () => {
+    const line = '运动预计让未来 5 小时血糖多降约 2.1（这次慢跑 30 分钟）'
+    const w = mountCard({ ...base, exerciseLine: line, adjustments: [], inRange: [], portion: '', notes: [] })
+    expect(w.text()).toContain(line)
+    expect(mountCard(base).find('.exercise-line').exists()).toBe(false)
   })
   it('emits apply with the adjustment', async () => {
     const w = mountCard(base)

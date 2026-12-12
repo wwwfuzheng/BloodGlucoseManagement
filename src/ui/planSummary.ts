@@ -11,6 +11,8 @@ export interface PlanSummary {
   adjustments: PlanAdjustment[]; inRange: string[]; portion: string; notes: string[]
   /** 最强的几条提醒（吃多少都难免低血糖、吸收太慢、先不要打短效），单独醒目显示 */
   alerts: string[]
+  /** 运动对预测的影响（没有或影响很小时为空字符串） */
+  exerciseLine: string
 }
 
 export const ADVICE_COPY: {
@@ -43,8 +45,9 @@ const range = (low: number, high: number): string => (low === high ? `${low}` : 
 export function summarizePlan(a: {
   result: Extract<TrialResult, { status: 'ok' }>; form: TrialForm; role: 'bolus' | 'basal'
   targets: Targets; penStep: number; staples: FoodPortion[]; maxBolus?: number
+  exercise?: { names: string[]; recent: boolean }
 }): PlanSummary {
-  const { result, form, role, targets, penStep, staples, maxBolus } = a
+  const { result, form, role, targets, penStep, staples, maxBolus, exercise } = a
   const { points, min } = result.prediction
   const after = points.length > 1 ? points.slice(1) : points
   const maxPt = after.reduce((m, p) => (p.bg > m.bg ? p : m), after[0])
@@ -55,9 +58,15 @@ export function summarizePlan(a: {
   const ca = result.carbAdvice
   const da = result.doseAdvice
 
+  // 只运动（不打短效、不吃东西）时，建议运动前先吃一点
+  const snackAdvice = role === 'bolus' && units === 0 && !hasCarbs && form.exercise !== undefined
+    && ca?.kind === 'range' && ca.low > 0 ? ca : undefined
+  const snackX = snackAdvice ? Math.min(snackAdvice.high, Math.max(snackAdvice.low, Math.round((snackAdvice.low + snackAdvice.high) / 2 / 5) * 5)) : 0
+
   let level: PlanLevel
   let title: string
-  if (units > 0 && !hasCarbs && ca?.kind === 'range' && ca.low > 0) { level = 'needFood'; title = '还没填吃什么' }
+  if (snackAdvice) { level = 'needFood'; title = `运动前建议先吃 ${snackX} 克` }
+  else if (units > 0 && !hasCarbs && ca?.kind === 'range' && ca.low > 0) { level = 'needFood'; title = '还没填吃什么' }
   else if (min.bg < targets.hypo) { level = 'hypo'; title = '可能会低血糖' }
   else if (min.bg < targets.safeLow) { level = 'low'; title = '可能偏低' }
   else if (role === 'basal') { level = 'basal'; title = '长效试算' }
@@ -68,6 +77,10 @@ export function summarizePlan(a: {
   const inRange: string[] = []
   let portion = ''
 
+  if (snackAdvice) {
+    adjustments.push({ kind: 'carbs', value: snackX, label: `按建议吃 ${snackX} 克` })
+    portion = portionText(snackX, staples)
+  }
   if (role === 'bolus') {
     if (units > 0 && ca?.kind === 'range' && ca.high > 0) {
       const x = Math.min(ca.high, Math.max(ca.low, Math.round((ca.low + ca.high) / 2 / 5) * 5))
@@ -107,7 +120,16 @@ export function summarizePlan(a: {
     else alerts.push(ADVICE_COPY.doseNone)
   }
 
-  return { level, title, stats, adjustments, inRange, portion, notes, alerts }
+  if (form.exercise || exercise?.recent) notes.push('运动后 6–15 小时容易低血糖，睡前多测一次')
+
+  let exerciseLine = ''
+  const effect = Math.abs(result.exerciseEffect)
+  if (exercise && exercise.names.length > 0 && Number.isFinite(effect) && effect >= 0.3) {
+    const h = Math.round(result.prediction.horizonMin / 60 * 2) / 2
+    exerciseLine = `运动预计让未来 ${h} 小时血糖多降约 ${effect.toFixed(1)}（${exercise.names.join('、')}）`
+  }
+
+  return { level, title, stats, adjustments, inRange, portion, notes, alerts, exerciseLine }
 }
 
 export type BgZone = { level: 'hypo' | 'low' | 'ok' | 'high'; label: '低血糖' | '偏低' | '正常' | '偏高' }
