@@ -26,8 +26,8 @@ describe('BgChart', () => {
     expect(mark.value).toBe('<2')
     expect(mark.coord[1]).toBe(2)
     expect(o.yAxis.min).toBeGreaterThanOrEqual(0)
-    expect(o.tooltip.formatter([{ value: [T0 + 20 * 60000, 2], dataIndex: 4 }])).toBe('12:20　<2')
-    expect(o.tooltip.formatter([{ value: [T0, 7], dataIndex: 0 }])).toBe('12:00　7.0')
+    expect(o.tooltip.formatter([{ value: [T0 + 20 * 60000, 2], dataIndex: 4 }])).toBe('12:20　预计 <2')
+    expect(o.tooltip.formatter([{ value: [T0, 7], dataIndex: 0 }])).toBe('12:00　预计 7.0')
   })
   it('shows the real minimum when it is not below 2', () => {
     const o = option([7, 5, 3.4, 4])

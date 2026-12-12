@@ -1,0 +1,42 @@
+import { describe, expect, it } from 'vitest'
+import { bgChartOption, insulinChartOption } from '../../src/ui/chartOptions'
+import { DEFAULT_TARGETS } from '../../src/engine/params'
+import { formatHHmm } from '../../src/engine/time'
+
+const T0 = new Date(2026, 0, 5, 12, 0).getTime()
+const pts = [7, 6.25, 5, -3].map((bg, i) => ({ t: T0 + i * 5 * 60000, bg }))
+const rows = [0, 1, 2].map(i => ({ t: T0 + i * 5 * 60000, basalUph: 0.8333, bolusUph: i === 1 ? 1.2 : 0 }))
+const planned = rows.map(r => ({ ...r, bolusUph: r.bolusUph + 0.5 }))
+const paramsAt = (o: any, i: number) =>
+  o.series.map((s: any) => ({ seriesName: s.name, value: s.data[i], dataIndex: i }))
+
+describe('chartOptions', () => {
+  it('bg option draws the safe-low line and a now line', () => {
+    const o = bgChartOption(pts, { ...DEFAULT_TARGETS, safeLow: 5.0 }, pts[0]) as any
+    const lines = o.series[0].markLine.data
+    expect(lines.some((d: any) => d.yAxis === 5.0)).toBe(true)
+    expect(lines.some((d: any) => d.xAxis === pts[0].t)).toBe(true)
+    expect(o.yAxis.name).toBe('mmol/L')
+    expect(o.tooltip.confine).toBe(true)
+    expect(o.tooltip.formatter([{ value: [pts[1].t, 6.25], dataIndex: 1 }])).toBe(`${formatHHmm(pts[1].t)}　预计 6.3`)
+  })
+  it('bg tooltip shows <2 for impossible values', () => {
+    const o = bgChartOption(pts, DEFAULT_TARGETS, pts[3]) as any
+    expect(o.tooltip.formatter([{ value: [pts[3].t, 2], dataIndex: 3 }])).toBe(`${formatHHmm(pts[3].t)}　预计 <2`)
+  })
+  it('insulin option is readable', () => {
+    const o = insulinChartOption(rows, undefined, T0) as any
+    expect(o.legend.bottom).toBe(0)
+    expect(o.yAxis.name).toBe('单位/小时')
+    expect(o.tooltip.confine).toBe(true)
+    expect(o.tooltip.formatter(paramsAt(o, 0))).toBe(`${formatHHmm(rows[0].t)}　长效 0.83`)
+    expect(o.tooltip.formatter(paramsAt(o, 1))).toBe(`${formatHHmm(rows[1].t)}　长效 0.83　短效 1.20`)
+  })
+  it('insulin tooltip includes the planned dose and handles all zeros', () => {
+    const o = insulinChartOption(rows, planned, T0) as any
+    expect(o.tooltip.formatter(paramsAt(o, 1))).toBe(`${formatHHmm(rows[1].t)}　长效 0.83　短效 1.20　这一针 0.50`)
+    const z = insulinChartOption([{ t: T0, basalUph: 0, bolusUph: 0 }], undefined, T0) as any
+    expect(z.tooltip.formatter(paramsAt(z, 0))).toBe(`${formatHHmm(T0)}　无`)
+    expect(o.series[1].markLine.label.position).toBe('insideEndTop')
+  })
+})
