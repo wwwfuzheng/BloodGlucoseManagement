@@ -149,7 +149,7 @@ describe('CurvePage', () => {
       await flushPromises()
       expect(ui.toast).toHaveBeenCalledWith({ message: '已导入 2 条，01-05 11:50 到 01-05 11:51，其中新的 2 条', duration: 4000 })
       expect(popup(wrapper, 'import-sheet').props('show')).toBe(false)
-      expect(wrapper.text()).toContain('血糖仪')
+      expect(wrapper.find('.est-from').text()).toContain('按 11:51 血糖仪的 6.1（平稳）推算')
       expect(await useRepository().listCgm(NOW - DAY, NOW + DAY)).toHaveLength(2)
     })
     it('nothing readable keeps the sheet open and stores nothing', async () => {
