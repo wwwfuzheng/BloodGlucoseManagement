@@ -1,0 +1,88 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## 项目是什么
+
+「血糖试算」：给一位 LADA（1.5 型、脆性）使用者自用的胰岛素与血糖试算 H5 / PWA。打针前输入当前血糖、准备打的剂量、准备吃的和运动，预测未来几小时的血糖并给出吃多少、打多少的参考。纯前端：数据只存在本机 IndexedDB，没有服务器、没有账号。界面全中文，血糖单位 mmol/L。这不是医疗器械。
+
+面向使用者的功能说明见 [docs/user-guide.md](docs/user-guide.md)。
+
+## 常用命令
+
+```bash
+npm run dev                                   # 开发服务器（Vite）
+npm test                                      # 全部测试（vitest run）
+npx vitest run tests/engine/predict.test.ts   # 跑单个文件
+npx vitest run -t "部分测试名"                 # 按名字筛选
+npm run build                                 # vue-tsc -b 类型检查 + vite build（含 PWA service worker）
+npm run preview -- --host                     # 预览构建结果，--host 让同一局域网的手机能打开（端口 4173）
+```
+
+- 没有 lint 脚本，`npm run build` 里的 `vue-tsc -b` 就是类型门禁。它只检查 `src/`（见 `tsconfig.app.json`），**不检查 `tests/`**。
+- 旧的 spec / plan 里提到的 `npm run build:html`（单文件 HTML 打包）已经弃用，代码在 git stash 里。不用再保证它能跑。
+- spec / plan 里写的「现有 N 个测试保持通过」是当时的数字，以 `npm test` 实际结果为准。
+
+## 架构
+
+分层，依赖只能往下走：
+
+```
+pages/ components/   Vue 页面和组件（Vant 4 + ECharts）
+ui/                  纯函数的展示逻辑：文案拼装、图表 option、分组（可单测，不碰数据库）
+stores/              Pinia：profile、records、trial、cgm
+data/                Repository 接口 + Dexie 实现、备份、内置食物库
+engine/              纯 TS 计算引擎：无 Vue、无 IO、无 Date.now()，时间一律从参数传入
+```
+
+### 计算引擎（src/engine）
+
+- **`predict()` 是唯一的血糖模型**。BG(t) = 起点 + 趋势动量 + 碳水吸收 − 短效作用 + 长效偏差 + 运动影响。试算页、建议搜索、曲线页都调用它，不要另写一套模型。
+- **`runTrial()`**（trial.ts）负责编排试算：校验输入 → 区分历史和计划的剂量、餐、运动 → `predict` → `assessSafety` → 建议。返回值有 `needBg` / `invalid` / `blocked`（当前已低血糖）/ `ok` 四种状态。
+- **建议是反复跑 `predict` 搜出来的**（advise.ts）：碳水每步 5 克，剂量每步一个笔刻度。所以 `predict` 的性能很重要：试算页每次输入变化都会重算几十次。运动部分用预先建好的累计表（`exerciseEffectFn`）。
+- **长效是「偏差模型」**（basal.ts）：按时打的长效对预测的影响为 0，只有漏打、晚打、多打才让曲线偏移。没记录的长效默认按习惯时间打过（`withAssumedBasal`）。只有用户当天点了「还没打」（`meta.basalReminderDismissedOn`）才按漏打计算。
+- **运动 = 胰岛素作用放大**（exercise.ts）：运动期间和结束后，把身上胰岛素的作用乘上一个倍率，倍率随时间衰减。没有「消耗了多少克糖」这种模型。
+- **timeline.ts** 给曲线页用：最近 24 小时里每条血糖记录都是一个锚点，从每个锚点用 `predict` 推到下一个锚点，再拿推算值和实际值比误差。导入的动态血糖仪（CGM）最新读数会成为最后一个锚点，但它不参与「记的血糖」那一套误差统计。
+- 胰岛素目录在 insulins.ts，用户在设置里改的曲线参数通过 `resolveCatalog(overrides)` 叠加上去。判断一针是短效还是长效，一律看 `catalog[id].role`。
+
+### 数据层（src/data）
+
+- 页面和 store 只通过 `useRepository()` 访问数据。`main.ts` 用 `setRepository(new DexieRepository(new AppDB()))` 注入，测试里注入 `freshRepo()`。不要在页面里直接 import Dexie 表。
+- 有两套版本号，别混：Dexie 的 `this.version(n)`（db.ts，目前到 3）管 IndexedDB 结构；`SCHEMA_VERSION`（schema.ts，目前是 2）管备份文件格式。
+- 给记录加字段时，要一起改：`schema.ts` 的类型、需要索引时 `db.ts` 加新 version、`repo.ts` 里导入备份用的 `isXxxRecord` 校验（旧备份没有这个字段也必须能导入）、对应的备份测试。
+- CGM 读数（`cgm` 表）**不进备份**，也不出现在记录页、复盘、试算里，只在曲线页用。
+- 一次「确认并记录」会在一个 `repo.transaction` 里写入剂量、餐、运动、血糖和试算快照（TrialRecord）。TrialRecord 用 doseId / mealId / bgId / exerciseId 关联这几条记录，记录页靠这些 id 把同一次试算的记录归成一张卡片。
+- 内置食物在 `src/assets/foods.json`。数值必须有出处（《中国食物成分表》等，写在 `source` 字段），不能编。吸收速度怎么分档写在 `src/data/foods.ts` 顶部的注释里。
+
+### Store 与路由
+
+- `profile`：设置、当前系数版本、胰岛素目录。`targets` getter 已经加上了校准期的上浮，要用就用这个，不要直接读 `profile.targets`。
+- `records`：只加载 [now − 72h, now + 60min] 的记录，作为预测的历史输入。往后 60 分钟是为了包含「15/30 分钟后吃」的计划餐。
+- `trial`：试算表单。`result` getter 实时调用 `runTrial`。血糖填了超过 15 分钟（`BG_STALE_MS`）后整张表单清空。
+- 路由用 hash 模式，页面懒加载。`beforeEach` 在用户还没完成设置时跳到 `/setup`。分包加载失败时自动刷新一次（为了部署新版本后旧页面还能用）。
+
+## 改代码时必须守住的规则
+
+这些来自 `docs/superpowers/specs/` 里的设计文档，是使用者确认过的产品决定：
+
+- **避免低血糖永远优先于落在理想区间。** 任何建议都必须先通过低血糖校验，校验不过就明说，不给数字。
+- **建议一律给范围**（「70–80 克」「4–5 单位」），不给单个看起来很精确的数。推算出来的数都写「约」「估计」「预计」。
+- **应用不能自己改系数。** ICR/ISF 只在用户确认后保存为新的 `ParamVersion`，每次试算快照记下当时用的版本。
+- 不给长效剂量调整建议。
+- 曲线页的推算值不能传给试算页用来算剂量；CGM 读数不能混进用户自己记的血糖。
+- 文案用简单直白的中文。计划卡片的文案集中在 `src/ui/planSummary.ts`（`ADVICE_COPY` 等），免责声明在 `src/copy.ts`。
+- 布局要在 375px 宽的屏幕上能用，可点区域至少 44px 高。
+- iOS 上 Safari 和「添加到主屏幕」打开的应用数据各存一份（`src/platform.ts`），涉及存储或安装引导时要考虑这一点。
+
+## 测试约定
+
+- `engine/` 每个函数都要有单元测试，安全规则每条都要有。
+- 页面和组件测试在文件第一行写 `// @vitest-environment happy-dom`（默认环境是 node）。`tests/setup.ts` 加载了 fake-indexeddb。每个测试用 `setRepository(freshRepo())` 换一个新数据库。
+- 时间用 `vi.useFakeTimers({ toFake: ['Date'] })` 加 `vi.setSystemTime(...)` 固定住，日期都用本地时间构造。
+- Vant 的弹窗和 toast 用 `vi.mock('vant', ...)` 替换成 `vi.fn()`（写法见 `tests/pages/RecordsPage.test.ts`）。
+- 测试大量断言界面上的中文原文。改文案时要同步改测试。
+
+## 工作流程
+
+- 新功能先在 `docs/superpowers/specs/` 写设计文档（中文：为什么、目标、不做、反目标、方案对比、使用者的选择），再在 `docs/superpowers/plans/` 写实现计划，然后用 TDD 实现。
+- 提交信息用英文 conventional commits，例如 `feat(records): ...`、`fix(cgm): ...`、`test(cgm): ...`。
