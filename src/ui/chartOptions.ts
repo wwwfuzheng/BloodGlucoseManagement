@@ -135,6 +135,33 @@ export function insulinChartOption(series: Row[], plannedSeries: Row[] | undefin
   }
 }
 
+// 事件标签：字号 10，两排；挨得近的放到上面一排，两排都放不下才交给 hideOverlap 藏掉
+const MARKER_FONT = 10
+const MARKER_ROW_DISTANCE = [2, 16] as const
+// 手机竖屏（375 宽）时绘图区约 250px；屏幕更宽时只会错开得保守一点
+const MARKER_PLOT_PX = 250
+const MARKER_GAP_PX = 6
+
+/** 估算标签宽度（px）：中文按一个字号宽，其余按 0.6 个字号 */
+export function markerTextWidth(text: string): number {
+  let w = 0
+  for (const ch of text) w += ch.charCodeAt(0) >= 0x2e80 ? MARKER_FONT : MARKER_FONT * 0.6
+  return w
+}
+
+/** 每个标签放第几排（0 = 贴着横轴，1 = 上面一排）；标记须按时间排好 */
+export function markerRows(markers: CurveMarker[], from: EpochMs, to: EpochMs): (0 | 1)[] {
+  const pxPerMs = MARKER_PLOT_PX / (to - from)
+  const end = [-Infinity, -Infinity]
+  return markers.map(m => {
+    const half = markerTextWidth(m.text) / 2
+    const x = (m.t - from) * pxPerMs
+    const row = x - half >= end[0]! + MARKER_GAP_PX ? 0 : x - half >= end[1]! + MARKER_GAP_PX ? 1 : 0
+    end[row] = Math.max(end[row]!, x + half)
+    return row
+  })
+}
+
 export function curveChartOption(a: {
   segments: TimelineSegment[]; now: EpochMs; from: EpochMs; to: EpochMs; targets: Targets
   exercises: ExerciseSpan[]; markers: CurveMarker[]
@@ -217,30 +244,31 @@ export function curveChartOption(a: {
     },
     ...(lineSeries.length === 0 ? marks : {}),
   }
+  const shownMarkers = a.markers.filter(m => inWin(m.t))
+  const rows = markerRows(shownMarkers, from, to)
   const markerSeries = {
     name: '事件', type: 'scatter', symbol: 'triangle', symbolSize: 8, itemStyle: { color: COLORS.text2 },
-    data: a.markers.filter(m => inWin(m.t)).map(m => [m.t, yMin]),
+    data: shownMarkers.map((m, i) => ({ value: [m.t, yMin], label: { distance: MARKER_ROW_DISTANCE[rows[i]!] } })),
     label: {
-      show: true, position: 'top', distance: 2, fontSize: 10, color: COLORS.text2,
-      formatter: (p: { dataIndex: number }) => a.markers.filter(m => inWin(m.t))[p.dataIndex]?.text ?? '',
+      show: true, position: 'top', distance: MARKER_ROW_DISTANCE[0], fontSize: MARKER_FONT, color: COLORS.text2,
+      formatter: (p: { dataIndex: number }) => shownMarkers[p.dataIndex]?.text ?? '',
     },
     labelLayout: { hideOverlap: true },
   }
 
-  // 提示按鼠标所在的时间算：贴近实测点（5 分钟内）显示实际值，否则显示所在段在该时刻的预测
+  // 提示按鼠标所在的时间算：贴近实测点（5 分钟内）显示实际值，否则显示所在段在该时刻的预测。
+  // 手机上几分钟只差零点几个像素，点不准是哪个点，所以 5 分钟内的实测点按时间先后全列出来
   const tooltipFormatter = (items: { axisValue?: number; value: [number, number] }[]) => {
     const t = items?.[0]?.axisValue ?? items?.[0]?.value?.[0]
     if (t === undefined || !Number.isFinite(t)) return ''
-    let near = -1
-    for (const si of anchorSeg) {
-      const d = Math.abs(segments[si]!.anchor.time - t)
-      if (d <= 5 * 60000 && (near < 0 || d < Math.abs(segments[near]!.anchor.time - t))) near = si
-    }
-    if (near >= 0) {
-      const seg = segments[near]!
-      const n = prevLabeled(near)
-      const tail = n ? `（预测 ${label(n.predicted)}，差 ${fmtError(n.error)}）` : ''
-      return `${formatHHmm(seg.anchor.time)}　实际 ${seg.anchor.value.toFixed(1)}${tail}`
+    const near = anchorSeg.filter(si => Math.abs(segments[si]!.anchor.time - t) <= 5 * 60000)
+    if (near.length) {
+      return near.map(si => {
+        const seg = segments[si]!
+        const n = prevLabeled(si)
+        const tail = n ? `（预测 ${label(n.predicted)}，差 ${fmtError(n.error)}）` : ''
+        return `${formatHHmm(seg.anchor.time)}　实际 ${seg.anchor.value.toFixed(1)}${tail}`
+      }).join('<br/>')
     }
     let cover: TimelineSegment | undefined
     for (const s of segments) if (s.anchor.time <= t && t <= s.end) cover = s

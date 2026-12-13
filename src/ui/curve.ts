@@ -10,7 +10,10 @@ export function fmtError(e: number): string {
   return `${e > 0 ? '+' : '−'}${s}`
 }
 
-/** 曲线底部的事件标记：速效打针与吃饭；长效、未知胰岛素不标 */
+// 打针和吃饭常一起确认（吃饭时间可选现在 / 15 / 30 分钟后）：30 分钟内的标记合成一个，免得标签叠在一起被藏掉
+const MERGE_MS = 30 * 60_000
+
+/** 曲线底部的事件标记：速效打针与吃饭；长效、未知胰岛素不标。30 分钟内的合成一个，放在最早那个的时间上 */
 export function curveMarkers(
   doses: { time: EpochMs; insulinId: InsulinId; units: number }[], meals: { time: EpochMs; totalCarbs: number }[],
   catalog: InsulinCatalog, from: EpochMs, to: EpochMs,
@@ -25,7 +28,14 @@ export function curveMarkers(
     if (m.time < from || m.time > to) continue
     out.push({ t: m.time, text: `吃 ${Math.round(m.totalCarbs)} 克` })
   }
-  return out.sort((a, b) => a.t - b.t)
+  out.sort((a, b) => a.t - b.t)
+  const merged: CurveMarker[] = []
+  for (const m of out) {
+    const g = merged[merged.length - 1]
+    if (g && m.t - g.t <= MERGE_MS) g.text += ` · ${m.text}`
+    else merged.push({ ...m })
+  }
+  return merged
 }
 
 /** 距上次读数多久：向下取整，'35 分钟' | '1 小时' | '2 小时 10 分' */

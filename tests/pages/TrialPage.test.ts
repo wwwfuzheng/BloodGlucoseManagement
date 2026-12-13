@@ -283,6 +283,17 @@ describe('TrialPage', () => {
     await vi.waitFor(() => expect(wrapper.text()).not.toContain('的长效打了吗'))
   })
 
+  it('reminders still show when reading the settings meta fails', async () => {
+    const { wrapper } = await setup({
+      beforeMount: () => { vi.spyOn(useRepository(), 'getMeta').mockRejectedValue(new Error('read failed')) },
+    })
+    expect(wrapper.text()).toContain('今天 08:00 的长效打了吗？')
+    await btn(wrapper, '还没打')!.trigger('click')
+    await flushPromises()
+    expect(dialog.fail).toHaveBeenCalledWith('read failed')
+    vi.restoreAllMocks()
+  })
+
   it('shows the backup reminder with days', async () => {
     const NOW0 = new Date(2026, 0, 5, 12, 0).getTime()
     const { wrapper } = await setup({ setupAt: NOW0 - 9 * DAY })

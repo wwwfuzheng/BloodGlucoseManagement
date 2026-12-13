@@ -6,7 +6,7 @@ import { basalReminderDue } from '../engine/basal'
 import { localDateKey, localTimeOn } from '../engine/time'
 import { buildBackup, downloadBackup, markBackedUp, needsBackupReminder } from '../data/backup'
 import { useRepository } from '../data/repo'
-import type { Meta } from '../data/schema'
+import { SCHEMA_VERSION, type Meta } from '../data/schema'
 import { useProfileStore } from '../stores/profile'
 import { useRecordsStore } from '../stores/records'
 import { useTrialStore } from '../stores/trial'
@@ -18,7 +18,10 @@ const trial = useTrialStore()
 const meta = ref<Meta | undefined>()
 const busy = ref(false)
 
-onMounted(async () => { meta.value = await useRepository().getMeta() })
+// 读取失败时按「没备份过、今天没点还没打」处理：提醒照常出现，不会悄悄消失
+onMounted(async () => {
+  try { meta.value = await useRepository().getMeta() } catch { meta.value = { key: 'meta', schemaVersion: SCHEMA_VERSION } }
+})
 
 const basalDue = computed(() => {
   const p = profile.profile
@@ -50,11 +53,17 @@ async function logBasal() {
   } finally { busy.value = false }
 }
 async function dismissBasal() {
-  const repo = useRepository()
-  const next: Meta = { ...(await repo.getMeta()), basalReminderDismissedOn: localDateKey(props.now) }
-  await repo.saveMeta(next)
-  meta.value = next
-  await trial.loadMeta() // 预测从现在起按漏打计算
+  if (busy.value) return
+  busy.value = true
+  try {
+    const repo = useRepository()
+    const next: Meta = { ...(await repo.getMeta()), basalReminderDismissedOn: localDateKey(props.now) }
+    await repo.saveMeta(next)
+    meta.value = next
+    await trial.loadMeta() // 预测从现在起按漏打计算
+  } catch (e) {
+    showFailToast(e instanceof Error ? e.message : '保存失败')
+  } finally { busy.value = false }
 }
 async function backupNow() {
   if (busy.value) return
@@ -77,7 +86,7 @@ async function backupNow() {
       <div>今天 {{ basalDue }} 的长效打了吗？</div>
       <div class="actions">
         <van-button size="small" type="primary" :disabled="busy" @click="logBasal">打了，按习惯补记</van-button>
-        <van-button size="small" @click="dismissBasal">还没打</van-button>
+        <van-button size="small" :disabled="busy" @click="dismissBasal">还没打</van-button>
       </div>
     </div>
     <div v-if="backupDays !== undefined" class="banner">

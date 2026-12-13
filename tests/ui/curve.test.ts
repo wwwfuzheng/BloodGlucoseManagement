@@ -13,8 +13,26 @@ describe('curve helpers', () => {
     const m = curveMarkers(
       [{ time: T - 2 * H, insulinId: 'aspart', units: 4.5 }, { time: T - 3 * H, insulinId: 'glargineU300', units: 20 },
        { time: T - 1 * H, insulinId: 'gone' as InsulinId, units: 2 }, { time: T - 20 * H, insulinId: 'aspart', units: 6 }],
-      [{ time: T - 2.5 * H, totalCarbs: 44.6 }], INSULINS, T - 12 * H, T + 6 * H)
-    expect(m).toEqual([{ t: T - 2.5 * H, text: '吃 45 克' }, { t: T - 2 * H, text: '门冬 4.5' }])
+      [{ time: T - 4 * H, totalCarbs: 44.6 }], INSULINS, T - 12 * H, T + 6 * H)
+    expect(m).toEqual([{ t: T - 4 * H, text: '吃 45 克' }, { t: T - 2 * H, text: '门冬 4.5' }])
+  })
+  it('curveMarkers: a dose and a meal within 30 minutes share one label at the earlier time', () => {
+    const T = new Date(2026, 0, 5, 12).getTime(), MIN = 60_000
+    const m = curveMarkers(
+      [{ time: T, insulinId: 'aspart', units: 6 }, { time: T + 3 * 60 * MIN, insulinId: 'aspart', units: 2 }],
+      [{ time: T, totalCarbs: 45 }, { time: T + 3 * 60 * MIN + 30 * MIN, totalCarbs: 20 }, { time: T + 5 * 60 * MIN, totalCarbs: 15 }],
+      INSULINS, T - 12 * 60 * MIN, T + 6 * 60 * MIN)
+    expect(m).toEqual([
+      { t: T, text: '门冬 6 · 吃 45 克' },
+      { t: T + 3 * 60 * MIN, text: '门冬 2 · 吃 20 克' },
+      { t: T + 5 * 60 * MIN, text: '吃 15 克' },
+    ])
+  })
+  it('curveMarkers: merging is measured from the first marker of a group, so a chain does not grow', () => {
+    const T = new Date(2026, 0, 5, 12).getTime(), MIN = 60_000
+    const m = curveMarkers([], [{ time: T, totalCarbs: 10 }, { time: T + 20 * MIN, totalCarbs: 10 }, { time: T + 40 * MIN, totalCarbs: 10 }],
+      INSULINS, T - 60 * MIN, T + 60 * MIN)
+    expect(m).toEqual([{ t: T, text: '吃 10 克 · 吃 10 克' }, { t: T + 40 * MIN, text: '吃 10 克' }])
   })
   it('fmtSince', () => {
     expect(fmtSince(0)).toBe('0 分钟'); expect(fmtSince(35.9)).toBe('35 分钟')

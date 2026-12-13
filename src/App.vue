@@ -18,7 +18,7 @@ watch(() => route.path, async () => {
 
 <template>
   <router-view />
-  <van-tabbar v-if="route.path !== '/setup'" route fixed placeholder>
+  <van-tabbar v-if="route.path !== '/setup'" class="app-tabbar" route fixed placeholder>
     <van-tabbar-item to="/trial">
       <template #icon><TabIcon name="trial" /></template>
       试算

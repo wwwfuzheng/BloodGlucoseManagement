@@ -80,52 +80,67 @@ export const useRecordsStore = defineStore('records', {
       this.bg = put(this.bg, r.bg)
       this.exercises = put(this.exercises, r.exercise)
     },
+    /** 去掉本地状态里的一条记录（删除后、刷新前） */
+    forget(id: string) {
+      this.doses = this.doses.filter(o => o.id !== id)
+      this.meals = this.meals.filter(o => o.id !== id)
+      this.bg = this.bg.filter(o => o.id !== id)
+      this.exercises = this.exercises.filter(o => o.id !== id)
+    },
+    /** 保存或删除之后刷新；刷新失败不抛错：记录已经存下，报错会让人再点一次、多记一条 */
+    async refresh(now: EpochMs) {
+      try { await this.loadRecent(now) } catch { /* 刷新失败不影响已保存的记录 */ }
+    },
     async addDose(d: Omit<DoseRecord, 'id'>, now: EpochMs) {
       assertNotFuture(d.time, now); assertFinite(d.units); assertDose(d.units)
-      await useRepository().saveDose({ ...plain(d), id: newId() })
-      await this.loadRecent(now)
+      const dose: DoseRecord = { ...plain(d), id: newId() }
+      await useRepository().saveDose(dose)
+      this.remember({ dose }); await this.refresh(now)
     },
     async updateDose(d: DoseRecord, now: EpochMs) {
       assertNotFuture(d.time, now); assertFinite(d.units); assertDose(d.units)
       await useRepository().saveDose(plain(d))
-      await this.loadRecent(now)
+      this.remember({ dose: d }); await this.refresh(now)
     },
     async deleteDose(id: string) {
       await useRepository().deleteDose(id)
-      await this.loadRecent(Date.now())
+      this.forget(id); await this.refresh(Date.now())
     },
     async addMeal(m: Omit<MealRecord, 'id'>, now: EpochMs) {
       assertMeal(m, now)
-      await useRepository().saveMeal({ ...plain(m), id: newId() })
-      await this.loadRecent(now)
+      const meal: MealRecord = { ...plain(m), id: newId() }
+      await useRepository().saveMeal(meal)
+      this.remember({ meal }); await this.refresh(now)
     },
     async updateMeal(m: MealRecord, now: EpochMs) {
       assertMeal(m, now)
       await useRepository().saveMeal(plain(m))
-      await this.loadRecent(now)
+      this.remember({ meal: m }); await this.refresh(now)
     },
     async deleteMeal(id: string) {
       await useRepository().deleteMeal(id)
-      await this.loadRecent(Date.now())
+      this.forget(id); await this.refresh(Date.now())
     },
     async addExercise(e: Omit<ExerciseRecord, 'id'>, now: EpochMs) {
       assertExercise(e, now)
-      await useRepository().saveExercise({ ...plain(e), id: newId() })
-      await this.loadRecent(now)
+      const exercise: ExerciseRecord = { ...plain(e), id: newId() }
+      await useRepository().saveExercise(exercise)
+      this.remember({ exercise }); await this.refresh(now)
     },
     async updateExercise(e: ExerciseRecord, now: EpochMs) {
       assertExercise(e, now)
       await useRepository().saveExercise(plain(e))
-      await this.loadRecent(now)
+      this.remember({ exercise: e }); await this.refresh(now)
     },
     async deleteExercise(id: string) {
       await useRepository().deleteExercise(id)
-      await this.loadRecent(Date.now())
+      this.forget(id); await this.refresh(Date.now())
     },
     async addBg(b: Omit<BgReading, 'id'>, now: EpochMs) {
       assertBg(b, now)
-      await useRepository().saveBg({ ...plain(b), id: newId() })
-      await this.loadRecent(now)
+      const bg: BgReading = { ...plain(b), id: newId() }
+      await useRepository().saveBg(bg)
+      this.remember({ bg }); await this.refresh(now)
     },
     /**
      * 低血糖时记下吃了什么，同时记下当前血糖：两条在一个事务里保存（要么都存下、要么都不存），
@@ -142,16 +157,16 @@ export const useRecordsStore = defineStore('records', {
         await repo.saveBg(b)
       })
       this.remember({ meal: m, bg: b })
-      try { await this.loadRecent(now) } catch { /* 刷新失败不影响已保存的记录 */ }
+      await this.refresh(now)
     },
     async updateBg(b: BgReading, now: EpochMs) {
       assertBg(b, now)
       await useRepository().saveBg(plain(b))
-      await this.loadRecent(now)
+      this.remember({ bg: b }); await this.refresh(now)
     },
     async deleteBg(id: string) {
       await useRepository().deleteBg(id)
-      await this.loadRecent(Date.now())
+      this.forget(id); await this.refresh(Date.now())
     },
   },
 })

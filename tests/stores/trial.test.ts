@@ -75,6 +75,15 @@ describe('trial store', () => {
     expect(t2.mealId).toBeUndefined()
   })
 
+  it('confirm stamps the glucose reading at the time it was entered, not at confirm', async () => {
+    trial.setBg(6.4, NOW - 10 * 60000)
+    trial.form = { ...trial.form, units: 4, carbs: 40 }
+    await trial.confirm(NOW)
+    const repo = useRepository()
+    expect((await repo.listBg(0, Infinity))[0]).toMatchObject({ time: NOW - 10 * 60000, value: 6.4 })
+    expect((await repo.listDoses(0, Infinity))[0]).toMatchObject({ time: NOW })
+  })
+
   it('confirm writes dose, meal and glucose reading linked to the trial', async () => {
     trial.form = { ...trial.form, bg: 7.2, trend: 'up', units: 6, mealOffsetMin: 15, carbs: 60 }
     const id = (await trial.confirm(NOW))!

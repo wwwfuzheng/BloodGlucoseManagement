@@ -129,6 +129,22 @@ describe('records store', () => {
       expect(records.lastNow).toBe(NOW + 80 * HOUR)
     } finally { vi.useRealTimers() }
   })
+  it('a failed refresh after a save does not throw, so a retry cannot store a second copy', async () => {
+    const repo = useRepository()
+    const spy = vi.spyOn(repo, 'listBg').mockRejectedValue(new Error('read failed'))
+    await expect(records.addBg({ time: NOW - HOUR, value: 6, source: 'manual' }, NOW)).resolves.toBeUndefined()
+    expect(records.bg.map(b => b.value)).toEqual([6])
+    const saved = records.bg[0]!
+    await expect(records.updateBg({ ...saved, value: 7 }, NOW)).resolves.toBeUndefined()
+    expect(records.bg.map(b => b.value)).toEqual([7])
+    await expect(records.addDose({ time: NOW, insulinId: 'aspart', units: 4, role: 'bolus', source: 'manual' }, NOW)).resolves.toBeUndefined()
+    expect(records.doses).toHaveLength(1)
+    await expect(records.deleteBg(saved.id)).resolves.toBeUndefined()
+    expect(records.bg).toEqual([])
+    spy.mockRestore()
+    expect(await repo.listBg(0, NOW + HOUR)).toEqual([])
+    expect(await repo.listDoses(0, NOW + HOUR)).toHaveLength(1)
+  })
   it('only the latest loadRecent result is applied', async () => {
     const repo = useRepository()
     const realList = repo.listBg.bind(repo)

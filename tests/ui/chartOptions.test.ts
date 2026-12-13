@@ -5,6 +5,7 @@ import { COLORS } from '../../src/ui/colors'
 import { formatHHmm } from '../../src/engine/time'
 import { buildTimeline } from '../../src/engine/timeline'
 import { INSULINS } from '../../src/engine/insulins'
+import { fmtError } from '../../src/ui/curve'
 
 const T0 = new Date(2026, 0, 5, 12, 0).getTime()
 const pts = [7, 6.25, 5, -3].map((bg, i) => ({ t: T0 + i * 5 * 60000, bg }))
@@ -124,6 +125,14 @@ describe('curveChartOption', () => {
     expect(o.tooltip.formatter(axisItems(o, T0 - 300 * MIN)))
       .toBe(`${formatHHmm(T0 - 300 * MIN)}　实际 7.0`)
   })
+  it('curve: readings a minute apart are both listed in time order, wherever the tap lands', () => {
+    const segs = build([{ time: T0 - 300 * MIN, value: 7 }, { time: T0 - 120 * MIN, value: 3.4 }, { time: T0 - 119 * MIN, value: 6 }])
+    const o = opt(segs)
+    const n = segs[0]!.next!
+    const both = `${formatHHmm(T0 - 120 * MIN)}　实际 3.4（预测 ${n.predicted.toFixed(1)}，差 ${fmtError(n.error)}）<br/>${formatHHmm(T0 - 119 * MIN)}　实际 6.0`
+    expect(o.tooltip.formatter(axisItems(o, T0 - 120 * MIN))).toBe(both)
+    expect(o.tooltip.formatter(axisItems(o, T0 - 119 * MIN))).toBe(both)
+  })
   it('curve: the tooltip shows the raw prediction, not the rounded drawn value', () => {
     const o = opt(build([{ time: T0 - 300 * MIN, value: 6.849 }]))
     const t = T0 - 100 * MIN
@@ -157,13 +166,26 @@ describe('curveChartOption', () => {
     expect(o.tooltip.formatter([])).toBe('')
     expect(o.tooltip.formatter(axisItems(o, T0 - 400 * MIN))).toBe('')
   })
+  it('curve: neighbouring marker labels go to a second row; far apart ones stay on the first', () => {
+    const o = opt(two(), {
+      markers: [
+        { t: T0 - 330 * MIN, text: '吃 35 克 · 吃 15 克' },
+        { t: T0 - 240 * MIN, text: '门冬 4 · 吃 40 克' },
+        { t: T0 - 200 * MIN, text: '吃 10 克' },
+        { t: T0 + 300 * MIN, text: '吃 20 克' },
+      ],
+    })
+    const ev = o.series.find((s: any) => s.name === '事件')
+    expect(ev.data.map((d: any) => d.label.distance)).toEqual([2, 16, 2, 2])
+    expect(ev.label.formatter({ dataIndex: 1 })).toBe('门冬 4 · 吃 40 克')
+  })
   it('curve: markers sit on the bottom edge with their text; exercise and bands reused', () => {
     const o = opt(two(), {
       markers: [{ t: T0 - 60 * MIN, text: '吃 45 克' }],
       exercises: [{ from: T0 - 90 * MIN, to: T0 - 30 * MIN, label: '走路' }],
     })
     const ev = o.series.find((s: any) => s.name === '事件')
-    expect(ev.data).toEqual([[T0 - 60 * MIN, o.yAxis.min]])
+    expect(ev.data).toEqual([{ value: [T0 - 60 * MIN, o.yAxis.min], label: { distance: 2 } }])
     expect(ev.label.formatter({ dataIndex: 0 })).toBe('吃 45 克')
     expect(ev.label.position).toBe('top')
     expect(ev.symbol).toBe('triangle'); expect(ev.labelLayout).toEqual({ hideOverlap: true })

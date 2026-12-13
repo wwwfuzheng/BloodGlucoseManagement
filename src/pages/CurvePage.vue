@@ -93,9 +93,10 @@ const isLow = computed(() => current.value !== undefined && current.value.bg < p
 
 // ---- 订正血糖 ----
 const correct = reactive({ show: false, bgText: '', timeText: '', trend: 'flat' as Trend, saving: false })
+let openedTimeText = '' // 打开表单时预填的时间；没改过就当作「现在」
 function openCorrect() {
   correct.bgText = ''
-  correct.timeText = toLocalInput(Date.now())
+  correct.timeText = openedTimeText = toLocalInput(Date.now())
   correct.trend = 'flat'
   correct.show = true
 }
@@ -110,8 +111,9 @@ async function saveCorrect() {
   const at = Date.now()
   if (picked > at) { showFailToast('时间不能晚于现在'); return }
   if (picked <= at - TIMELINE.anchorWindowMin * MIN) { showFailToast('只能订正 24 小时以内的血糖'); return }
-  // 输入框只到分钟：落在当前这一分钟就按保存时刻存，这样后存的订正总比同一分钟里先存的读数晚
-  const time = Math.floor(picked / MIN) === Math.floor(at / MIN) ? at : picked
+  // 输入框只到分钟：没改过预填的时间、或落在当前这一分钟，就按保存时刻存，
+  // 这样表单开着跨过整分钟也不会提前，后存的订正总比同一分钟里先存的读数晚
+  const time = correct.timeText === openedTimeText || Math.floor(picked / MIN) === Math.floor(at / MIN) ? at : picked
   correct.saving = true
   try {
     await records.addBg({ time, value, trend: correct.trend, source: 'manual' }, Date.now())
@@ -162,6 +164,7 @@ const activeTab = computed(() => chartTab.value ?? (current.value ? 'bg' : 'insu
 
       <section v-if="stats" class="card stats">{{ statsLine(stats) }}</section>
     </template>
+    <section v-else-if="loaded" class="card"><div class="error">读取设置失败，请到「设置」里看一下系数，或稍后再试</div></section>
 
     <van-popup v-model:show="correct.show" position="bottom" round class="correct-sheet">
       <div class="correct-body">

@@ -26,6 +26,8 @@
   --c-high-border: rgba(201, 148, 0, 0.3);
   --c-ok-border: rgba(47, 158, 68, 0.3);
   --radius: 14px;
+  /* 底部标签栏下面留的空（另加 iPhone 底部横条的安全区） */
+  --app-tabbar-gap: 10px;
   --van-primary-color: var(--c-primary);
   --van-step-active-color: var(--c-primary);
   --van-step-finish-line-color: var(--c-primary);
@@ -38,6 +40,13 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; min-height: 100%; }
 #app { min-height: 100vh; }
+/* 带 placeholder 时 class 落在外层占位 div 上，真正固定在底部的是里面的 .van-tabbar */
+.app-tabbar.van-tabbar, .app-tabbar .van-tabbar { padding-bottom: calc(var(--app-tabbar-gap) + env(safe-area-inset-bottom)); }
+/* viewport-fit=cover 之后横屏时页面会铺到刘海下面：页面、标签栏和底部弹出的表单左右都让开 */
+#app, .app-tabbar.van-tabbar, .app-tabbar .van-tabbar, .van-popup--bottom {
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
 .page { padding: 16px 16px 72px; max-width: 640px; margin: 0 auto; }
 .card { background: var(--c-card); border-radius: var(--radius); box-shadow: var(--shadow-card); padding: 14px 16px; margin-bottom: 12px; }
 .section-title { font-size: 16px; font-weight: 600; color: var(--c-text); }

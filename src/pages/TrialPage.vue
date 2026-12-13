@@ -271,8 +271,10 @@ async function saveLow() {
   low.saving = true
   try {
     const now = Date.now()
+    // 血糖记在填的那一刻，不是点「记录」的时刻
+    const bgAt = trial.bgEnteredAt !== undefined && trial.bgEnteredAt <= now ? trial.bgEnteredAt : now
     // 吃的和当前血糖一起保存：要么都存下、要么都不存，失败后重试不会多记一餐
-    await records.logTreatment({ time, ...v }, { time: now, value: bg, trend: trial.form.trend, source: 'manual' }, now)
+    await records.logTreatment({ time, ...v }, { time: bgAt, value: bg, trend: trial.form.trend, source: 'manual' }, now)
     low.show = false
     showSuccessToast('已记录，15 分钟后复测')
   } catch (err) {
@@ -500,6 +502,6 @@ const deviation = computed(() => {
 .seg.wide { display: flex; margin: 4px 0 8px; }
 .seg button { flex: 1; min-height: 44px; border: 0; background: var(--c-card); color: var(--c-primary); padding: 0 12px; font-size: 14px; }
 .seg button.on { background: var(--c-primary); color: var(--c-card); }
-.confirm { position: sticky; bottom: 56px; padding: 8px 0; background: linear-gradient(transparent, var(--c-bg) 30%); }
+.confirm { position: sticky; bottom: calc(var(--van-tabbar-height, 50px) + var(--app-tabbar-gap) + env(safe-area-inset-bottom) + 6px); padding: 8px 0; background: linear-gradient(transparent, var(--c-bg) 30%); }
 .reason { text-align: center; font-size: 14px; color: var(--c-text-2); padding-bottom: 6px; }
 </style>

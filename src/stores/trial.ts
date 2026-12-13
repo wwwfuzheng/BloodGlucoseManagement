@@ -284,7 +284,9 @@ export const useTrialStore = defineStore('trial', {
           }
           trial.exerciseId = exercise.id
         }
-        const reading: BgReading = { id: trial.bgId as string, time: now, value: bg, trend: form.trend, source: 'trial' }
+        // 血糖记在填的那一刻（最多早 15 分钟），不是点确认的时刻：曲线页拿它和动态血糖仪对比
+        const bgAt = this.bgEnteredAt !== undefined && this.bgEnteredAt <= now ? this.bgEnteredAt : now
+        const reading: BgReading = { id: trial.bgId as string, time: bgAt, value: bg, trend: form.trend, source: 'trial' }
         if (role === 'bolus') trial.review = { dueAt: now + profile.profile.reviewDelayMin * MIN }
         const repo = useRepository()
         await repo.transaction(async () => {
