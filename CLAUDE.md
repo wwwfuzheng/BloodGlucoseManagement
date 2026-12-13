@@ -17,6 +17,7 @@ npx vitest run tests/engine/predict.test.ts   # 跑单个文件
 npx vitest run -t "部分测试名"                 # 按名字筛选
 npm run build                                 # vue-tsc -b 类型检查 + vite build（含 PWA service worker）
 npm run preview -- --host                     # 预览构建结果，--host 让同一局域网的手机能打开（端口 4173）
+npm run deploy                                # 在服务器上执行 scripts/deploy.sh：构建，清空 ~/static/bg/，复制 dist/ 进去（SKIP_BUILD=1 跳过构建）
 ```
 
 - 没有 lint 脚本，`npm run build` 里的 `vue-tsc -b` 就是类型门禁。它只检查 `src/`（见 `tsconfig.app.json`），**不检查 `tests/`**。

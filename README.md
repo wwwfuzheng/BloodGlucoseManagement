@@ -62,6 +62,22 @@ npx vitest run -t "测试名里的关键词"            # 按名字筛选
 
 `npm run build` 生成的 `dist/` 是纯静态文件，上传到任何支持 HTTPS 的静态托管即可（GitHub Pages、Cloudflare Pages、Netlify、对象存储等）。
 
+### 部署到自己的服务器
+
+把代码放到服务器上，在项目目录里执行（第一次先 `npm install`）：
+
+```bash
+npm run deploy                  # 构建，清空 ~/static/bg/，再把 dist/ 里的文件复制进去
+SKIP_BUILD=1 npm run deploy     # 不重新构建，直接复制现有的 dist/
+```
+
+- 脚本在 [scripts/deploy.sh](scripts/deploy.sh)，`~/static/bg/` 不存在会自动创建。
+- **复制前会删掉 `~/static/bg/` 里原有的全部文件**，不要在这个目录里放别的东西。
+- 部署时还开着的旧页面如果要加载已被删掉的分包，会自动刷新一次换成新版本。
+- 让 Web 服务器（nginx 等）把 `~/static/bg/` 用 HTTPS 对外提供即可。
+
+### 注意事项
+
 - 用的是相对路径（`base: './'`）和 hash 路由，部署在子目录下也能用，不需要配置服务器重写规则。
 - **必须是 HTTPS**（`localhost` 除外），浏览器才会启用 Service Worker，离线缓存和「添加到主屏幕」才能完整生效。
 - 发布新版本后，Service Worker 会在后台自动更新，下次打开就是新版本。如果还开着的旧页面要加载的文件已经不存在，会自动刷新一次。

@@ -7,7 +7,8 @@
     "dev": "vite",
     "test": "vitest run",
     "build": "vue-tsc -b && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "deploy": "bash scripts/deploy.sh"
   },
   "dependencies": {
     "dexie": "^4.4.7",
