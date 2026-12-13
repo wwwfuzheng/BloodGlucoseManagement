@@ -104,6 +104,10 @@ describe('buildTimeline with CGM', () => {
     expect(t.stats).toBeUndefined()
     expect(t.current!.anchor.cgm).toBe(true)
   })
+  it('a CGM anchor with too few readings to fit a trend has no trend key (predicts flat)', () => {
+    const t = buildTimeline(input({ cgm: pts([30, 6.1]) }))
+    expect('trend' in t.segments[0]!.anchor).toBe(false)
+  })
   it('a recorded BG at or after the latest CGM reading → no CGM anchor', () => {
     for (const recordedAt of [10, 5]) {
       const t = buildTimeline(input({ readings: [{ time: NOW - recordedAt * MIN, value: 7 }], cgm: pts([10, 6]) }))

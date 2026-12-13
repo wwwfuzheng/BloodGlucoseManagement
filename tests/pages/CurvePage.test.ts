@@ -105,6 +105,22 @@ describe('CurvePage', () => {
       })
       expect(wrapper.text()).toContain('按 11:57 血糖仪的 7.2（上升）推算，已过 3 分钟')
     })
+    it('a CGM anchor older than 4 h greys the estimate with the stale hint', async () => {
+      const { wrapper } = await setup({ beforeMount: () => useRepository().putCgm([{ time: NOW - 300 * MIN, value: 7 }]) })
+      expect(wrapper.find('.est-from').exists()).toBe(true)
+      expect(wrapper.find('.est-value').classes()).toContain('stale')
+      expect(wrapper.text()).toContain('隔得越久越不准，导入血糖仪数据或订正一下')
+    })
+    it('visibilitychange to visible reloads CGM readings', async () => {
+      const { wrapper } = await setup()
+      expect(wrapper.find('.est-from').exists()).toBe(false)
+      await useRepository().putCgm([{ time: NOW - 5 * MIN, value: 6.3 }])
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+      document.dispatchEvent(new Event('visibilitychange'))
+      await vi.waitFor(() => expect(wrapper.find('.est-from').exists()).toBe(true))
+      expect(wrapper.find('.est-from').text()).toContain('按 11:55 血糖仪的 6.3')
+      expect(wrapper.findComponent(CurveChart).props().cgm).toEqual([{ time: NOW - 5 * MIN, value: 6.3 }])
+    })
     it('CGM comparisons show under 和血糖仪比', async () => {
       const { wrapper } = await setup({
         beforeMount: async () => { await saveBg(NOW - 200 * MIN, 7); await useRepository().putCgm([{ time: NOW - 140 * MIN, value: 8 }]) },
@@ -149,7 +165,7 @@ describe('CurvePage', () => {
       await flushPromises()
       expect(ui.toast).toHaveBeenCalledWith({ message: '已导入 2 条，01-05 11:50 到 01-05 11:51，其中新的 2 条', duration: 4000 })
       expect(popup(wrapper, 'import-sheet').props('show')).toBe(false)
-      expect(wrapper.find('.est-from').text()).toContain('按 11:51 血糖仪的 6.1（平稳）推算')
+      expect(wrapper.find('.est-from').text()).toContain('按 11:51 血糖仪的 6.1（趋势不明）推算')
       expect(await useRepository().listCgm(NOW - DAY, NOW + DAY)).toHaveLength(2)
     })
     it('nothing readable keeps the sheet open and stores nothing', async () => {
@@ -167,6 +183,8 @@ describe('CurvePage', () => {
       await wrapper.find('.imp-text').setValue('2026-01-05 13:00 6')
       await btnExact(wrapper, '导入')!.trigger('click'); await flushPromises()
       expect(ui.fail).toHaveBeenCalledWith('时间都在未来，看一下手机时间或快捷指令里的日期格式')
+      expect(popup(wrapper, 'import-sheet').props('show')).toBe(true)
+      expect(await useRepository().listCgm(NOW - DAY, NOW + DAY)).toHaveLength(0)
     })
     it('clipboard button is hidden outside a secure context', async () => {
       const { wrapper } = await setup()

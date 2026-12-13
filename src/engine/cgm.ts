@@ -9,7 +9,7 @@ export const CGM = {
 
 export interface CgmParse {
   points: CgmPoint[]   // ascending by time, one per minute (the last line for a minute wins)
-  skipped: number      // non-empty lines not kept: unreadable, out of range, older than 30 days, or in the future
+  skipped: number      // date-times not kept: unreadable, out of range, older than 30 days, or in the future
   future: number       // how many of `skipped` were later than now + 5 min
   mgdl: boolean        // the paste was read as mg/dL and converted
 }
@@ -24,19 +24,31 @@ const DATE_TIME = [
   /(\d{4})年(\d{1,2})月(\d{1,2})日\s*(\d{1,2}):(\d{2})(?::\d{2})?/,
 ]
 
-function parseLine(line: string): { t: EpochMs; raw: number } | null {
+const MERIDIEM = /^\s*(?:AM|PM|上午|下午)/i
+
+/** Every date-time in the line; the value of each is the first number after it and before the next one. */
+function parseLine(line: string): ({ t: EpochMs; raw: number } | null)[] {
+  const found: { index: number; end: number; m: RegExpExecArray }[] = []
   for (const re of DATE_TIME) {
-    const m = re.exec(line)
-    if (!m) continue
-    const [y, mo, d, h, mi] = m.slice(1, 6).map(Number)
-    const date = new Date(y, mo - 1, d, h, mi)
+    const g = new RegExp(re.source, 'g')
+    for (let m = g.exec(line); m; m = g.exec(line)) found.push({ index: m.index, end: m.index + m[0].length, m })
+  }
+  found.sort((x, y) => x.index - y.index)
+  const hits: typeof found = []
+  for (const f of found) if (hits.length === 0 || f.index >= hits[hits.length - 1]!.end) hits.push(f)
+  if (hits.length === 0) return [null]
+  return hits.map((h, i) => {
+    const [y, mo, d, hh, mi] = h.m.slice(1, 6).map(Number)
+    const date = new Date(y, mo - 1, d, hh, mi)
     if (date.getFullYear() !== y || date.getMonth() !== mo - 1 || date.getDate() !== d
-      || date.getHours() !== h || date.getMinutes() !== mi) return null
-    const v = /\d+(?:[.,]\d+)?/.exec(line.slice(m.index + m[0].length))
+      || date.getHours() !== hh || date.getMinutes() !== mi) return null
+    const next = hits[i + 1]
+    const rest = line.slice(h.end, next ? next.index : undefined)
+    if (MERIDIEM.test(rest)) return null
+    const v = /\d+(?:[.,]\d+)?/.exec(rest)
     if (!v) return null
     return { t: date.getTime(), raw: Number(v[0].replace(',', '.')) }
-  }
-  return null
+  })
 }
 
 function median(xs: number[]): number {
@@ -50,10 +62,11 @@ export function parseCgmText(text: string, now: EpochMs): CgmParse {
   const parsed: { t: EpochMs; raw: number }[] = []
   let skipped = 0
   for (const line of lines) {
-    const p = parseLine(line)
-    if (p) parsed.push(p); else skipped++
+    for (const p of parseLine(line)) {
+      if (p) parsed.push(p); else skipped++
+    }
   }
-  const mgdl = /mg\/dl/i.test(text) || (parsed.length > 0 && median(parsed.map(p => p.raw)) > MAX_MMOL)
+  const mgdl = parsed.length > 0 && median(parsed.map(p => p.raw)) > MAX_MMOL
 
   const byMinute = new Map<number, number>()
   let future = 0
@@ -71,14 +84,14 @@ export function parseCgmText(text: string, now: EpochMs): CgmParse {
   return { points, skipped, future, mgdl }
 }
 
-/** Trend from the readings in the 15 min up to and including `at` (least-squares slope, mmol/L per minute). */
-export function cgmTrend(points: CgmPoint[], at: EpochMs): Trend {
+/** Trend from the readings in the 15 min up to and including `at` (least-squares slope, mmol/L per minute); undefined when there are too few readings to tell. */
+export function cgmTrend(points: CgmPoint[], at: EpochMs): Trend | undefined {
   const win = points.filter(p => p.time <= at && p.time >= at - CGM.trendWindowMin * MIN)
-  if (win.length < 2) return 'flat'
+  if (win.length < 2) return undefined
   const t0 = win[0].time
   const xs = win.map(p => (p.time - t0) / MIN)
   const span = Math.max(...xs) - Math.min(...xs)
-  if (span < CGM.trendMinSpanMin) return 'flat'
+  if (span < CGM.trendMinSpanMin) return undefined
   const n = win.length
   const mx = xs.reduce((a, b) => a + b, 0) / n
   const my = win.reduce((a, p) => a + p.value, 0) / n

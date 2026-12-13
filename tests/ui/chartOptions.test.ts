@@ -147,6 +147,21 @@ describe('curveChartOption', () => {
     const o2 = opt(build([{ time: T0 - 300 * MIN, value: 7 }], [], cgm), { cgm })
     expect(o2.tooltip.formatter(axisItems(o2, T0 - 10 * MIN))).toBe(`${formatHHmm(T0 - 10 * MIN)}　血糖仪 6.1`)
   })
+  it('curve: tooltip pairs the CGM reading with its own time, not the pointer time', () => {
+    const o = opt(two(), { cgm: [{ time: T0 - 200 * MIN, value: 6.8 }] })
+    const expected = `${formatHHmm(T0 - 200 * MIN)}　血糖仪 6.8 · 推算约 7.0`
+    expect(o.tooltip.formatter(axisItems(o, T0 - 200 * MIN + 3 * MIN))).toBe(expected)
+    expect(o.tooltip.formatter(axisItems(o, T0 - 200 * MIN - 4 * MIN))).toBe(expected)
+  })
+  it('curve: a lone CGM reading is drawn as a dot under the same legend name', () => {
+    const cgm = [{ time: T0 - 100 * MIN, value: 6 }, { time: T0 - 90 * MIN, value: 6.2 }, { time: T0 - 40 * MIN, value: 7 }]
+    const o = opt(two(), { cgm })
+    const dots = o.series.filter((x: any) => x.name === '血糖仪' && x.type === 'scatter')
+    expect(dots).toHaveLength(1)
+    expect(dots[0].data).toEqual([[T0 - 40 * MIN, 7]])
+    expect(dots[0].itemStyle).toEqual({ color: COLORS.cgm })
+    expect(o.legend.data).toEqual(['血糖仪', '推算', '实测'])
+  })
   it('curve: y range covers CGM values', () => {
     const o = opt(two(), { cgm: [{ time: T0 - 100 * MIN, value: 15 }] })
     expect(o.yAxis.max).toBeGreaterThanOrEqual(16)

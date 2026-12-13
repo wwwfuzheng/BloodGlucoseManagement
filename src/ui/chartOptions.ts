@@ -259,11 +259,20 @@ export function curveChartOption(a: {
     },
     ...(lineSeries.length === 0 ? marks : {}),
   }
-  const cgmSeries = cgmPts.length ? [{
+  const cgmSeries: any[] = cgmPts.length ? [{
     name: '血糖仪', type: 'line', showSymbol: false, smooth: false,
     lineStyle: { width: 1.5, color: COLORS.cgm }, itemStyle: { color: COLORS.cgm },
     data: cgmData,
   }] : []
+  // 前后 15 分钟内都没有邻居的读数连不成线，单独画成小圆点（同名，图例仍是一项）
+  const lonePts = cgmPts.filter((p, i) => {
+    const prev = cgmPts[i - 1], next = cgmPts[i + 1]
+    return (!prev || p.time - prev.time > cgmMs) && (!next || next.time - p.time > cgmMs)
+  })
+  if (lonePts.length) cgmSeries.push({
+    name: '血糖仪', type: 'scatter', symbol: 'circle', symbolSize: 5, itemStyle: { color: COLORS.cgm },
+    data: lonePts.map(p => [p.time, r2(shown(p.value))]),
+  } as any)
   const shownMarkers = a.markers.filter(m => inWin(m.t))
   const rows = markerRows(shownMarkers, from, to)
   const markerSeries = {
@@ -298,8 +307,11 @@ export function curveChartOption(a: {
       if (!c || Math.abs(p.time - t) < Math.abs(c.time - t)) c = p
     }
     if (c) {
-      const head = `${formatHHmm(t)}　血糖仪 ${c.value.toFixed(1)}`
-      return cover ? `${head} · 推算约 ${label(predictedAt(cover.points, t))}` : head
+      // 时间、所在段、推算都按这条读数的时刻，而不是鼠标的时刻
+      let cc: TimelineSegment | undefined
+      for (const s of segments) if (s.anchor.time <= c.time && c.time <= s.end) cc = s
+      const head = `${formatHHmm(c.time)}　血糖仪 ${c.value.toFixed(1)}`
+      return cc ? `${head} · 推算约 ${label(predictedAt(cc.points, c.time))}` : head
     }
     if (!cover) return ''
     return `${formatHHmm(t)}　约 ${label(predictedAt(cover.points, t))}`

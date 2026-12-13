@@ -192,7 +192,7 @@ const activeTab = computed(() => chartTab.value ?? (current.value ? 'bg' : 'insu
       <section class="card estimate">
         <template v-if="current">
           <div class="est-value" :class="{ stale: isStale, low: isLow }">{{ estText }}</div>
-          <div v-if="current.anchor.cgm" class="est-from">按 {{ formatHHmm(current.anchor.time) }} 血糖仪的 {{ current.anchor.value.toFixed(1) }}（{{ TREND_WORD[current.anchor.trend ?? 'flat'] }}）推算，已过 {{ fmtSince(current.sinceMin) }}</div>
+          <div v-if="current.anchor.cgm" class="est-from">按 {{ formatHHmm(current.anchor.time) }} 血糖仪的 {{ current.anchor.value.toFixed(1) }}（{{ current.anchor.trend ? TREND_WORD[current.anchor.trend] : '趋势不明' }}）推算，已过 {{ fmtSince(current.sinceMin) }}</div>
           <div v-else class="est-from">按 {{ formatHHmm(current.anchor.time) }} 的 {{ current.anchor.value.toFixed(1) }} 推算，已过 {{ fmtSince(current.sinceMin) }}</div>
           <div v-if="isStale" class="est-note">隔得越久越不准，导入血糖仪数据或订正一下</div>
           <div v-if="isLow" class="est-note low-note">估计偏低，看一下动态血糖仪</div>
@@ -294,7 +294,7 @@ const activeTab = computed(() => chartTab.value ?? (current.value ? 'bg' : 'insu
 .imp-text { display: block; width: 100%; box-sizing: border-box; padding: 8px; font-size: 16px; border: 1px solid var(--c-border); border-radius: 8px; background: var(--c-card); color: var(--c-text); resize: vertical; }
 .imp-paste, .imp-save { margin-top: 8px; min-height: 44px; }
 .imp-help { margin-top: 12px; font-size: 14px; color: var(--c-text-2); }
-.imp-help summary { min-height: 44px; display: flex; align-items: center; }
+.imp-help summary { padding: 12px 0; line-height: 20px; }
 .imp-help ol { margin: 0; padding-left: 20px; }
 .imp-help li { margin: 4px 0; }
 .imp-clear { display: block; width: 100%; min-height: 44px; margin-top: 8px; border: 0; background: none; font-size: 14px; color: var(--c-text-2); text-decoration: underline; }

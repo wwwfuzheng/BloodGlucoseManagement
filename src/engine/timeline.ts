@@ -56,7 +56,8 @@ export function buildTimeline(input: TimelineInput): Timeline {
     .sort((a, b) => a.time - b.time)
   const latest = cgmIn[cgmIn.length - 1]
   if (latest && (anchors.length === 0 || latest.time > anchors[anchors.length - 1]!.time)) {
-    anchors.push({ time: latest.time, value: latest.value, trend: cgmTrend(cgmIn, latest.time), cgm: true })
+    const trend = cgmTrend(cgmIn, latest.time)
+    anchors.push({ time: latest.time, value: latest.value, ...(trend ? { trend } : {}), cgm: true })
   }
 
   const segments: TimelineSegment[] = anchors.map((anchor, i) => {

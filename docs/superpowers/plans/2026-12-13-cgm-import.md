@@ -26,7 +26,7 @@
   - keep 30 days of CGM readings;
   - future tolerance 5 min; times rounded down to the whole minute;
   - value range 1.1–33.3 mmol/L after conversion;
-  - mg/dL when the text contains `mg/dL` (case-insensitive), or when the median of all parsed raw values is > 33.3. Convert with `÷ 18`, rounded to 1 decimal;
+  - mg/dL only when the median of all parsed raw values is > 33.3 (`mg/dL` text is ignored). Convert with `÷ 18`, rounded to 1 decimal;
   - trend: readings in the 15 min up to and including the anchor; at least 2 readings spanning ≥ 10 min; least-squares slope per minute;
   - trend thresholds: ≥ 0.115 快升, ≥ 0.04 上升, ≤ −0.115 快降, ≤ −0.04 下降, otherwise 平稳;
   - CGM line breaks when two neighbouring readings are more than 15 min apart;
