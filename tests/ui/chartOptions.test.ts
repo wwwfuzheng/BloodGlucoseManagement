@@ -78,8 +78,8 @@ describe('chartOptions', () => {
 describe('curveChartOption', () => {
   const MIN = 60000
   const from = T0 - 720 * MIN, to = T0 + 360 * MIN
-  const build = (readings: { time: number; value: number }[], doses: any[] = []) => buildTimeline({
-    now: T0, readings, params: { icr: 10, isf: 2.5 }, catalog: INSULINS, doses, meals: [], exercises: [],
+  const build = (readings: { time: number; value: number }[], doses: any[] = [], cgm?: { time: number; value: number }[]) => buildTimeline({
+    now: T0, readings, cgm, params: { icr: 10, isf: 2.5 }, catalog: INSULINS, doses, meals: [], exercises: [],
     exerciseScale: 1, basalHabit: { insulinId: 'glargineU300', times: [], unitsPerDose: 0 },
   }).segments
   const two = () => build([{ time: T0 - 300 * MIN, value: 7 }, { time: T0 - 120 * MIN, value: 5.5 }])
@@ -112,6 +112,44 @@ describe('curveChartOption', () => {
     expect(dots.label.formatter({ dataIndex: 1 })).toBe('−1.5')
     const t = T0 - 120 * MIN
     expect(o.tooltip.formatter(axisItems(o, t + 2 * MIN))).toBe(`${formatHHmm(t)}　实际 5.5（预测 7.0，差 −1.5）`)
+  })
+  it('curve: CGM line inside the window up to now, broken at gaps over 15 min', () => {
+    const cgm = [
+      { time: T0 - 800 * MIN, value: 5 }, { time: T0 - 100 * MIN, value: 6 }, { time: T0 - 90 * MIN, value: 6.2 },
+      { time: T0 - 60 * MIN, value: 7 }, { time: T0 - 59 * MIN, value: 7.1 }, { time: T0 + 2 * MIN, value: 8 },
+    ]
+    const o = opt(two(), { cgm })
+    const s = o.series.find((x: any) => x.name === '血糖仪')
+    expect(s.type).toBe('line'); expect(s.showSymbol).toBe(false); expect(s.smooth).toBe(false)
+    expect(s.lineStyle).toEqual({ width: 1.5, color: COLORS.cgm })
+    expect(s.data).toEqual([[T0 - 100 * MIN, 6], [T0 - 90 * MIN, 6.2], [T0 - 75 * MIN, null], [T0 - 60 * MIN, 7], [T0 - 59 * MIN, 7.1]])
+    expect(o.legend.formatter('实测')).toBe('记的血糖')
+    expect(o.legend.formatter('推算')).toBe('推算')
+    expect(o.legend.data).toEqual(['血糖仪', '推算', '实测'])
+    expect(o.grid.bottom).toBe(48)
+  })
+  it('curve: no CGM → no legend, grid bottom 28', () => {
+    const o = opt(two())
+    expect(o.legend).toBeUndefined(); expect(o.grid.bottom).toBe(28)
+    expect(o.series.some((x: any) => x.name === '血糖仪')).toBe(false)
+  })
+  it('curve: the CGM anchor dot is coloured; others stay arrays', () => {
+    const cgm = [{ time: T0 - 10 * MIN, value: 6.1 }]
+    const o = opt(build([{ time: T0 - 300 * MIN, value: 7 }], [], cgm), { cgm })
+    const dots = o.series.find((s: any) => s.name === '实测')
+    expect(dots.data).toEqual([[T0 - 300 * MIN, 7], { value: [T0 - 10 * MIN, 6.1], itemStyle: { color: COLORS.cgm } }])
+  })
+  it('curve: tooltip shows CGM and the estimate; a CGM anchor reads 血糖仪', () => {
+    const o = opt(two(), { cgm: [{ time: T0 - 200 * MIN, value: 6.8 }, { time: T0 - 400 * MIN, value: 6.9 }] })
+    expect(o.tooltip.formatter(axisItems(o, T0 - 200 * MIN))).toBe(`${formatHHmm(T0 - 200 * MIN)}　血糖仪 6.8 · 推算约 7.0`)
+    expect(o.tooltip.formatter(axisItems(o, T0 - 400 * MIN))).toBe(`${formatHHmm(T0 - 400 * MIN)}　血糖仪 6.9`)
+    const cgm = [{ time: T0 - 10 * MIN, value: 6.1 }]
+    const o2 = opt(build([{ time: T0 - 300 * MIN, value: 7 }], [], cgm), { cgm })
+    expect(o2.tooltip.formatter(axisItems(o2, T0 - 10 * MIN))).toBe(`${formatHHmm(T0 - 10 * MIN)}　血糖仪 6.1`)
+  })
+  it('curve: y range covers CGM values', () => {
+    const o = opt(two(), { cgm: [{ time: T0 - 100 * MIN, value: 15 }] })
+    expect(o.yAxis.max).toBeGreaterThanOrEqual(16)
   })
   it('curve: tooltip mid-segment shows the prediction even with an 实测 item in the list', () => {
     const o = opt(two())

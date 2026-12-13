@@ -4,6 +4,7 @@ import { predictedAt } from '../engine/review'
 import { fmtError, type CurveMarker } from './curve'
 import { formatHHmm } from '../engine/time'
 import { COLORS } from './colors'
+import { CGM, type CgmPoint } from '../engine/cgm'
 
 interface Row { t: EpochMs; basalUph: number; bolusUph: number }
 
@@ -164,7 +165,7 @@ export function markerRows(markers: CurveMarker[], from: EpochMs, to: EpochMs): 
 
 export function curveChartOption(a: {
   segments: TimelineSegment[]; now: EpochMs; from: EpochMs; to: EpochMs; targets: Targets
-  exercises: ExerciseSpan[]; markers: CurveMarker[]
+  exercises: ExerciseSpan[]; markers: CurveMarker[]; cgm?: CgmPoint[]
 }) {
   const { segments, now, from, to, targets } = a
   const r2 = (x: number) => Math.round(x * 100) / 100
@@ -194,9 +195,23 @@ export function curveChartOption(a: {
   // 窗口内的实测点；dataIndex → 段下标
   const anchorSeg: number[] = []
   segments.forEach((s, i) => { if (inWin(s.anchor.time)) anchorSeg.push(i) })
-  const anchorData = anchorSeg.map(i => [segments[i]!.anchor.time, r2(shown(segments[i]!.anchor.value))])
+  const anchorData = anchorSeg.map(i => {
+    const an = segments[i]!.anchor
+    const xy = [an.time, r2(shown(an.value))]
+    return an.cgm ? { value: xy, itemStyle: { color: COLORS.cgm } } : xy
+  })
 
-  const vals = [...lineDefs.flatMap(l => l.pts.map(p => shown(p.bg))), ...anchorSeg.map(i => shown(segments[i]!.anchor.value))]
+  // 血糖仪曲线：窗口内、不晚于现在；相邻两点隔得太久就断开
+  const cgmMs = CGM.lineGapMin * 60000
+  const cgmPts = (a.cgm ?? []).filter(p => p.time >= from && p.time <= now).sort((x, y) => x.time - y.time)
+  const cgmData: (number | null)[][] = []
+  cgmPts.forEach((p, i) => {
+    const prev = cgmPts[i - 1]
+    if (prev && p.time - prev.time > cgmMs) cgmData.push([(prev.time + p.time) / 2, null])
+    cgmData.push([p.time, r2(shown(p.value))])
+  })
+
+  const vals = [...lineDefs.flatMap(l => l.pts.map(p => shown(p.bg))), ...anchorSeg.map(i => shown(segments[i]!.anchor.value)), ...cgmPts.map(p => shown(p.value))]
   const yMin = Math.max(0, Math.floor(Math.min(...vals, targets.hypo) - 1))
   const yMax = Math.ceil(Math.max(targets.high, ...vals) + 1)
 
@@ -244,6 +259,11 @@ export function curveChartOption(a: {
     },
     ...(lineSeries.length === 0 ? marks : {}),
   }
+  const cgmSeries = cgmPts.length ? [{
+    name: '血糖仪', type: 'line', showSymbol: false, smooth: false,
+    lineStyle: { width: 1.5, color: COLORS.cgm }, itemStyle: { color: COLORS.cgm },
+    data: cgmData,
+  }] : []
   const shownMarkers = a.markers.filter(m => inWin(m.t))
   const rows = markerRows(shownMarkers, from, to)
   const markerSeries = {
@@ -261,24 +281,39 @@ export function curveChartOption(a: {
   const tooltipFormatter = (items: { axisValue?: number; value: [number, number] }[]) => {
     const t = items?.[0]?.axisValue ?? items?.[0]?.value?.[0]
     if (t === undefined || !Number.isFinite(t)) return ''
-    const near = anchorSeg.filter(si => Math.abs(segments[si]!.anchor.time - t) <= 5 * 60000)
+    const near = anchorSeg.filter(si => Math.abs(segments[si]!.anchor.time - t) <= CGM.matchMin * 60000)
     if (near.length) {
       return near.map(si => {
         const seg = segments[si]!
         const n = prevLabeled(si)
         const tail = n ? `（预测 ${label(n.predicted)}，差 ${fmtError(n.error)}）` : ''
-        return `${formatHHmm(seg.anchor.time)}　实际 ${seg.anchor.value.toFixed(1)}${tail}`
+        return `${formatHHmm(seg.anchor.time)}　${seg.anchor.cgm ? '血糖仪' : '实际'} ${seg.anchor.value.toFixed(1)}${tail}`
       }).join('<br/>')
     }
     let cover: TimelineSegment | undefined
     for (const s of segments) if (s.anchor.time <= t && t <= s.end) cover = s
+    let c: CgmPoint | undefined
+    for (const p of a.cgm ?? []) {
+      if (p.time > now || Math.abs(p.time - t) > CGM.matchMin * 60000) continue
+      if (!c || Math.abs(p.time - t) < Math.abs(c.time - t)) c = p
+    }
+    if (c) {
+      const head = `${formatHHmm(t)}　血糖仪 ${c.value.toFixed(1)}`
+      return cover ? `${head} · 推算约 ${label(predictedAt(cover.points, t))}` : head
+    }
     if (!cover) return ''
     return `${formatHHmm(t)}　约 ${label(predictedAt(cover.points, t))}`
   }
 
   return {
     animation: false,
-    grid: { left: 44, right: 14, top: 30, bottom: 28 },
+    grid: { left: 44, right: 14, top: 30, bottom: cgmPts.length ? 48 : 28 },
+    ...(cgmPts.length ? {
+      legend: {
+        bottom: 0, data: ['血糖仪', '推算', '实测'], selectedMode: false, icon: 'roundRect', itemWidth: 14,
+        textStyle: { fontSize: 12 }, formatter: (n: string) => (n === '实测' ? '记的血糖' : n),
+      },
+    } : {}),
     tooltip: {
       trigger: 'axis',
       confine: true,
@@ -286,6 +321,6 @@ export function curveChartOption(a: {
     },
     xAxis: { type: 'time', min: from, max: to, axisLabel: { formatter: (v: number) => formatHHmm(v), hideOverlap: true }, splitLine: { show: false } },
     yAxis: { type: 'value', name: 'mmol/L', nameTextStyle: { fontSize: 11 }, min: yMin, max: yMax, splitLine: { lineStyle: { type: 'dashed' } } },
-    series: [...lineSeries, anchorSeries, markerSeries],
+    series: [...lineSeries, ...cgmSeries, anchorSeries, markerSeries],
   }
 }
