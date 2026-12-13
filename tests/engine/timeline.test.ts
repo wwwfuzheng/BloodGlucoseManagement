@@ -88,3 +88,50 @@ describe('buildTimeline', () => {
     expect(buildTimeline(input({ readings, doses: bad }))).toEqual(buildTimeline(input({ readings })))
   })
 })
+
+describe('buildTimeline with CGM', () => {
+  const pts = (...xs: [number, number][]) => xs.map(([m, v]) => ({ time: NOW - m * MIN, value: v }))
+  it('no CGM, or an empty list, changes nothing', () => {
+    const r = { readings: [{ time: NOW - 300 * MIN, value: 7 }, { time: NOW - 120 * MIN, value: 5.5 }] }
+    expect(buildTimeline(input({ ...r, cgm: [] }))).toEqual(buildTimeline(input(r)))
+  })
+  it('the latest CGM reading after the last recorded BG becomes the last anchor, with a fitted trend', () => {
+    const cgm = Array.from({ length: 16 }, (_, i) => ({ time: NOW - (25 - i) * MIN, value: 6 + 0.08 * i }))
+    const t = buildTimeline(input({ readings: [{ time: NOW - 200 * MIN, value: 7 }], cgm }))
+    const last = t.segments.at(-1)!
+    expect(last.anchor).toEqual({ time: NOW - 10 * MIN, value: cgm.at(-1)!.value, trend: 'up', cgm: true })
+    expect(t.segments[0]!.next).toMatchObject({ labeled: false, counted: false })
+    expect(t.stats).toBeUndefined()
+    expect(t.current!.anchor.cgm).toBe(true)
+  })
+  it('a recorded BG at or after the latest CGM reading → no CGM anchor', () => {
+    for (const recordedAt of [10, 5]) {
+      const t = buildTimeline(input({ readings: [{ time: NOW - recordedAt * MIN, value: 7 }], cgm: pts([10, 6]) }))
+      expect(t.segments.map(s => s.anchor.cgm)).toEqual([undefined])
+    }
+  })
+  it('CGM only → one CGM anchor; points later than now or older than 24 h are ignored', () => {
+    const t = buildTimeline(input({ cgm: [...pts([1500, 9], [30, 6.1]), { time: NOW + 2 * MIN, value: 9 }] }))
+    expect(t.segments).toHaveLength(1); expect(t.segments[0]!.anchor).toMatchObject({ time: NOW - 30 * MIN, value: 6.1, cgm: true })
+  })
+  it('horizon stats: 1/2/3 h after each recorded BG against the nearest CGM reading within 5 minutes', () => {
+    const t = buildTimeline(input({
+      readings: [{ time: NOW - 200 * MIN, value: 7 }],
+      cgm: pts([137, 6.5], [143, 9], [84, 8], [20, 7.2]), // 1 h target NOW−140: NOW−137 and NOW−143 tie at 3 min → the earlier (NOW−143, 9)
+    }))
+    expect(t.cgmStats!.map(s => [s.horizonMin, s.count])).toEqual([[60, 1], [120, 1], [180, 1]])
+    expect(t.cgmStats![0]!.meanError).toBeCloseTo(2, 9)    // 9 − 7
+    expect(t.cgmStats![1]!.meanError).toBeCloseTo(1, 9)    // NOW−84 is 4 min from NOW−80
+    expect(t.cgmStats![2]!.mae).toBeCloseTo(0.2, 9)        // NOW−20 is the CGM anchor, also the segment end
+  })
+  it('a horizon past now or past the segment end, or with no reading within 5 min, is not compared', () => {
+    const t = buildTimeline(input({
+      readings: [{ time: NOW - 150 * MIN, value: 7 }, { time: NOW - 60 * MIN, value: 6 }],
+      // latest CGM (NOW−70) is older than the last BG, so no CGM anchor.
+      // First BG: 1 h (NOW−90) compared; 2 h is past its segment end (NOW−60).
+      // Second BG: 1 h is now but no reading within 5 min; 2 h is past now.
+      cgm: pts([90, 6.6], [70, 6.3]),
+    }))
+    expect(t.cgmStats).toEqual([{ horizonMin: 60, count: 1, meanError: expect.closeTo(-0.4, 9), mae: expect.closeTo(0.4, 9) }])
+  })
+})

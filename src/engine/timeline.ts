@@ -5,6 +5,8 @@ import { predict } from './predict'
 import { withAssumedBasal } from './basal'
 import { activitySeries } from './insulinCurve'
 import { predictedAt } from './review'
+import { CGM, cgmTrend } from './cgm'
+import type { CgmPoint } from './cgm'
 
 const MIN = 60000
 
@@ -13,19 +15,22 @@ export const TIMELINE = {
   pairMinGapMin: 30, pairMaxGapMin: 360, staleMin: 240,
 } as const
 
-export interface Anchor { time: EpochMs; value: number; trend?: Trend }
+export interface Anchor { time: EpochMs; value: number; trend?: Trend; cgm?: true }
 export interface TimelineInput {
   now: EpochMs; readings: Anchor[]; params: Params; catalog: InsulinCatalog
   doses: DoseEvent[]            // all recorded doses, bolus and basal (split by catalog role inside)
   meals: MealEvent[]; exercises: ExerciseEvent[]; exerciseScale: number
   basalHabit: BasalHabit; basalDismissedOn?: string
+  cgm?: CgmPoint[]
 }
 export interface SegmentNext { time: EpochMs; predicted: number; actual: number; error: number; gapMin: number; labeled: boolean; counted: boolean }
 export interface TimelineSegment { anchor: Anchor; end: EpochMs; points: PredictionPoint[]; next?: SegmentNext }
+export interface CgmHorizonStat { horizonMin: 60 | 120 | 180; count: number; meanError: number; mae: number }
 export interface Timeline {
   segments: TimelineSegment[]
   current?: { bg: number; anchor: Anchor; sinceMin: number }
   stats?: { count: number; meanError: number; mae: number }
+  cgmStats?: CgmHorizonStat[]
   insulinSeries: { t: EpochMs; basalUph: number; bolusUph: number }[]
 }
 
@@ -46,6 +51,14 @@ export function buildTimeline(input: TimelineInput): Timeline {
     else anchors.push(r)
   }
 
+  const cgmIn = (input.cgm ?? [])
+    .filter(p => Number.isFinite(p.value) && p.time >= now - TIMELINE.anchorWindowMin * MIN && p.time <= now)
+    .sort((a, b) => a.time - b.time)
+  const latest = cgmIn[cgmIn.length - 1]
+  if (latest && (anchors.length === 0 || latest.time > anchors[anchors.length - 1]!.time)) {
+    anchors.push({ time: latest.time, value: latest.value, trend: cgmTrend(cgmIn, latest.time), cgm: true })
+  }
+
   const segments: TimelineSegment[] = anchors.map((anchor, i) => {
     const nextAnchor = anchors[i + 1]
     const end = nextAnchor ? nextAnchor.time : now + TIMELINE.futureMin * MIN
@@ -60,10 +73,11 @@ export function buildTimeline(input: TimelineInput): Timeline {
     if (nextAnchor) {
       const predicted = points[points.length - 1]!.bg
       const gapMin = (nextAnchor.time - anchor.time) / MIN
+      const fromCgm = nextAnchor.cgm === true
       seg.next = {
         time: nextAnchor.time, predicted, actual: nextAnchor.value, error: nextAnchor.value - predicted, gapMin,
-        labeled: gapMin >= TIMELINE.pairMinGapMin,
-        counted: gapMin >= TIMELINE.pairMinGapMin && gapMin <= TIMELINE.pairMaxGapMin,
+        labeled: !fromCgm && gapMin >= TIMELINE.pairMinGapMin,
+        counted: !fromCgm && gapMin >= TIMELINE.pairMinGapMin && gapMin <= TIMELINE.pairMaxGapMin,
       }
     }
     return seg
@@ -75,6 +89,31 @@ export function buildTimeline(input: TimelineInput): Timeline {
         mae: errs.reduce((a, b) => a + Math.abs(b), 0) / errs.length }
     : undefined
 
+  const cgmStats: CgmHorizonStat[] = []
+  for (const h of CGM.horizonsMin) {
+    const errors: number[] = []
+    for (const seg of segments) {
+      if (seg.anchor.cgm) continue
+      const target = seg.anchor.time + h * MIN
+      if (target > now || target > seg.end) continue
+      let best: CgmPoint | undefined
+      for (const p of input.cgm ?? []) {
+        if (!Number.isFinite(p.value) || p.time > seg.end || p.time > now) continue
+        const d = Math.abs(p.time - target)
+        if (d > CGM.matchMin * MIN) continue
+        if (!best || d < Math.abs(best.time - target) || (d === Math.abs(best.time - target) && p.time < best.time)) best = p
+      }
+      if (best) errors.push(best.value - predictedAt(seg.points, best.time))
+    }
+    if (errors.length > 0) {
+      cgmStats.push({
+        horizonMin: h, count: errors.length,
+        meanError: errors.reduce((a, b) => a + b, 0) / errors.length,
+        mae: errors.reduce((a, b) => a + Math.abs(b), 0) / errors.length,
+      })
+    }
+  }
+
   const last = segments[segments.length - 1]
   const current = last
     ? { bg: predictedAt(last.points, now), anchor: last.anchor, sinceMin: (now - last.anchor.time) / MIN }
@@ -83,5 +122,6 @@ export function buildTimeline(input: TimelineInput): Timeline {
   const insulinSeries = activitySeries(
     [...bolus, ...basalDoses], catalog, now - TIMELINE.pastMin * MIN, now + TIMELINE.futureMin * MIN, 15,
   )
-  return { segments, ...(current ? { current } : {}), ...(stats ? { stats } : {}), insulinSeries }
+  return { segments, ...(current ? { current } : {}), ...(stats ? { stats } : {}),
+    ...(cgmStats.length > 0 ? { cgmStats } : {}), insulinSeries }
 }
