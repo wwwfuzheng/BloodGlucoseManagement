@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
-import { showFailToast, showSuccessToast } from 'vant'
+import { showConfirmDialog, showFailToast, showSuccessToast, showToast } from 'vant'
 import { useRepository } from '../data/repo'
 import { buildTimeline, TIMELINE } from '../engine/timeline'
 import { formatHHmm } from '../engine/time'
 import { useCgmStore } from '../stores/cgm'
 import { useProfileStore } from '../stores/profile'
 import { useRecordsStore } from '../stores/records'
-import { cgmStatsLines, curveMarkers, fmtSince, statsLine, TREND_WORD } from '../ui/curve'
+import { cgmImportText, cgmStatsLines, curveMarkers, fmtSince, statsLine, TREND_WORD } from '../ui/curve'
 import { EXERCISE_LABEL } from '../ui/exerciseLabel'
 import { toLocalInput } from '../ui/localTime'
 import type { Trend } from '../engine/types'
@@ -135,6 +135,50 @@ async function saveCorrect() {
     correct.saving = false
   }
 }
+
+// ---- 导入血糖仪 ----
+const imp = reactive({ show: false, text: '', saving: false })
+const canReadClipboard = typeof window !== 'undefined' && window.isSecureContext && typeof navigator.clipboard?.readText === 'function'
+async function pasteClipboard() {
+  try {
+    imp.text = await navigator.clipboard.readText()
+  } catch {
+    showFailToast('读不了剪贴板，请长按输入框粘贴')
+  }
+}
+async function saveImport() {
+  if (imp.saving) return
+  imp.saving = true
+  try {
+    const r = await cgm.importText(imp.text, Date.now())
+    if (r.count > 0) {
+      imp.show = false
+      imp.text = ''
+      now.value = Date.now()
+      showToast({ message: cgmImportText(r), duration: 4000 })
+    } else {
+      showFailToast(cgmImportText(r))
+    }
+  } catch (err) {
+    showFailToast((err as Error).message || '导入失败，请重试')
+  } finally {
+    imp.saving = false
+  }
+}
+async function clearImported() {
+  try {
+    await showConfirmDialog({ title: '清空血糖仪数据', message: '已导入的血糖仪读数都会删掉，记的血糖不受影响。之后可以用快捷指令再导入。' })
+  } catch {
+    return
+  }
+  try {
+    await cgm.clear()
+    now.value = Date.now()
+    showSuccessToast('已清空')
+  } catch (err) {
+    showFailToast((err as Error).message || '清空失败，请重试')
+  }
+}
 const activeTab = computed(() => chartTab.value ?? (current.value ? 'bg' : 'insulin'))
 </script>
 
@@ -154,7 +198,10 @@ const activeTab = computed(() => chartTab.value ?? (current.value ? 'bg' : 'insu
           <div v-if="isLow" class="est-note low-note">估计偏低，看一下动态血糖仪</div>
         </template>
         <div v-else class="est-empty">最近 24 小时没有血糖。导入血糖仪数据，或点「订正血糖」填一个读数，就能开始推算</div>
-        <van-button type="primary" size="small" class="correct-btn" @click="openCorrect">订正血糖</van-button>
+        <div class="btn-row">
+          <van-button type="primary" size="small" class="import-btn" @click="imp.show = true">导入血糖仪</van-button>
+          <van-button size="small" class="correct-btn" @click="openCorrect">订正血糖</van-button>
+        </div>
       </section>
 
       <section class="card">
@@ -191,6 +238,28 @@ const activeTab = computed(() => chartTab.value ?? (current.value ? 'bg' : 'insu
         <van-button block type="primary" class="c-save" :disabled="correct.saving" @click="saveCorrect">保存</van-button>
       </div>
     </van-popup>
+
+    <van-popup v-model:show="imp.show" position="bottom" round class="import-sheet">
+      <div class="import-body">
+        <h3>导入血糖仪数据</h3>
+        <p class="imp-hint">先运行快捷指令「导出血糖」，再回来粘贴</p>
+        <textarea v-model="imp.text" class="imp-text" rows="5" placeholder="长按粘贴" />
+        <van-button v-if="canReadClipboard" block plain type="primary" class="imp-paste" @click="pasteClipboard">从剪贴板粘贴</van-button>
+        <van-button block type="primary" class="imp-save" :disabled="imp.saving" @click="saveImport">导入</van-button>
+        <details class="imp-help">
+          <summary>怎么设置快捷指令</summary>
+          <ol>
+            <li>打开「快捷指令」，点右上角「+」新建，名字叫「导出血糖」。</li>
+            <li>添加「查找健康样本」：类型选「血糖」，过滤条件「开始日期」在最近 1 天，按开始日期排序。</li>
+            <li>添加「重复每一项」，在循环里依次添加：取「重复项目」的「开始日期」；「格式化日期」，格式选自定义，填 yyyy-MM-dd HH:mm；取「重复项目」的「值」；「文本」，内容是格式化后的日期、一个空格、值。</li>
+            <li>在循环外添加「合并文本」，分隔符选「新行」。</li>
+            <li>添加「拷贝到剪贴板」。</li>
+            <li>以后先运行一次「导出血糖」，再回到这里粘贴。</li>
+          </ol>
+        </details>
+        <button type="button" class="imp-clear" @click="clearImported">清空已导入的血糖仪数据</button>
+      </div>
+    </van-popup>
   </main>
 </template>
 
@@ -203,7 +272,8 @@ const activeTab = computed(() => chartTab.value ?? (current.value ? 'bg' : 'insu
 .est-note { margin-top: 4px; font-size: 14px; color: var(--c-text-2); }
 .est-note.low-note { color: var(--c-low-text); }
 .est-empty { font-size: 15px; color: var(--c-text); }
-.correct-btn { margin-top: 10px; min-height: 44px; }
+.btn-row { display: flex; gap: 8px; margin-top: 10px; }
+.btn-row .van-button { flex: 1; min-height: 44px; }
 .empty { padding: 24px 0; text-align: center; color: var(--c-text-2); }
 .stats { font-size: 14px; color: var(--c-text); }
 .cgm-stats-title { margin-top: 8px; font-weight: 600; }
@@ -218,6 +288,16 @@ const activeTab = computed(() => chartTab.value ?? (current.value ? 'bg' : 'insu
 .c-line input { flex: 1; min-width: 0; min-height: 44px; box-sizing: border-box; padding: 6px 8px; font-size: 16px; border: 1px solid var(--c-border); border-radius: 8px; background: var(--c-card); color: var(--c-text); }
 .c-suffix { font-size: 14px; color: var(--c-text-2); white-space: nowrap; }
 .c-save { margin-top: 4px; min-height: 44px; }
+.import-body { padding: 16px 16px calc(12px + env(safe-area-inset-bottom)); max-height: 85vh; overflow-y: auto; }
+.import-body h3 { margin: 0 0 4px; font-size: 18px; font-weight: 600; color: var(--c-text); }
+.imp-hint { margin: 0 0 8px; font-size: 14px; color: var(--c-text-2); }
+.imp-text { display: block; width: 100%; box-sizing: border-box; padding: 8px; font-size: 16px; border: 1px solid var(--c-border); border-radius: 8px; background: var(--c-card); color: var(--c-text); resize: vertical; }
+.imp-paste, .imp-save { margin-top: 8px; min-height: 44px; }
+.imp-help { margin-top: 12px; font-size: 14px; color: var(--c-text-2); }
+.imp-help summary { min-height: 44px; display: flex; align-items: center; }
+.imp-help ol { margin: 0; padding-left: 20px; }
+.imp-help li { margin: 4px 0; }
+.imp-clear { display: block; width: 100%; min-height: 44px; margin-top: 8px; border: 0; background: none; font-size: 14px; color: var(--c-text-2); text-decoration: underline; }
 .seg { display: inline-flex; border: 1px solid var(--c-primary); border-radius: 8px; overflow: hidden; }
 .seg.wide { display: flex; margin: 4px 0 8px; }
 .seg button { flex: 1; min-height: 44px; border: 0; background: var(--c-card); color: var(--c-primary); padding: 0 12px; font-size: 14px; }

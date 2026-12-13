@@ -10,9 +10,10 @@ import CurveChart from '../../src/components/CurveChart.vue'
 import CurvePage from '../../src/pages/CurvePage.vue'
 import { freshRepo } from '../helpers'
 
-const ui = vi.hoisted(() => ({ fail: vi.fn(), success: vi.fn() }))
+const ui = vi.hoisted(() => ({ fail: vi.fn(), success: vi.fn(), toast: vi.fn(), confirm: vi.fn() }))
 vi.mock('vant', async (orig) => ({
-  ...(await orig<typeof import('vant')>()), showFailToast: ui.fail, showSuccessToast: ui.success,
+  ...(await orig<typeof import('vant')>()),
+  showFailToast: ui.fail, showSuccessToast: ui.success, showToast: ui.toast, showConfirmDialog: ui.confirm,
 }))
 
 const MIN = 60_000
@@ -40,13 +41,18 @@ async function setup(opts: { beforeMount?: () => void | Promise<void>; noFlush?:
 
 beforeEach(() => {
   vi.restoreAllMocks()
-  ui.fail.mockReset(); ui.success.mockReset()
+  ui.fail.mockReset(); ui.success.mockReset(); ui.toast.mockReset(); ui.confirm.mockReset()
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
 type Wrapper = Awaited<ReturnType<typeof setup>>['wrapper']
 const btn = (w: Wrapper, text: string) => w.findAll('button').find(b => b.text().includes(text))
+const btnExact = (w: Wrapper, text: string) => w.findAll('button').find(b => b.text() === text)
+const popup = (w: Wrapper, cls: string) => w.findAllComponents({ name: 'VanPopup' }).find(p => String(p.vm.$attrs.class ?? '').includes(cls))!
+async function openImport(w: Wrapper) {
+  await btnExact(w, '导入血糖仪')!.trigger('click'); await flushPromises()
+}
 async function openSheet(w: Wrapper) {
   await btn(w, '订正血糖')!.trigger('click'); await flushPromises()
 }
@@ -127,6 +133,87 @@ describe('CurvePage', () => {
       expect(wrapper.findComponent(CurveChart).props().cgm).toEqual(pts)
     })
   })
+  describe('import sheet', () => {
+    it('both buttons show in the empty state', async () => {
+      const { wrapper } = await setup()
+      expect(btnExact(wrapper, '导入血糖仪')!.classes()).toContain('import-btn')
+      expect(btnExact(wrapper, '订正血糖')).toBeTruthy()
+    })
+    it('imports pasted lines, closes the sheet, toasts, switches the card to the CGM', async () => {
+      const { wrapper } = await setup({ beforeMount: () => saveBg(NOW - 200 * MIN, 7) })
+      await openImport(wrapper)
+      expect(popup(wrapper, 'import-sheet').props('show')).toBe(true)
+      await wrapper.find('.imp-text').setValue('2026-01-05 11:50 6\n2026-01-05 11:51 6.1')
+      await btnExact(wrapper, '导入')!.trigger('click'); await flushPromises()
+      await vi.waitFor(() => expect(ui.toast).toHaveBeenCalled())
+      await flushPromises()
+      expect(ui.toast).toHaveBeenCalledWith({ message: '已导入 2 条，01-05 11:50 到 01-05 11:51，其中新的 2 条', duration: 4000 })
+      expect(popup(wrapper, 'import-sheet').props('show')).toBe(false)
+      expect(wrapper.text()).toContain('血糖仪')
+      expect(await useRepository().listCgm(NOW - DAY, NOW + DAY)).toHaveLength(2)
+    })
+    it('nothing readable keeps the sheet open and stores nothing', async () => {
+      const { wrapper } = await setup()
+      await openImport(wrapper)
+      await wrapper.find('.imp-text').setValue('hello')
+      await btnExact(wrapper, '导入')!.trigger('click'); await flushPromises()
+      expect(ui.fail).toHaveBeenCalledWith('没读到血糖。先运行快捷指令「导出血糖」，再粘贴')
+      expect(popup(wrapper, 'import-sheet').props('show')).toBe(true)
+      expect(await useRepository().listCgm(NOW - DAY, NOW + DAY)).toHaveLength(0)
+    })
+    it('all-future readings show the future message', async () => {
+      const { wrapper } = await setup()
+      await openImport(wrapper)
+      await wrapper.find('.imp-text').setValue('2026-01-05 13:00 6')
+      await btnExact(wrapper, '导入')!.trigger('click'); await flushPromises()
+      expect(ui.fail).toHaveBeenCalledWith('时间都在未来，看一下手机时间或快捷指令里的日期格式')
+    })
+    it('clipboard button is hidden outside a secure context', async () => {
+      const { wrapper } = await setup()
+      await openImport(wrapper)
+      expect(btnExact(wrapper, '从剪贴板粘贴')).toBeUndefined()
+    })
+    it('clipboard button fills the textarea when available', async () => {
+      vi.stubGlobal('isSecureContext', true)
+      vi.stubGlobal('navigator', { clipboard: { readText: vi.fn().mockResolvedValue('2026-01-05 11:50 6') } })
+      const { wrapper } = await setup()
+      await openImport(wrapper)
+      await btnExact(wrapper, '从剪贴板粘贴')!.trigger('click'); await flushPromises()
+      expect((wrapper.find('.imp-text').element as HTMLTextAreaElement).value).toBe('2026-01-05 11:50 6')
+    })
+    it('clipboard failure shows the fallback hint', async () => {
+      vi.stubGlobal('isSecureContext', true)
+      vi.stubGlobal('navigator', { clipboard: { readText: vi.fn().mockRejectedValue(new Error('denied')) } })
+      const { wrapper } = await setup()
+      await openImport(wrapper)
+      await btnExact(wrapper, '从剪贴板粘贴')!.trigger('click'); await flushPromises()
+      expect(ui.fail).toHaveBeenCalledWith('读不了剪贴板，请长按输入框粘贴')
+    })
+    it('clear deletes the readings after confirm', async () => {
+      const { wrapper } = await setup({ beforeMount: () => useRepository().putCgm([{ time: NOW - 5 * MIN, value: 6 }]) })
+      ui.confirm.mockResolvedValue('confirm')
+      await openImport(wrapper)
+      await wrapper.find('.imp-clear').trigger('click'); await flushPromises()
+      expect(ui.confirm).toHaveBeenCalledWith({ title: '清空血糖仪数据', message: '已导入的血糖仪读数都会删掉，记的血糖不受影响。之后可以用快捷指令再导入。' })
+      expect(await useRepository().listCgm(NOW - DAY, NOW + DAY)).toHaveLength(0)
+      expect(ui.success).toHaveBeenCalledWith('已清空')
+    })
+    it('cancelling the confirm deletes nothing', async () => {
+      const { wrapper } = await setup({ beforeMount: () => useRepository().putCgm([{ time: NOW - 5 * MIN, value: 6 }]) })
+      ui.confirm.mockRejectedValue('cancel')
+      await openImport(wrapper)
+      await wrapper.find('.imp-clear').trigger('click'); await flushPromises()
+      expect(await useRepository().listCgm(NOW - DAY, NOW + DAY)).toHaveLength(1)
+      expect(ui.success).not.toHaveBeenCalled()
+    })
+    it('help lists the six shortcut steps', async () => {
+      const { wrapper } = await setup()
+      await openImport(wrapper)
+      const items = wrapper.findAll('.import-sheet details ol li')
+      expect(items).toHaveLength(6)
+      expect(items[0].text()).toBe('打开「快捷指令」，点右上角「+」新建，名字叫「导出血糖」。')
+    })
+  })
   it('does not show the empty state or estimate before loading finishes', async () => {
     const { wrapper } = await setup({ noFlush: true })
     expect(wrapper.text()).not.toContain('最近 24 小时没有血糖')
@@ -199,7 +286,7 @@ describe('CurvePage', () => {
     await btn(wrapper, '保存')!.trigger('click'); await flushPromises()
     await vi.waitFor(() => expect(ui.success).toHaveBeenCalledWith('已订正'))
     await flushPromises()
-    expect(wrapper.findComponent({ name: 'VanPopup' }).props('show')).toBe(false)
+    expect(popup(wrapper, 'correct-sheet').props('show')).toBe(false)
     const saved = await useRepository().listBg(NOW - DAY, NOW + DAY)
     expect(saved).toHaveLength(1)
     expect(saved[0]).toMatchObject({ time: NOW, value: 6.2, trend: 'down', source: 'manual' })
@@ -299,7 +386,7 @@ describe('CurvePage', () => {
     await wrapper.find('.c-bg').setValue('6.2')
     await btn(wrapper, '保存')!.trigger('click'); await flushPromises()
     expect(ui.fail).toHaveBeenCalledWith('boom')
-    expect(wrapper.findComponent({ name: 'VanPopup' }).props('show')).toBe(true)
+    expect(popup(wrapper, 'correct-sheet').props('show')).toBe(true)
     expect(ui.success).not.toHaveBeenCalled()
   })
 })
