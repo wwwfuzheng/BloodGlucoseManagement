@@ -1,4 +1,6 @@
 import type { EpochMs, InsulinCatalog, InsulinId } from '../engine/types'
+import { formatHHmm } from '../engine/time'
+import type { CgmImportResult } from '../stores/cgm'
 import { shortInsulinName } from './insulinLabel'
 
 export interface CurveMarker { t: EpochMs; text: string }
@@ -52,4 +54,22 @@ export function statsLine(s: { count: number; meanError: number; mae: number }):
   const head = Math.abs(s.meanError) < 0.3 ? '预测和实际差不多'
     : s.meanError > 0 ? `预测平均比实际低 ${x}` : `预测平均比实际高 ${x}`
   return `最近 24 小时对比 ${s.count} 次：${head}，平均相差 ${s.mae.toFixed(1)}`
+}
+
+const pad2 = (n: number) => String(n).padStart(2, '0')
+const fmtMdHm = (t: EpochMs) => {
+  const d = new Date(t)
+  return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${formatHHmm(t)}`
+}
+
+/** 导入血糖仪读数后的一行结果 */
+export function cgmImportText(r: CgmImportResult): string {
+  if (r.count > 0 && r.from !== undefined && r.to !== undefined) {
+    let s = `已导入 ${r.count} 条，${fmtMdHm(r.from)} 到 ${fmtMdHm(r.to)}，其中新的 ${r.added} 条`
+    if (r.skipped > 0) s += `，另有 ${r.skipped} 行没读懂`
+    if (r.mgdl) s += '，已按 mg/dL 换算'
+    return s
+  }
+  if (r.future > 0) return '时间都在未来，看一下手机时间或快捷指令里的日期格式'
+  return '没读到血糖。先运行快捷指令「导出血糖」，再粘贴'
 }

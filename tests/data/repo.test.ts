@@ -281,4 +281,34 @@ describe('newId fallback', () => {
     } finally { vi.unstubAllGlobals() }
   })
 
+  describe('cgm', () => {
+    it('putCgm counts new minutes, upserts, lists ascending', async () => {
+      const repo = freshRepo()
+      expect(await repo.putCgm([{ time: 120000, value: 6 }, { time: 60000, value: 5 }])).toBe(2)
+      expect(await repo.putCgm([{ time: 60000, value: 5.5 }, { time: 180000, value: 7 }])).toBe(1)
+      expect(await repo.listCgm(0, Infinity)).toEqual([
+        { time: 60000, value: 5.5 }, { time: 120000, value: 6 }, { time: 180000, value: 7 },
+      ])
+      expect((await repo.listCgm(60000, 120000)).length).toBe(2)
+    })
+    it('deleteCgmBefore keeps time >= t', async () => {
+      const repo = freshRepo()
+      await repo.putCgm([{ time: 60000, value: 5 }, { time: 120000, value: 6 }, { time: 180000, value: 7 }])
+      await repo.deleteCgmBefore(120000)
+      expect((await repo.listCgm(0, Infinity)).map(p => p.time)).toEqual([120000, 180000])
+    })
+    it('clearCgm empties the table', async () => {
+      const repo = freshRepo()
+      await repo.putCgm([{ time: 60000, value: 5 }])
+      await repo.clearCgm()
+      expect(await repo.listCgm(0, Infinity)).toEqual([])
+    })
+    it('is not part of the backup, and a replace restore leaves it alone', async () => {
+      const repo = freshRepo()
+      await repo.putCgm([{ time: 60000, value: 5 }])
+      expect(await repo.exportAll()).not.toHaveProperty('cgm')
+      await repo.importAll(emptyData, 'replace')
+      expect(await repo.listCgm(0, Infinity)).toEqual([{ time: 60000, value: 5 }])
+    })
+  })
 })

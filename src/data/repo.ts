@@ -2,6 +2,7 @@ import type { EpochMs } from '../engine/types'
 import type { AppDB } from './db'
 import { INSULINS } from '../engine/insulins'
 import { validateCurve } from '../engine/insulinCurve'
+import type { CgmPoint } from '../engine/cgm'
 import { EXERCISE } from '../engine/exercise'
 import type { CurveModel } from '../engine/types'
 import {
@@ -22,6 +23,10 @@ export interface Repository {
   saveTrial(t: TrialRecord): Promise<void>; getTrial(id: string): Promise<TrialRecord | undefined>
   listTrials(): Promise<TrialRecord[]>; listDueReviews(now: EpochMs): Promise<TrialRecord[]>
   listCustomFoods(): Promise<Food[]>; saveFood(f: Food): Promise<void>; deleteFood(id: string): Promise<void>
+  putCgm(points: CgmPoint[]): Promise<number> // upsert by time; returns how many times were not stored before
+  listCgm(from: EpochMs, to: EpochMs): Promise<CgmPoint[]> // inclusive, ascending
+  deleteCgmBefore(t: EpochMs): Promise<void> // deletes time < t
+  clearCgm(): Promise<void>
   getMeta(): Promise<Meta>; saveMeta(m: Meta): Promise<void>
   exportAll(): Promise<BackupData>; importAll(d: BackupData, mode: 'replace' | 'merge'): Promise<void>
   transaction<T>(fn: () => Promise<T>): Promise<T>
@@ -158,6 +163,17 @@ export class DexieRepository implements Repository {
   listCustomFoods() { return this.db.foods.toArray() }
   async saveFood(f: Food) { await this.db.foods.put(f) }
   deleteFood(id: string) { return this.db.foods.delete(id) }
+
+  putCgm(points: CgmPoint[]): Promise<number> {
+    return this.db.transaction('rw', this.db.cgm, async () => {
+      const old = await this.db.cgm.bulkGet(points.map(p => p.time))
+      await this.db.cgm.bulkPut(points)
+      return old.filter(o => o === undefined).length
+    })
+  }
+  listCgm(from: EpochMs, to: EpochMs) { return this.db.cgm.where('time').between(from, to, true, true).toArray() }
+  async deleteCgmBefore(t: EpochMs) { await this.db.cgm.where('time').below(t).delete() }
+  clearCgm() { return this.db.cgm.clear() }
 
   async getMeta(): Promise<Meta> {
     return (await this.db.meta.get('meta')) ?? { key: 'meta', schemaVersion: SCHEMA_VERSION }

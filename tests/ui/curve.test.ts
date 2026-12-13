@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { curveMarkers, fmtError, fmtSince, statsLine } from '../../src/ui/curve'
+import { cgmImportText, curveMarkers, fmtError, fmtSince, statsLine } from '../../src/ui/curve'
 import { INSULINS } from '../../src/engine/insulins'
 import type { InsulinId } from '../../src/engine/types'
 
@@ -42,5 +42,18 @@ describe('curve helpers', () => {
     expect(statsLine({ count: 3, meanError: -0.62, mae: 1.14 })).toBe('最近 24 小时对比 3 次：预测平均比实际高 0.6，平均相差 1.1')
     expect(statsLine({ count: 1, meanError: 1.04, mae: 1.04 })).toBe('最近 24 小时对比 1 次：预测平均比实际低 1.0，平均相差 1.0')
     expect(statsLine({ count: 2, meanError: 0.2, mae: 0.9 })).toBe('最近 24 小时对比 2 次：预测和实际差不多，平均相差 0.9')
+  })
+  it('cgmImportText', () => {
+    const from = new Date(2026, 11, 12, 9, 5).getTime(), to = new Date(2026, 11, 13, 14, 30).getTime()
+    const base = { count: 5, added: 3, from, to, skipped: 0, future: 0, mgdl: false }
+    expect(cgmImportText(base)).toBe('已导入 5 条，12-12 09:05 到 12-13 14:30，其中新的 3 条')
+    expect(cgmImportText({ ...base, skipped: 2 })).toBe('已导入 5 条，12-12 09:05 到 12-13 14:30，其中新的 3 条，另有 2 行没读懂')
+    expect(cgmImportText({ ...base, mgdl: true })).toBe('已导入 5 条，12-12 09:05 到 12-13 14:30，其中新的 3 条，已按 mg/dL 换算')
+    expect(cgmImportText({ ...base, skipped: 1, mgdl: true }))
+      .toBe('已导入 5 条，12-12 09:05 到 12-13 14:30，其中新的 3 条，另有 1 行没读懂，已按 mg/dL 换算')
+    expect(cgmImportText({ count: 0, added: 0, skipped: 1, future: 1, mgdl: false }))
+      .toBe('时间都在未来，看一下手机时间或快捷指令里的日期格式')
+    expect(cgmImportText({ count: 0, added: 0, skipped: 0, future: 0, mgdl: false }))
+      .toBe('没读到血糖。先运行快捷指令「导出血糖」，再粘贴')
   })
 })
