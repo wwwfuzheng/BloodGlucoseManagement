@@ -7,6 +7,7 @@ import { formatHHmm } from '../engine/time'
 import { useProfileStore } from '../stores/profile'
 import { useRecordsStore } from '../stores/records'
 import { curveMarkers, fmtSince, statsLine } from '../ui/curve'
+import { EXERCISE_LABEL } from '../ui/exerciseLabel'
 import { toLocalInput } from '../ui/localTime'
 import type { Trend } from '../engine/types'
 import CurveChart from '../components/CurveChart.vue'
@@ -15,7 +16,6 @@ import PageHeader from '../components/ui/PageHeader.vue'
 import TrendPicker from '../components/TrendPicker.vue'
 
 const MIN = 60_000
-const KIND_LABEL = { walk: '走路', jog: '慢跑' } as const
 
 const profile = useProfileStore()
 const records = useRecordsStore()
@@ -80,7 +80,7 @@ const from = computed(() => now.value - TIMELINE.pastMin * MIN)
 const to = computed(() => now.value + TIMELINE.futureMin * MIN)
 const exerciseSpans = computed(() => records.exercises
   .filter(e => e.time + e.durationMin * MIN >= from.value && e.time <= to.value)
-  .map(e => ({ from: e.time, to: e.time + e.durationMin * MIN, label: KIND_LABEL[e.kind] })))
+  .map(e => ({ from: e.time, to: e.time + e.durationMin * MIN, label: EXERCISE_LABEL[e.kind] })))
 const markers = computed(() => curveMarkers(records.doses, records.meals, profile.catalog, from.value, to.value))
 
 const estText = computed(() => {

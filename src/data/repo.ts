@@ -2,6 +2,7 @@ import type { EpochMs } from '../engine/types'
 import type { AppDB } from './db'
 import { INSULINS } from '../engine/insulins'
 import { validateCurve } from '../engine/insulinCurve'
+import { EXERCISE } from '../engine/exercise'
 import type { CurveModel } from '../engine/types'
 import {
   SCHEMA_VERSION,
@@ -50,7 +51,7 @@ const isTargets = (x: unknown) =>
 const isDoseRecord = (x: unknown): x is DoseRecord =>
   isObj(x) && isStr(x.id) && isNum(x.time) && isInsulinId(x.insulinId) && isNum(x.units)
   && isOneOf(x.role, ['bolus', 'basal']) && isOneOf(x.source, ['trial', 'manual'])
-const isExerciseKind = (x: unknown) => isOneOf(x, ['walk', 'jog'])
+const isExerciseKind = (x: unknown) => isOneOf(x, Object.keys(EXERCISE.during))
 const isExerciseRecord = (x: unknown): x is ExerciseRecord =>
   isObj(x) && isStr(x.id) && isNum(x.time) && isExerciseKind(x.kind)
   && isNum(x.durationMin) && (x.durationMin as number) >= 5 && (x.durationMin as number) <= 180

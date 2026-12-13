@@ -16,7 +16,7 @@ const props = defineProps<{
 const emit = defineEmits<{ change: [EatValue | undefined] }>()
 
 const init = props.initial
-const mode = ref<'food' | 'grams'>(init && 'items' in init ? 'food' : 'grams')
+const mode = ref<'food' | 'grams'>(init && 'grams' in init ? 'grams' : 'food') // 默认选食物；改按克数记的那餐才打开填克数
 const picked = ref<Item[]>(init && 'items' in init ? init.items : [])
 const gramsText = ref(init && 'grams' in init ? String(init.grams) : '')
 

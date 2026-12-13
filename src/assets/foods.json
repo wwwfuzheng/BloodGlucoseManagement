@@ -1174,6 +1174,40 @@
     "source": "按常见做法估算：每份生料 鸡蛋 50 g（1 个，去壳）、温水 100 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/978.html 鸡蛋（均值） 2.8 g/100 g）"
   },
   {
+    "id": "boiled-egg",
+    "name": "煮鸡蛋",
+    "unit": "份",
+    "portionDesc": "1 人份，约 50 克（1 个鸡蛋，去壳）",
+    "carbsPerPortion": 1.4,
+    "absorptionMin": 180,
+    "builtin": true,
+    "category": "菜",
+    "aliases": [
+      "鸡蛋",
+      "白煮蛋",
+      "水煮蛋",
+      "煮蛋"
+    ],
+    "source": "按常见做法估算：每份生料 鸡蛋 50 g（1 个，去壳）、食用油 0 g（清水煮熟）；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/978.html 鸡蛋（均值） 2.8 g/100 g）"
+  },
+  {
+    "id": "fried-egg",
+    "name": "煎鸡蛋",
+    "unit": "份",
+    "portionDesc": "1 人份，约 55 克（1 个鸡蛋，少量油）",
+    "carbsPerPortion": 1.4,
+    "absorptionMin": 180,
+    "builtin": true,
+    "category": "菜",
+    "aliases": [
+      "鸡蛋",
+      "煎蛋",
+      "荷包蛋",
+      "太阳蛋"
+    ],
+    "source": "按常见做法估算：每份生料 鸡蛋 50 g（1 个，去壳）、食用油约 5 g；原料碳水来自中国食物成分表（nlc.chinanutri.cn/fq/foodinfo/978.html 鸡蛋（均值） 2.8 g/100 g）"
+  },
+  {
     "id": "cabbage-tofu-stew",
     "name": "白菜炖豆腐",
     "unit": "份",

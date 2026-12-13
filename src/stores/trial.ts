@@ -7,6 +7,7 @@ import { formatHHmm } from '../engine/time'
 import { habitDoseFor } from '../engine/params'
 import { INSULINS } from '../engine/insulins'
 import { mealFromItems } from '../data/foods'
+import { EXERCISE_LABEL } from '../ui/exerciseLabel'
 import { newId, useRepository } from '../data/repo'
 import type { BgReading, DoseRecord, ExerciseRecord, Food, MealRecord, TrialRecord } from '../data/schema'
 import { useProfileStore } from './profile'
@@ -18,7 +19,6 @@ const HOUR = 3_600_000
 export const BG_STALE_MS = 15 * MIN
 const plain = <T>(x: T): T => JSON.parse(JSON.stringify(toRaw(x))) as T
 
-const KIND_LABEL: Record<ExerciseKind, '走路' | '慢跑'> = { walk: '走路', jog: '慢跑' }
 /** 已记录的运动里，计入预测的：结束不到 15 小时（含还没结束的） */
 const EXERCISE_WINDOW_MS = 15 * HOUR
 const exerciseEnd = (e: { time: EpochMs; durationMin: number }): EpochMs => e.time + e.durationMin * MIN
@@ -107,15 +107,15 @@ export const useTrialStore = defineStore('trial', {
     exerciseNames(): string[] {
       const p = this.plannedExercise
       return [
-        ...(p ? [`这次${KIND_LABEL[p.kind]} ${p.durationMin} 分钟`] : []),
-        ...this.countedExercises.map(e => `${formatHHmm(e.time)} ${KIND_LABEL[e.kind]} ${e.durationMin} 分钟`),
+        ...(p ? [`这次${EXERCISE_LABEL[p.kind]} ${p.durationMin} 分钟`] : []),
+        ...this.countedExercises.map(e => `${formatHHmm(e.time)} ${EXERCISE_LABEL[e.kind]} ${e.durationMin} 分钟`),
       ]
     },
-    exerciseSpans(): { from: EpochMs; to: EpochMs; label: '走路' | '慢跑' }[] {
+    exerciseSpans(): { from: EpochMs; to: EpochMs; label: string }[] {
       const p = this.plannedExercise
       return [
-        ...(p ? [{ from: p.from, to: p.to, label: KIND_LABEL[p.kind] }] : []),
-        ...this.countedExercises.map(e => ({ from: e.time, to: exerciseEnd(e), label: KIND_LABEL[e.kind] })),
+        ...(p ? [{ from: p.from, to: p.to, label: EXERCISE_LABEL[p.kind] }] : []),
+        ...this.countedExercises.map(e => ({ from: e.time, to: exerciseEnd(e), label: EXERCISE_LABEL[e.kind] })),
       ]
     },
     /** 交给 summarizePlan 的运动参数（单一来源）；recent = 15 小时内记过运动（含正在进行、还没开始的） */

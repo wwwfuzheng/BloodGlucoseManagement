@@ -31,6 +31,8 @@
   --van-primary-color: var(--c-primary);
   --van-step-active-color: var(--c-primary);
   --van-step-finish-line-color: var(--c-primary);
+  /* iOS 点进字号小于 16px 的输入框会把整页放大，所以输入框一律 16px */
+  --van-stepper-input-font-size: 16px;
   font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Helvetica Neue', Arial, sans-serif;
   font-size: 16px;
   line-height: 1.5;
@@ -38,6 +40,7 @@
   background: var(--c-bg);
 }
 * { box-sizing: border-box; }
+.van-field__control, input, select, textarea { font-size: 16px; }
 html, body { margin: 0; min-height: 100%; }
 #app { min-height: 100vh; }
 /* 带 placeholder 时 class 落在外层占位 div 上，真正固定在底部的是里面的 .van-tabbar */

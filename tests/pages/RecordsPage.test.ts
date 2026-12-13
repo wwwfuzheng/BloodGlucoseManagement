@@ -89,6 +89,8 @@ describe('RecordsPage', () => {
 
     await btn(w, '补记')!.trigger('click')
     await btn(w, '吃东西')!.trigger('click')
+    expect(w.find('.f-carbs').exists()).toBe(false) // 默认选食物
+    await w.findAll('.seg button').find(b => b.text() === '填克数')!.trigger('click')
     await w.find('.f-carbs').setValue('40')
     await btn(w, '保存')!.trigger('click')
     // save + reload go through IndexedDB: wait for the row itself (a fixed delay flakes under full-suite load)
@@ -142,6 +144,13 @@ describe('RecordsPage', () => {
     await btn(w, '保存')!.trigger('click')
     await vi.waitFor(() => expect(w.text()).toContain('12:00 走路 45 分钟'), { timeout: 5000 })
     expect((await useRepository().listExercises(0, NOW + 1e9))[0]).toMatchObject({ kind: 'walk', durationMin: 45, source: 'manual' })
+
+    await w.find('.record-row').trigger('click')
+    expect(w.findAll('.ex-kinds button').map(b => b.text())).toEqual(['走路', '慢跑', '擦地', '椭圆机'])
+    await btn(w, '椭圆机')!.trigger('click')
+    await btn(w, '保存')!.trigger('click')
+    await vi.waitFor(() => expect(w.text()).toContain('12:00 椭圆机 45 分钟'), { timeout: 5000 })
+    expect((await useRepository().listExercises(0, NOW + 1e9))[0]).toMatchObject({ kind: 'elliptical', durationMin: 45 })
 
     await w.find('.record-row').trigger('click')
     await w.find('.f-duration').setValue('abc')

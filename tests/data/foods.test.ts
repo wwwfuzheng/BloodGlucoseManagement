@@ -124,6 +124,15 @@ describe('foods', () => {
     for (const id of ['rock-sugar', 'starch-tbsp', 'tomato-paste', 'ketchup', 'sweet-bean-sauce', 'dark-soy-sauce'])
       expect(BUILTIN_FOODS.find(f => f.id === id)?.category, id).toBe('调料')
   })
+  it('boiled and fried eggs are there and found by 鸡蛋', () => {
+    for (const [id, name] of [['boiled-egg', '煮鸡蛋'], ['fried-egg', '煎鸡蛋']] as const) {
+      const f = BUILTIN_FOODS.find(x => x.id === id)!
+      expect(f.name).toBe(name)
+      expect(f.carbsPerPortion).toBe(1.4)
+      expect(f.aliases).toContain('鸡蛋')
+      expect(f.rich).toBeUndefined()
+    }
+  })
   it('sweet dishes carry the sugar hint', () => {
     for (const id of ['sweet-sour-ribs', 'yuxiang-pork', 'braised-pork-belly', 'cola-chicken-wings', 'braised-fish']) {
       const d = BUILTIN_FOODS.find(f => f.id === id)

@@ -21,6 +21,8 @@ import WarningList from '../components/WarningList.vue'
 import Banners from '../components/Banners.vue'
 import { isIosBrowser } from '../platform'
 import { toLocalInput } from '../ui/localTime'
+import { EXERCISE_KINDS, EXERCISE_LABEL } from '../ui/exerciseLabel'
+import type { ExerciseKind } from '../engine/types'
 
 const profile = useProfileStore()
 const records = useRecordsStore()
@@ -28,7 +30,7 @@ const trial = useTrialStore()
 
 const bgText = ref('')
 const carbsText = ref('')
-const mealMode = ref<'food' | 'grams'>('grams')
+const mealMode = ref<'food' | 'grams'>('food')
 const chartTab = ref<'bg' | 'insulin'>('bg')
 const iosBrowser = isIosBrowser() // iOS Safari 与主屏幕应用的数据是两份
 const loadFailed = ref(false) // 历史读取失败：不给建议、不能记录
@@ -167,7 +169,6 @@ function settleSheet(c: NoFoodChoice) {
 }
 
 // 运动块
-const KIND_LABEL = { walk: '走路', jog: '慢跑' } as const
 const OFFSETS = [{ v: 0, t: '现在' }, { v: 30, t: '30 分后' }, { v: 60, t: '1 小时后' }] as const
 const DURATIONS = [15, 30, 45, 60]
 const exercise = computed(() => trial.form.exercise)
@@ -175,7 +176,7 @@ const fmtTime = (t: number) => {
   const d = new Date(t)
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
-function pickExercise(kind: 'walk' | 'jog' | undefined) {
+function pickExercise(kind: ExerciseKind | undefined) {
   if (!kind) return trial.setExercise(undefined)
   const cur = trial.form.exercise
   trial.setExercise({ kind, durationMin: cur?.durationMin ?? 30, offsetMin: cur?.offsetMin ?? 0 })
@@ -354,14 +355,16 @@ const deviation = computed(() => {
     <!-- 当前低血糖时整页拦截，不出现任何运动内容 -->
     <section v-if="result.status !== 'blocked'" class="card exercise">
       <div v-for="e in trial.recentExercises" :key="e.id" class="row logged">
-        <span class="logged-text">已记：{{ fmtTime(e.time) }} {{ KIND_LABEL[e.kind] }} {{ e.durationMin }} 分钟（已算进预测）</span>
+        <span class="logged-text">已记：{{ fmtTime(e.time) }} {{ EXERCISE_LABEL[e.kind] }} {{ e.durationMin }} 分钟（已算进预测）</span>
         <button type="button" class="link" @click="removeExercise(e.id)">没去，删掉</button>
       </div>
       <div class="row"><span class="lbl">准备运动</span>
         <div class="seg">
           <button type="button" :class="{ on: !exercise }" @click="pickExercise(undefined)">不运动</button>
-          <button type="button" :class="{ on: exercise?.kind === 'walk' }" @click="pickExercise('walk')">走路</button>
-          <button type="button" :class="{ on: exercise?.kind === 'jog' }" @click="pickExercise('jog')">慢跑</button>
+          <button
+            v-for="k in EXERCISE_KINDS" :key="k.kind" type="button" :class="{ on: exercise?.kind === k.kind }"
+            @click="pickExercise(k.kind)"
+          >{{ k.label }}</button>
         </div>
       </div>
       <template v-if="exercise">
@@ -389,7 +392,7 @@ const deviation = computed(() => {
           </div>
         </div>
         <div v-if="trial.exerciseOverlap" class="hint overlap">
-          和已记录的 {{ fmtTime(trial.exerciseOverlap.time) }} {{ KIND_LABEL[trial.exerciseOverlap.kind] }}时间重叠，会算两次
+          和已记录的 {{ fmtTime(trial.exerciseOverlap.time) }} {{ EXERCISE_LABEL[trial.exerciseOverlap.kind] }}时间重叠，会算两次
         </div>
       </template>
     </section>
@@ -471,7 +474,7 @@ const deviation = computed(() => {
 .dose-row { flex-wrap: nowrap; } /* 375px 宽时剂量和「单位」保持一行 */
 .dose-row .lbl { white-space: nowrap; }
 .dose-row .van-stepper { flex: none; }
-.select { flex: 1 1 0; min-width: 0; min-height: 44px; border: 1px solid var(--c-border); border-radius: 8px; background: var(--c-card); font-size: 15px; padding: 0 6px; }
+.select { flex: 1 1 0; min-width: 0; min-height: 44px; border: 1px solid var(--c-border); border-radius: 8px; background: var(--c-card); font-size: 16px; padding: 0 6px; }
 .unit { color: var(--c-text-2); white-space: nowrap; }
 .logged { justify-content: space-between; flex-wrap: nowrap; }
 .logged-text { font-size: 14px; color: var(--c-text-2); min-width: 0; }

@@ -46,7 +46,9 @@ async function fillBg(w: Awaited<ReturnType<typeof setup>>['wrapper'], v: string
   await flushPromises()
 }
 async function fillCarbs(w: Awaited<ReturnType<typeof setup>>['wrapper'], v: string) {
-  const input = w.findAll('input').find(i => i.attributes('placeholder') === '克，可不填')!
+  const grams = () => w.findAll('input').find(i => i.attributes('placeholder') === '克，可不填')
+  if (!grams()) { await w.findAll('.seg button').find(b => b.text() === '填克数')!.trigger('click'); await flushPromises() }
+  const input = grams()!
   await input.setValue(v)
   await flushPromises()
 }
@@ -477,7 +479,8 @@ describe('TrialPage', () => {
       await flushPromises()
       expect(trial.form.carbs).toBeUndefined()
       expect(trial.suggestedCarbs).toBeUndefined()
-      expect(wrapper.findAll('input').find(i => i.attributes('placeholder') === '克，可不填')!.element.value).toBe('')
+      // 没切到填克数，也没填克数
+      expect(wrapper.findAll('input').find(i => i.attributes('placeholder') === '克，可不填')).toBeUndefined()
       expect(dialog.show).not.toHaveBeenCalled()
       expect(await useRepository().listTrials()).toHaveLength(0)
     })
@@ -513,6 +516,23 @@ describe('TrialPage', () => {
       await btn(wrapper, '不运动')!.trigger('click')
       expect(rowLabels(wrapper)).not.toContain('多长时间')
       expect(useTrialStore().form.exercise).toBeUndefined()
+    })
+
+    it('offers 擦地 and 椭圆机 too', async () => {
+      const { wrapper } = await setup()
+      expect(wrapper.findAll('.exercise .seg').at(0)!.findAll('button').map(b => b.text()))
+        .toEqual(['不运动', '走路', '慢跑', '擦地', '椭圆机'])
+      await btn(wrapper, '擦地')!.trigger('click')
+      expect(useTrialStore().form.exercise).toEqual({ kind: 'mop', durationMin: 30, offsetMin: 0 })
+      await btn(wrapper, '椭圆机')!.trigger('click')
+      expect(useTrialStore().form.exercise).toEqual({ kind: 'elliptical', durationMin: 30, offsetMin: 0 })
+    })
+
+    it('the meal block opens on 选食物', async () => {
+      const { wrapper } = await setup()
+      const seg = wrapper.findAll('.seg button').find(b => b.text() === '选食物')!
+      expect(seg.classes()).toContain('on')
+      expect(wrapper.findAll('input').find(i => i.attributes('placeholder') === '克，可不填')).toBeUndefined()
     })
 
     it('duration presets, offsets and an emptied stepper never put NaN into the store', async () => {

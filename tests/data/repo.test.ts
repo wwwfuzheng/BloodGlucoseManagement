@@ -211,6 +211,12 @@ describe('DexieRepository', () => {
   })
   describe('exercises', () => {
     const ex = (id: string, time = 1000): ExerciseRecord => ({ id, time, kind: 'walk', durationMin: 30, source: 'manual' })
+    it('accepts every exercise kind in a backup', async () => {
+      const repo = freshRepo()
+      const kinds = ['walk', 'jog', 'mop', 'elliptical'] as const
+      await repo.importAll({ ...full, exercises: kinds.map((kind, i) => ({ ...ex(`k${i}`, 1000 + i), kind })) }, 'replace')
+      expect((await repo.listExercises(0, Infinity)).map(e => e.kind)).toEqual([...kinds])
+    })
     it('saves, lists by time range and deletes exercises', async () => {
       const repo = freshRepo()
       await repo.saveExercise(ex('c', 3000)); await repo.saveExercise(ex('a', 1000)); await repo.saveExercise(ex('b', 2000))

@@ -3,9 +3,15 @@ import { activity } from './insulinCurve'
 
 const MIN = 60000
 
-/** 运动让胰岛素「更有效」的倍率系数：期间 / 结束后（每 60 分钟，时长封顶 postCapMin），回落时间常数 decayMin */
+/**
+ * 运动让胰岛素「更有效」的倍率系数：期间 / 结束后（每 60 分钟，时长封顶 postCapMin），回落时间常数 decayMin。
+ * 擦地、椭圆机按强度（MET，Compendium of Physical Activities）在走路（约 3.5）和慢跑（约 7）之间线性取：
+ * 擦地约 3.5，和走路一样；椭圆机中等强度约 5。
+ */
 export const EXERCISE = {
-  during: { walk: 0.5, jog: 1.0 }, post: { walk: 0.1, jog: 0.2 }, postCapMin: 90, decayMin: 600, maxBoost: 2.0,
+  during: { walk: 0.5, jog: 1.0, mop: 0.5, elliptical: 0.7 },
+  post: { walk: 0.1, jog: 0.2, mop: 0.1, elliptical: 0.15 },
+  postCapMin: 90, decayMin: 600, maxBoost: 2.0,
 } as const
 export const EXERCISE_SCALE = { low: 0.5, normal: 1.0, high: 1.5 } as const
 export type ExerciseEffectLevel = keyof typeof EXERCISE_SCALE

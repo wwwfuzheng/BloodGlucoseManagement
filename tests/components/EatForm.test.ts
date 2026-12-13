@@ -18,6 +18,7 @@ const seg = (w: ReturnType<typeof mk>, t: string) => w.findAll('.seg button').fi
 describe('EatForm', () => {
   it('grams mode emits manual item with the given absorption', async () => {
     const w = mk({ gramsAbsorptionMin: 60 })
+    await seg(w, '填克数').trigger('click')
     await w.find('.f-carbs').setValue('15')
     expect(last(w)).toEqual({ items: [{ name: '手动记录', portions: 1, carbs: 15 }], totalCarbs: 15, absorptionMin: 60 })
     await w.find('.f-carbs').setValue('')
@@ -25,6 +26,7 @@ describe('EatForm', () => {
   })
   it('defaults grams absorption to 180', async () => {
     const w = mk()
+    await seg(w, '填克数').trigger('click')
     await w.find('.f-carbs').setValue('20')
     expect(last(w)!.absorptionMin).toBe(180)
   })
@@ -53,6 +55,13 @@ describe('EatForm', () => {
     const hidden = mk({ quick, hideTotal: true, initial: { items: [{ food: cola, portions: 1 }] } })
     expect(hidden.text()).not.toContain('克碳水')
     expect(last(hidden)!.totalCarbs).toBe(35.3)
+  })
+  it('opens on 选食物 when there is nothing to edit', async () => {
+    const w = mk()
+    expect(w.find('.f-carbs').exists()).toBe(false)
+    expect(w.find('.van-search').exists()).toBe(true)
+    expect(seg(w, '选食物').classes()).toContain('on')
+    expect(last(w)).toBeUndefined()
   })
   it('mode can default to food via initial empty items', async () => {
     const w = mk({ initial: { items: [] } })

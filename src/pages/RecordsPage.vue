@@ -17,6 +17,7 @@ import { daySummary, type SummaryItem } from '../ui/daySummary'
 import { shortInsulinName } from '../ui/insulinLabel'
 import { buildOccasions, type Occasion, type Single } from '../ui/occasions'
 import { toLocalInput } from '../ui/localTime'
+import { EXERCISE_KINDS, EXERCISE_LABEL } from '../ui/exerciseLabel'
 
 type Kind = 'dose' | 'meal' | 'exercise' | 'bg'
 type Row =
@@ -102,8 +103,7 @@ const mealText = (m: MealRecord) => {
   const names = m.items.map(i => i.name).join('、')
   return `${m.totalCarbs} 克${names ? `（${names}）` : ''}`
 }
-const EX_NAME: Record<ExerciseRecord['kind'], string> = { walk: '走路', jog: '慢跑' }
-const exerciseText = (e: ExerciseRecord) => `${EX_NAME[e.kind]} ${e.durationMin} 分钟`
+const exerciseText = (e: ExerciseRecord) => `${EXERCISE_LABEL[e.kind]} ${e.durationMin} 分钟`
 const bgText2 = (b: BgReading) => `${b.value.toFixed(1)} mmol/L${b.trend ? ' ' + (TREND_LABEL[b.trend] ?? '') : ''}`
 interface Part { key: Kind; text: string; row: Row }
 function partsOf(o: Occasion): Part[] {
@@ -343,8 +343,10 @@ async function remove(r: Row): Promise<boolean> {
         <template v-else-if="kind === 'exercise'">
           <div class="line">方式
             <span class="ex-kinds">
-              <button type="button" class="ex-walk" :class="{ on: exKind === 'walk' }" @click="exKind = 'walk'">走路</button>
-              <button type="button" class="ex-jog" :class="{ on: exKind === 'jog' }" @click="exKind = 'jog'">慢跑</button>
+              <button
+                v-for="k in EXERCISE_KINDS" :key="k.kind" type="button" :class="['ex-' + k.kind, { on: exKind === k.kind }]"
+                @click="exKind = k.kind"
+              >{{ k.label }}</button>
             </span>
           </div>
           <label class="line">时长<span class="field"><input v-model="durationText" class="f-duration" inputmode="numeric"><span class="suffix">分钟</span></span></label>

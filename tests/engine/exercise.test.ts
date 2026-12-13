@@ -34,6 +34,16 @@ describe('exercise', () => {
     expect(diff([ev('walk', 30, 60)], 90, bolus6)).toBeCloseTo(-3.62, 1); expect(diff([ev('walk', 30, 60)], 180, bolus6)).toBeCloseTo(-4.50, 1); expect(diff([ev('walk', 30, 60)], 360, bolus6)).toBeCloseTo(-5.16, 1)
     expect(diff([ev('jog', 60, 45)], 105, bolus6)).toBeCloseTo(-5.63, 1); expect(diff([ev('jog', 60, 45)], 180, bolus6)).toBeCloseTo(-6.71, 1); expect(diff([ev('jog', 60, 45)], 360, bolus6)).toBeCloseTo(-7.72, 1)
   })
+  it('mopping counts like walking; the elliptical sits between walking and jogging', () => {
+    for (const t of [NOW + 10 * MIN, NOW + 30 * MIN, NOW + 200 * MIN]) {
+      expect(exerciseBoost([ev('mop', 0, 30)], 1, t)).toBeCloseTo(exerciseBoost([ev('walk', 0, 30)], 1, t), 9)
+    }
+    expect(exerciseBoost([ev('elliptical', 0, 30)], 1, NOW + 10 * MIN)).toBeCloseTo(0.7, 9)
+    expect(exerciseBoost([ev('elliptical', 0, 30)], 1, NOW + 30 * MIN)).toBeCloseTo(0.075, 9)
+    const walk = diff([ev('walk', 30, 30)], 120, bolus6), jog = diff([ev('jog', 30, 30)], 120, bolus6)
+    const ell = diff([ev('elliptical', 30, 30)], 120, bolus6)
+    expect(ell).toBeLessThan(walk); expect(ell).toBeGreaterThan(jog)
+  })
   it('scale 0.5 / 1.5', () => {
     expect(diff([ev('jog', 0, 30)], 120, {}, 0.5)).toBeCloseTo(-0.67, 1)
     expect(diff([ev('jog', 0, 30)], 120, {}, 1.5)).toBeCloseTo(-2.00, 1)
