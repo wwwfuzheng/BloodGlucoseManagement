@@ -54,7 +54,7 @@ async function openSheet(w: Wrapper) {
 describe('CurvePage', () => {
   it('no reading in 24 h → empty-state copy, insulin chart shown', async () => {
     const { wrapper } = await setup()
-    expect(wrapper.text()).toContain('最近 24 小时没有血糖记录。点「订正血糖」，填一个动态血糖仪的读数就能开始推算')
+    expect(wrapper.text()).toContain('最近 24 小时没有血糖。导入血糖仪数据，或点「订正血糖」填一个读数，就能开始推算')
     expect(wrapper.findComponent({ name: 'InsulinChart' }).exists()).toBe(true)
   })
   it('estimate card from the latest reading', async () => {
@@ -71,7 +71,7 @@ describe('CurvePage', () => {
   it('over 4 h → greyed with the stale hint', async () => {
     const { wrapper } = await setup({ beforeMount: () => saveBg(NOW - 300 * MIN, 7.5) })
     expect(wrapper.find('.est-value').classes()).toContain('stale')
-    expect(wrapper.text()).toContain('隔得越久越不准，看一下动态血糖仪并订正')
+    expect(wrapper.text()).toContain('隔得越久越不准，导入血糖仪数据或订正一下')
   })
   it('estimate under the safe low → low class and hint', async () => {
     const { wrapper } = await setup({ beforeMount: () => saveBg(NOW - 5 * MIN, 4.4) })
@@ -91,12 +91,48 @@ describe('CurvePage', () => {
     const { wrapper } = await setup({ beforeMount: async () => { await saveBg(NOW - 360 * MIN, 8); await saveBg(NOW - 180 * MIN, 6) } })
     expect(wrapper.text()).toContain('最近 24 小时对比 1 次：')
   })
+  describe('CGM', () => {
+    const cgmPts = (n: number) => Array.from({ length: n }, (_, i) => ({ time: NOW - (18 - i) * MIN, value: Math.round((6 + 0.08 * i) * 100) / 100 }))
+    it('latest CGM reading drives the estimate card', async () => {
+      const { wrapper } = await setup({
+        beforeMount: async () => { await saveBg(NOW - 200 * MIN, 7); await useRepository().putCgm(cgmPts(16)) },
+      })
+      expect(wrapper.text()).toContain('按 11:57 血糖仪的 7.2（上升）推算，已过 3 分钟')
+    })
+    it('CGM comparisons show under 和血糖仪比', async () => {
+      const { wrapper } = await setup({
+        beforeMount: async () => { await saveBg(NOW - 200 * MIN, 7); await useRepository().putCgm([{ time: NOW - 140 * MIN, value: 8 }]) },
+      })
+      const card = wrapper.find('.stats')
+      expect(card.text()).toContain('和血糖仪比（最近 24 小时）')
+      expect(card.text()).toContain('1 小时后（1 次）')
+      expect(card.find('.cgm-stats-title').exists()).toBe(true)
+      expect(card.findAll('.cgm-stats-line').length).toBeGreaterThan(0)
+    })
+    it('CGM read failure keeps the page working', async () => {
+      const { wrapper } = await setup({
+        beforeMount: async () => {
+          await saveBg(NOW - 60 * MIN, 7)
+          vi.spyOn(useRepository(), 'listCgm').mockRejectedValue(new Error('boom'))
+        },
+      })
+      expect(wrapper.find('.est-value').exists()).toBe(true)
+      expect(wrapper.text()).not.toContain('读取记录失败')
+    })
+    it('CurveChart gets the CGM points', async () => {
+      const pts = cgmPts(16)
+      const { wrapper } = await setup({
+        beforeMount: async () => { await saveBg(NOW - 60 * MIN, 7); await useRepository().putCgm(pts) },
+      })
+      expect(wrapper.findComponent(CurveChart).props().cgm).toEqual(pts)
+    })
+  })
   it('does not show the empty state or estimate before loading finishes', async () => {
     const { wrapper } = await setup({ noFlush: true })
-    expect(wrapper.text()).not.toContain('最近 24 小时没有血糖记录')
+    expect(wrapper.text()).not.toContain('最近 24 小时没有血糖')
     expect(wrapper.find('.est-value').exists()).toBe(false)
     await flushPromises()
-    expect(wrapper.text()).toContain('最近 24 小时没有血糖记录')
+    expect(wrapper.text()).toContain('最近 24 小时没有血糖。导入')
   })
   it('load failure → error text, no estimate card', async () => {
     const { wrapper } = await setup({
@@ -109,7 +145,7 @@ describe('CurvePage', () => {
     const { wrapper } = await setup({ beforeMount: () => saveBg(NOW - 300 * MIN, 4.4) })
     const cls = wrapper.find('.est-value').classes()
     expect(cls).toContain('stale'); expect(cls).toContain('low')
-    expect(wrapper.text()).toContain('隔得越久越不准，看一下动态血糖仪并订正')
+    expect(wrapper.text()).toContain('隔得越久越不准，导入血糖仪数据或订正一下')
     expect(wrapper.text()).toContain('估计偏低，看一下动态血糖仪')
   })
   it('no reading: insulin tab by default, BG tab shows the placeholder', async () => {

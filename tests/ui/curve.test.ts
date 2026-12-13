@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cgmImportText, curveMarkers, fmtError, fmtSince, statsLine } from '../../src/ui/curve'
+import { cgmImportText, cgmStatsLines, curveMarkers, fmtError, fmtSince, statsLine } from '../../src/ui/curve'
 import { INSULINS } from '../../src/engine/insulins'
 import type { InsulinId } from '../../src/engine/types'
 
@@ -42,6 +42,10 @@ describe('curve helpers', () => {
     expect(statsLine({ count: 3, meanError: -0.62, mae: 1.14 })).toBe('最近 24 小时对比 3 次：预测平均比实际高 0.6，平均相差 1.1')
     expect(statsLine({ count: 1, meanError: 1.04, mae: 1.04 })).toBe('最近 24 小时对比 1 次：预测平均比实际低 1.0，平均相差 1.0')
     expect(statsLine({ count: 2, meanError: 0.2, mae: 0.9 })).toBe('最近 24 小时对比 2 次：预测和实际差不多，平均相差 0.9')
+  })
+  it('cgmStatsLines', () => {
+    expect(cgmStatsLines([{ horizonMin: 60, count: 5, meanError: -0.4, mae: 0.8 }, { horizonMin: 180, count: 3, meanError: 0.1, mae: 0.6 }]))
+      .toEqual(['1 小时后（5 次）：预测平均比实际高 0.4，平均相差 0.8', '3 小时后（3 次）：预测和实际差不多，平均相差 0.6'])
   })
   it('cgmImportText', () => {
     const from = new Date(2026, 11, 12, 9, 5).getTime(), to = new Date(2026, 11, 13, 14, 30).getTime()

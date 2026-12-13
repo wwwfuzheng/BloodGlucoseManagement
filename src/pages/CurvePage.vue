@@ -4,9 +4,10 @@ import { showFailToast, showSuccessToast } from 'vant'
 import { useRepository } from '../data/repo'
 import { buildTimeline, TIMELINE } from '../engine/timeline'
 import { formatHHmm } from '../engine/time'
+import { useCgmStore } from '../stores/cgm'
 import { useProfileStore } from '../stores/profile'
 import { useRecordsStore } from '../stores/records'
-import { curveMarkers, fmtSince, statsLine } from '../ui/curve'
+import { cgmStatsLines, curveMarkers, fmtSince, statsLine, TREND_WORD } from '../ui/curve'
 import { EXERCISE_LABEL } from '../ui/exerciseLabel'
 import { toLocalInput } from '../ui/localTime'
 import type { Trend } from '../engine/types'
@@ -19,6 +20,7 @@ const MIN = 60_000
 
 const profile = useProfileStore()
 const records = useRecordsStore()
+const cgm = useCgmStore()
 
 const now = ref(Date.now())
 const basalDismissedOn = ref<string | undefined>(undefined)
@@ -40,6 +42,11 @@ async function reload() {
     loadFailed.value = false
   } catch {
     loadFailed.value = true
+  }
+  try {
+    await cgm.load(now.value)
+  } catch {
+    // 血糖仪数据读不到就只按记录推算，cgm.points 保持原样
   }
 }
 const onVisible = () => {
@@ -71,11 +78,13 @@ const timeline = computed(() => {
     catalog: profile.catalog,
     doses: records.history.doses, meals: records.history.meals, exercises: records.history.exercises,
     exerciseScale: profile.exerciseScale,
+    cgm: cgm.points,
     basalHabit: p.basalHabit, basalDismissedOn: basalDismissedOn.value,
   })
 })
 const current = computed(() => timeline.value?.current)
 const stats = computed(() => timeline.value?.stats)
+const cgmStats = computed(() => timeline.value?.cgmStats)
 const from = computed(() => now.value - TIMELINE.pastMin * MIN)
 const to = computed(() => now.value + TIMELINE.futureMin * MIN)
 const exerciseSpans = computed(() => records.exercises
@@ -139,11 +148,12 @@ const activeTab = computed(() => chartTab.value ?? (current.value ? 'bg' : 'insu
       <section class="card estimate">
         <template v-if="current">
           <div class="est-value" :class="{ stale: isStale, low: isLow }">{{ estText }}</div>
-          <div class="est-from">按 {{ formatHHmm(current.anchor.time) }} 的 {{ current.anchor.value.toFixed(1) }} 推算，已过 {{ fmtSince(current.sinceMin) }}</div>
-          <div v-if="isStale" class="est-note">隔得越久越不准，看一下动态血糖仪并订正</div>
+          <div v-if="current.anchor.cgm" class="est-from">按 {{ formatHHmm(current.anchor.time) }} 血糖仪的 {{ current.anchor.value.toFixed(1) }}（{{ TREND_WORD[current.anchor.trend ?? 'flat'] }}）推算，已过 {{ fmtSince(current.sinceMin) }}</div>
+          <div v-else class="est-from">按 {{ formatHHmm(current.anchor.time) }} 的 {{ current.anchor.value.toFixed(1) }} 推算，已过 {{ fmtSince(current.sinceMin) }}</div>
+          <div v-if="isStale" class="est-note">隔得越久越不准，导入血糖仪数据或订正一下</div>
           <div v-if="isLow" class="est-note low-note">估计偏低，看一下动态血糖仪</div>
         </template>
-        <div v-else class="est-empty">最近 24 小时没有血糖记录。点「订正血糖」，填一个动态血糖仪的读数就能开始推算</div>
+        <div v-else class="est-empty">最近 24 小时没有血糖。导入血糖仪数据，或点「订正血糖」填一个读数，就能开始推算</div>
         <van-button type="primary" size="small" class="correct-btn" @click="openCorrect">订正血糖</van-button>
       </section>
 
@@ -155,14 +165,20 @@ const activeTab = computed(() => chartTab.value ?? (current.value ? 'bg' : 'insu
         <template v-if="activeTab === 'bg'">
           <CurveChart
             v-if="current" :segments="timeline.segments" :now="now" :from="from" :to="to"
-            :targets="profile.targets" :exercises="exerciseSpans" :markers="markers"
+            :targets="profile.targets" :exercises="exerciseSpans" :markers="markers" :cgm="cgm.points"
           />
           <div v-else class="empty">还没有可推算的血糖</div>
         </template>
         <InsulinChart v-else :series="timeline.insulinSeries" :now="now" />
       </section>
 
-      <section v-if="stats" class="card stats">{{ statsLine(stats) }}</section>
+      <section v-if="stats || cgmStats" class="card stats">
+        <div v-if="stats">{{ statsLine(stats) }}</div>
+        <template v-if="cgmStats">
+          <div class="cgm-stats-title">和血糖仪比（最近 24 小时）</div>
+          <div v-for="line in cgmStatsLines(cgmStats)" :key="line" class="cgm-stats-line">{{ line }}</div>
+        </template>
+      </section>
     </template>
     <section v-else-if="loaded" class="card"><div class="error">读取设置失败，请到「设置」里看一下系数，或稍后再试</div></section>
 
@@ -190,6 +206,8 @@ const activeTab = computed(() => chartTab.value ?? (current.value ? 'bg' : 'insu
 .correct-btn { margin-top: 10px; min-height: 44px; }
 .empty { padding: 24px 0; text-align: center; color: var(--c-text-2); }
 .stats { font-size: 14px; color: var(--c-text); }
+.cgm-stats-title { margin-top: 8px; font-weight: 600; }
+.cgm-stats-line { margin-top: 2px; color: var(--c-text-2); }
 .error { color: var(--c-text-2); }
 .correct-body { padding: 16px 16px calc(12px + env(safe-area-inset-bottom)); }
 .correct-body h3 { margin: 0 0 8px; font-size: 18px; font-weight: 600; color: var(--c-text); }

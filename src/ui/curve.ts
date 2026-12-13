@@ -1,5 +1,6 @@
-import type { EpochMs, InsulinCatalog, InsulinId } from '../engine/types'
+import type { EpochMs, InsulinCatalog, InsulinId, Trend } from '../engine/types'
 import { formatHHmm } from '../engine/time'
+import type { CgmHorizonStat } from '../engine/timeline'
 import type { CgmImportResult } from '../stores/cgm'
 import { shortInsulinName } from './insulinLabel'
 
@@ -48,12 +49,25 @@ export function fmtSince(min: number): string {
   return m % 60 === 0 ? `${h} 小时` : `${h} 小时 ${m % 60} 分`
 }
 
+export const TREND_WORD: Record<Trend, string> = {
+  upFast: '快升', up: '上升', flat: '平稳', down: '下降', downFast: '快降',
+}
+
+/** 对比摘要的前半句：误差 = 实际 − 预测，正数说明预测偏低 */
+function errorHead(meanError: number): string {
+  const x = Math.abs(meanError).toFixed(1)
+  return Math.abs(meanError) < 0.3 ? '预测和实际差不多'
+    : meanError > 0 ? `预测平均比实际低 ${x}` : `预测平均比实际高 ${x}`
+}
+
 /** 推算与动态血糖仪的对比摘要 */
 export function statsLine(s: { count: number; meanError: number; mae: number }): string {
-  const x = Math.abs(s.meanError).toFixed(1)
-  const head = Math.abs(s.meanError) < 0.3 ? '预测和实际差不多'
-    : s.meanError > 0 ? `预测平均比实际低 ${x}` : `预测平均比实际高 ${x}`
-  return `最近 24 小时对比 ${s.count} 次：${head}，平均相差 ${s.mae.toFixed(1)}`
+  return `最近 24 小时对比 ${s.count} 次：${errorHead(s.meanError)}，平均相差 ${s.mae.toFixed(1)}`
+}
+
+/** 和血糖仪读数的 1/2/3 小时对比，每个时间点一行 */
+export function cgmStatsLines(stats: CgmHorizonStat[]): string[] {
+  return stats.map(s => `${s.horizonMin / 60} 小时后（${s.count} 次）：${errorHead(s.meanError)}，平均相差 ${s.mae.toFixed(1)}`)
 }
 
 const pad2 = (n: number) => String(n).padStart(2, '0')
