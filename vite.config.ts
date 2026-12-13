@@ -11,7 +11,7 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       manifest: {
-        name: '血糖试算', short_name: '血糖试算', lang: 'zh-CN', display: 'standalone', start_url: './',
+        name: '血糖试算', short_name: '血糖试算', lang: 'zh-CN', display: 'standalone', start_url: './index.html',
         theme_color: '#1989fa', background_color: '#ffffff',
         icons: [
           { src: 'icon-192.png', sizes: '192x192', type: 'image/png' },
