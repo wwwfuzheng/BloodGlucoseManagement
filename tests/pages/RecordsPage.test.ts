@@ -207,7 +207,7 @@ describe('RecordsPage', () => {
     expect(w.text()).toContain('7.2 mmol/L')
     await btn(w, '删除')!.trigger('click')
     await settle()
-    expect(dialog.show).toHaveBeenLastCalledWith({ message: '确定删除这条记录吗？' })
+    expect(dialog.show).toHaveBeenLastCalledWith(expect.objectContaining({ title: '删除这条记录？', message: '09:00 7.2 mmol/L' }))
     expect(w.text()).not.toContain('7.2 mmol/L')
     expect(await useRepository().listBg(0, NOW + 1e9)).toHaveLength(0)
   })
@@ -334,10 +334,36 @@ describe('RecordsPage', () => {
     expect((w.find('.f-units').element as HTMLInputElement).value).toBe('5')
     await w.find('.form-delete').trigger('click')
     await settle()
-    expect(dialog.show).toHaveBeenLastCalledWith({ message: '确定删除这条记录吗？' })
+    expect(dialog.show).toHaveBeenLastCalledWith(expect.objectContaining({ title: '删除这条记录？', message: '13:09 门冬 5 单位' }))
     expect(await useRepository().listDoses(0, NOW + 1e9)).toHaveLength(0)
     expect(w.find('.occasion').text()).not.toContain('门冬')
     expect(w.find('.occasion').text()).toContain('40 克')
+  })
+
+  it('every item in a card has its own 删除 that removes only that record', async () => {
+    const pinia = await setup()
+    await seedOccasion()
+    const w = await mountPage(pinia)
+    const lines = () => w.findAll('.occasion .item-line')
+    expect(lines().map(l => l.find('.item-delete').text())).toEqual(['删除', '删除', '删除'])
+    const mealLine = lines().find(l => l.find('.item-meal').exists())!
+    await mealLine.find('.item-delete').trigger('click')
+    await settle()
+    expect(dialog.show).toHaveBeenLastCalledWith(expect.objectContaining({ message: '13:39 40 克碳水（米饭）' }))
+    await vi.waitFor(async () => expect(await useRepository().listMeals(0, NOW + 1e9)).toHaveLength(0), { timeout: 5000 })
+    expect(await useRepository().listDoses(0, NOW + 1e9)).toHaveLength(1)
+    expect(await useRepository().listBg(0, NOW + 1e9)).toHaveLength(1)
+    await vi.waitFor(() => expect(lines()).toHaveLength(2), { timeout: 5000 })
+    expect(w.find('.occasion').text()).not.toContain('米饭')
+  })
+
+  it('a single row shows 删除 next to it', async () => {
+    const pinia = await setup()
+    await useRepository().saveDose({ id: 'd1', time: at(5, 8, 5), insulinId: 'aspart', units: 6, role: 'bolus', source: 'manual' })
+    const w = await mountPage(pinia)
+    const card = w.find('.single-card')
+    expect(card.find('.record-row').text()).toContain('08:05 门冬 6 单位')
+    expect(card.find('.item-delete').text()).toBe('删除')
   })
 
   it('hides an occasion whose records are all gone, and its review reading', async () => {

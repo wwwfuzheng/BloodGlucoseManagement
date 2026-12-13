@@ -263,7 +263,7 @@ async function save() {
 
 async function remove(r: Row): Promise<boolean> {
   try {
-    await showConfirmDialog({ message: '确定删除这条记录吗？' })
+    await showConfirmDialog({ title: '删除这条记录？', message: label(r), confirmButtonText: '删除', confirmButtonColor: 'var(--c-hypo)' })
   } catch { return false }
   try {
     if (r.kind === 'dose') await records.deleteDose(r.id)
@@ -295,23 +295,25 @@ async function remove(r: Row): Promise<boolean> {
         <div v-if="it.kind === 'occasion'" class="occasion day-card">
           <div class="occ-title">{{ it.slot }} {{ formatHHmm(it.time) }}</div>
           <div class="occ-items">
-            <button v-for="p in partsOf(it)" :key="p.key" type="button" class="occ-item" :class="'item-' + p.key" @click="onRow(p.row)">
-              <span class="badge" :class="'badge-' + p.key">{{ KIND_LABEL[p.key] }}</span><span class="occ-text">{{ p.text }}</span>
-            </button>
+            <div v-for="p in partsOf(it)" :key="p.key" class="item-line">
+              <button type="button" class="occ-item" :class="'item-' + p.key" @click="onRow(p.row)">
+                <span class="badge" :class="'badge-' + p.key">{{ KIND_LABEL[p.key] }}</span><span class="occ-text">{{ p.text }}</span>
+              </button>
+              <button type="button" class="item-delete" :aria-label="'删除 ' + label(p.row)" @click="remove(p.row)">删除</button>
+            </div>
           </div>
           <div v-if="it.review && it.review.actualBg !== undefined" class="occ-review">{{ reviewText(it) }}</div>
           <div v-else-if="it.review?.due" class="occ-review"><van-tag plain type="primary">待复盘</van-tag></div>
         </div>
-        <div v-else class="day-card single-card">
-          <van-swipe-cell>
-            <van-cell class="record-row" :title="label(singleRow(it))" :is-link="!readOnly(singleRow(it))" @click="onRow(singleRow(it))">
-              <template #icon><span class="badge" :class="'badge-' + it.type">{{ KIND_LABEL[it.type] }}</span></template>
-              <template v-if="readOnly(singleRow(it))" #right-icon><van-tag plain type="primary">复盘</van-tag></template>
-            </van-cell>
-            <template v-if="!readOnly(singleRow(it))" #right>
-              <van-button square type="danger" class="delete-btn" text="删除" @click="remove(singleRow(it))" />
-            </template>
-          </van-swipe-cell>
+        <div v-else class="day-card single-card item-line">
+          <button type="button" class="record-row" @click="onRow(singleRow(it))">
+            <span class="badge" :class="'badge-' + it.type">{{ KIND_LABEL[it.type] }}</span><span class="row-text">{{ label(singleRow(it)) }}</span>
+            <van-tag v-if="readOnly(singleRow(it))" plain type="primary" class="ro-tag">复盘</van-tag>
+          </button>
+          <button
+            v-if="!readOnly(singleRow(it))" type="button" class="item-delete" :aria-label="'删除 ' + label(singleRow(it))"
+            @click="remove(singleRow(it))"
+          >删除</button>
         </div>
       </template>
     </section>
@@ -368,12 +370,18 @@ async function remove(r: Row): Promise<boolean> {
 .occasion { padding: 10px 14px; }
 .occ-title { font-size: 14px; font-weight: 600; color: var(--c-text-2); }
 .occ-items { display: flex; flex-direction: column; }
-.occ-item { display: flex; align-items: center; width: 100%; min-height: 44px; padding: 0; border: 0; border-top: 1px solid var(--c-border); background: none; font-size: 15px; color: var(--c-text); text-align: left; }
-.occ-item:first-child { border-top: 0; }
-.occ-text { min-width: 0; }
+/* 每一项一行：左边点了编辑，右边「删除」 */
+.item-line { display: flex; align-items: center; }
+.occ-items .item-line { border-top: 1px solid var(--c-border); }
+.occ-items .item-line:first-child { border-top: 0; }
+.occ-item { flex: 1; min-width: 0; display: flex; align-items: center; min-height: 44px; padding: 0; border: 0; background: none; font-size: 15px; color: var(--c-text); text-align: left; }
+.occ-text, .row-text { min-width: 0; }
+.item-delete { flex: none; min-width: 44px; min-height: 44px; padding: 0 0 0 12px; border: 0; background: none; font-size: 14px; color: var(--c-text-3); }
 .occ-review { padding-bottom: 4px; font-size: 13px; color: var(--c-text-2); }
 .form-delete { margin-top: 8px; min-height: 44px; }
-.record-row { min-height: 48px; align-items: center; font-size: 15px; color: var(--c-text); }
+.single-card { padding: 0 14px; }
+.record-row { flex: 1; min-width: 0; display: flex; align-items: center; min-height: 48px; padding: 0; border: 0; background: none; font-size: 15px; color: var(--c-text); text-align: left; }
+.ro-tag { margin-left: auto; }
 .badge { align-self: center; margin-right: 8px; padding: 1px 8px; border-radius: 10px; font-size: 12px; white-space: nowrap; }
 .badge-dose { background: var(--c-primary-bg); color: var(--c-primary-text); }
 .badge-meal { background: var(--c-low-bg); color: var(--c-low-text); }
@@ -394,6 +402,5 @@ async function remove(r: Row): Promise<boolean> {
 .field { flex: 1; display: flex; align-items: center; gap: 6px; min-width: 0; }
 .suffix { font-size: 14px; color: var(--c-text-2); white-space: nowrap; }
 .form-error { margin: 8px 0 0; font-size: 14px; color: var(--c-hypo-text); }
-.delete-btn { height: 100%; }
 .save-btn { margin-top: 12px; min-height: 44px; }
 </style>
