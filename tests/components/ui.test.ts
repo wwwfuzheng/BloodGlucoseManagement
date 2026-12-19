@@ -10,6 +10,7 @@ import { createAppRouter } from '../../src/router'
 import App from '../../src/App.vue'
 import PageHeader from '../../src/components/ui/PageHeader.vue'
 import EmptyState from '../../src/components/ui/EmptyState.vue'
+import ActionIcon from '../../src/components/ui/ActionIcon.vue'
 import { freshRepo } from '../helpers'
 
 describe('ui components', () => {
@@ -17,6 +18,18 @@ describe('ui components', () => {
     const w = mount(PageHeader, { props: { title: '记录' }, slots: { default: '<button>补记</button>' } })
     expect(w.find('h1').text()).toBe('记录')
     expect(w.find('button').text()).toBe('补记')
+  })
+  it('ActionIcon draws a hidden line icon for edit and delete', () => {
+    for (const name of ['edit', 'delete'] as const) {
+      const svg = mount(ActionIcon, { props: { name } }).find('svg.action-icon')
+      expect(svg.attributes('aria-hidden')).toBe('true')
+      expect(svg.attributes('stroke')).toBe('currentColor')
+      expect(svg.attributes('width')).toBe('20')
+      expect(svg.findAll('path').length).toBeGreaterThan(0)
+    }
+    const edit = mount(ActionIcon, { props: { name: 'edit' } }).html()
+    const del = mount(ActionIcon, { props: { name: 'delete' } }).html()
+    expect(edit).not.toBe(del)
   })
   it('EmptyState renders title and description', () => {
     const w = mount(EmptyState, { props: { title: '没有数据', desc: '说明' } })
