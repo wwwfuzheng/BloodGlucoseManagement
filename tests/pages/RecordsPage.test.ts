@@ -35,6 +35,7 @@ async function mountPage(pinia: ReturnType<typeof createPinia>) {
 }
 const settle = () => new Promise(r => setTimeout(r, 40)).then(() => flushPromises())
 const btn = (w: ReturnType<typeof mount>, text: string) => w.findAll('button, a').find(b => b.text().trim() === text)
+const byLabel = (w: ReturnType<typeof mount>, label: string) => w.find(`button[aria-label="${label}"]`)
 
 beforeEach(() => { dialog.show.mockReset(); dialog.fail.mockReset(); dialog.toast.mockReset(); dialog.show.mockResolvedValue('confirm'); document.body.innerHTML = '' })
 
@@ -162,7 +163,7 @@ describe('RecordsPage', () => {
     await settle()
     expect(dialog.fail).toHaveBeenLastCalledWith('运动时长应在 5–180 分钟之间')
 
-    await btn(w, '删除')!.trigger('click')
+    await byLabel(w, '删除 12:00 椭圆机 45 分钟').trigger('click')
     await vi.waitFor(async () => expect(await useRepository().listExercises(0, NOW + 1e9)).toHaveLength(0), { timeout: 5000 })
   })
 
@@ -202,10 +203,10 @@ describe('RecordsPage', () => {
     await useRepository().saveBg({ id: 'b1', time: at(5, 9, 0), value: 7.2, source: 'manual' })
     const w = await mountPage(pinia)
     dialog.show.mockRejectedValueOnce('cancel')
-    await btn(w, '删除')!.trigger('click')
+    await byLabel(w, '删除 09:00 7.2 mmol/L').trigger('click')
     await settle()
     expect(w.text()).toContain('7.2 mmol/L')
-    await btn(w, '删除')!.trigger('click')
+    await byLabel(w, '删除 09:00 7.2 mmol/L').trigger('click')
     await settle()
     expect(dialog.show).toHaveBeenLastCalledWith(expect.objectContaining({ title: '删除这条记录？', message: '09:00 7.2 mmol/L' }))
     expect(w.text()).not.toContain('7.2 mmol/L')
@@ -233,7 +234,8 @@ describe('RecordsPage', () => {
     await useRepository().saveBg({ id: 'r1', time: at(5, 9, 0), value: 7.2, source: 'review' })
     const w = await mountPage(pinia)
     expect(w.find('.record-row').text()).toContain('复盘')
-    expect(btn(w, '删除')).toBeUndefined()
+    expect(w.find('.item-edit').exists()).toBe(false)
+    expect(w.find('.item-delete').exists()).toBe(false)
     await w.find('.record-row').trigger('click')
     await settle()
     expect(dialog.toast).toHaveBeenCalledWith('复盘记录请在复盘页查看')
@@ -345,7 +347,8 @@ describe('RecordsPage', () => {
     await seedOccasion()
     const w = await mountPage(pinia)
     const lines = () => w.findAll('.occasion .item-line')
-    expect(lines().map(l => l.find('.item-delete').text())).toEqual(['删除', '删除', '删除'])
+    expect(lines().map(l => l.find('.item-delete').attributes('aria-label'))).toEqual(['删除 13:09 7.5 mmol/L', '删除 13:09 门冬 5 单位', '删除 13:39 40 克碳水（米饭）'])
+    expect(lines().map(l => l.find('.item-edit').attributes('aria-label'))).toEqual(['修改 13:09 7.5 mmol/L', '修改 13:09 门冬 5 单位', '修改 13:39 40 克碳水（米饭）'])
     const mealLine = lines().find(l => l.find('.item-meal').exists())!
     await mealLine.find('.item-delete').trigger('click')
     await settle()
@@ -357,13 +360,32 @@ describe('RecordsPage', () => {
     expect(w.find('.occasion').text()).not.toContain('米饭')
   })
 
-  it('a single row shows 删除 next to it', async () => {
+  it('a single row has 修改 and 删除 icon buttons named after the record', async () => {
     const pinia = await setup()
     await useRepository().saveDose({ id: 'd1', time: at(5, 8, 5), insulinId: 'aspart', units: 6, role: 'bolus', source: 'manual' })
     const w = await mountPage(pinia)
     const card = w.find('.single-card')
     expect(card.find('.record-row').text()).toContain('08:05 门冬 6 单位')
-    expect(card.find('.item-delete').text()).toBe('删除')
+    expect(card.find('.item-edit').attributes('aria-label')).toBe('修改 08:05 门冬 6 单位')
+    expect(card.find('.item-delete').attributes('aria-label')).toBe('删除 08:05 门冬 6 单位')
+    expect(card.find('.item-edit svg.action-icon').exists()).toBe(true)
+    expect(card.find('.item-delete svg.action-icon').exists()).toBe(true)
+    expect(card.find('.item-edit').text()).toBe('')
+    expect(card.find('.item-delete').text()).toBe('')
+    await card.find('.item-edit').trigger('click')
+    expect(w.find('.record-form h3').text()).toBe('编辑记录')
+    expect((w.find('.f-units').element as HTMLInputElement).value).toBe('6')
+  })
+
+  it("a card line's 修改 opens the editor for that line's record", async () => {
+    const pinia = await setup()
+    await seedOccasion()
+    const w = await mountPage(pinia)
+    const mealLine = w.findAll('.occasion .item-line').find(l => l.find('.item-meal').exists())!
+    await mealLine.find('.item-edit').trigger('click')
+    expect(w.find('.record-form h3').text()).toBe('编辑记录')
+    expect(w.find('.f-units').exists()).toBe(false)
+    expect((w.find('.f-carbs').element as HTMLInputElement).value).toBe('40')
   })
 
   it('hides an occasion whose records are all gone, and its review reading', async () => {

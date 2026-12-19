@@ -11,6 +11,7 @@ import { useProfileStore } from '../stores/profile'
 import { useRecordsStore } from '../stores/records'
 import PageHeader from '../components/ui/PageHeader.vue'
 import EmptyState from '../components/ui/EmptyState.vue'
+import ActionIcon from '../components/ui/ActionIcon.vue'
 import EatForm, { type EatValue } from '../components/EatForm.vue'
 import type { Food } from '../data/schema'
 import { daySummary, type SummaryItem } from '../ui/daySummary'
@@ -299,7 +300,8 @@ async function remove(r: Row): Promise<boolean> {
               <button type="button" class="occ-item" :class="'item-' + p.key" @click="onRow(p.row)">
                 <span class="badge" :class="'badge-' + p.key">{{ KIND_LABEL[p.key] }}</span><span class="occ-text">{{ p.text }}</span>
               </button>
-              <button type="button" class="item-delete" :aria-label="'删除 ' + label(p.row)" @click="remove(p.row)">删除</button>
+              <button type="button" class="item-edit" :aria-label="'修改 ' + label(p.row)" @click="openEdit(p.row)"><ActionIcon name="edit" /></button>
+              <button type="button" class="item-delete" :aria-label="'删除 ' + label(p.row)" @click="remove(p.row)"><ActionIcon name="delete" /></button>
             </div>
           </div>
           <div v-if="it.review && it.review.actualBg !== undefined" class="occ-review">{{ reviewText(it) }}</div>
@@ -310,10 +312,14 @@ async function remove(r: Row): Promise<boolean> {
             <span class="badge" :class="'badge-' + it.type">{{ KIND_LABEL[it.type] }}</span><span class="row-text">{{ label(singleRow(it)) }}</span>
             <van-tag v-if="readOnly(singleRow(it))" plain type="primary" class="ro-tag">复盘</van-tag>
           </button>
-          <button
-            v-if="!readOnly(singleRow(it))" type="button" class="item-delete" :aria-label="'删除 ' + label(singleRow(it))"
-            @click="remove(singleRow(it))"
-          >删除</button>
+          <template v-if="!readOnly(singleRow(it))">
+            <button type="button" class="item-edit" :aria-label="'修改 ' + label(singleRow(it))" @click="openEdit(singleRow(it))">
+              <ActionIcon name="edit" />
+            </button>
+            <button type="button" class="item-delete" :aria-label="'删除 ' + label(singleRow(it))" @click="remove(singleRow(it))">
+              <ActionIcon name="delete" />
+            </button>
+          </template>
         </div>
       </template>
     </section>
@@ -370,13 +376,15 @@ async function remove(r: Row): Promise<boolean> {
 .occasion { padding: 10px 14px; }
 .occ-title { font-size: 14px; font-weight: 600; color: var(--c-text-2); }
 .occ-items { display: flex; flex-direction: column; }
-/* 每一项一行：左边点了编辑，右边「删除」 */
+/* 每一项一行：左边文字（点了也是修改），右边修改、删除两个图标 */
 .item-line { display: flex; align-items: center; }
 .occ-items .item-line { border-top: 1px solid var(--c-border); }
 .occ-items .item-line:first-child { border-top: 0; }
 .occ-item { flex: 1; min-width: 0; display: flex; align-items: center; min-height: 44px; padding: 0; border: 0; background: none; font-size: 15px; color: var(--c-text); text-align: left; }
 .occ-text, .row-text { min-width: 0; }
-.item-delete { flex: none; min-width: 44px; min-height: 44px; padding: 0 0 0 12px; border: 0; background: none; font-size: 14px; color: var(--c-text-3); }
+.item-edit, .item-delete { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; color: var(--c-text-3); }
+.item-edit { margin-left: 8px; }
+.item-delete { margin-left: 4px; margin-right: -10px; }
 .occ-review { padding-bottom: 4px; font-size: 13px; color: var(--c-text-2); }
 .form-delete { margin-top: 8px; min-height: 44px; }
 .single-card { padding: 0 14px; }
