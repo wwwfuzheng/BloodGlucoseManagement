@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// 记录页每一行右边的小图标：修改（铅笔）、删除（垃圾桶）。画法和 TabIcon 一样
-defineProps<{ name: 'edit' | 'delete' }>()
+// 小线条图标：修改（铅笔）、删除（垃圾桶）用在记录页每一行右边，加号用在选食物的「加入」上。画法和 TabIcon 一样
+defineProps<{ name: 'edit' | 'delete' | 'add' }>()
 </script>
 
 <template>
@@ -9,6 +9,9 @@ defineProps<{ name: 'edit' | 'delete' }>()
     <template v-if="name === 'edit'">
       <path d="M15.5 4.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4L15.5 4.5z" />
       <path d="M13.5 6.5l3 3" />
+    </template>
+    <template v-else-if="name === 'add'">
+      <path d="M12 5v14M5 12h14" />
     </template>
     <template v-else>
       <path d="M4 7h16" />

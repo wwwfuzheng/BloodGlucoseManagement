@@ -19,17 +19,17 @@ describe('ui components', () => {
     expect(w.find('h1').text()).toBe('记录')
     expect(w.find('button').text()).toBe('补记')
   })
-  it('ActionIcon draws a hidden line icon for edit and delete', () => {
-    for (const name of ['edit', 'delete'] as const) {
+  it('ActionIcon draws a hidden line icon for edit, delete and add', () => {
+    const names = ['edit', 'delete', 'add'] as const
+    for (const name of names) {
       const svg = mount(ActionIcon, { props: { name } }).find('svg.action-icon')
       expect(svg.attributes('aria-hidden')).toBe('true')
       expect(svg.attributes('stroke')).toBe('currentColor')
       expect(svg.attributes('width')).toBe('20')
       expect(svg.findAll('path').length).toBeGreaterThan(0)
     }
-    const edit = mount(ActionIcon, { props: { name: 'edit' } }).html()
-    const del = mount(ActionIcon, { props: { name: 'delete' } }).html()
-    expect(edit).not.toBe(del)
+    const html = names.map(name => mount(ActionIcon, { props: { name } }).html())
+    expect(new Set(html).size).toBe(3)
   })
   it('EmptyState renders title and description', () => {
     const w = mount(EmptyState, { props: { title: '没有数据', desc: '说明' } })

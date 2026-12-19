@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { Food } from '../data/schema'
+import ActionIcon from './ui/ActionIcon.vue'
 
 interface Item { food: Food; portions: number }
 // quick：搜索框为空时直接列出这些食物（低血糖时不用打字就能点选）
@@ -61,8 +62,11 @@ function remove(index: number) {
         <template v-for="g in groups" :key="g.name">
           <div class="group-head" role="heading" aria-level="3">{{ g.name }}</div>
           <button v-for="f in g.foods" :key="f.id" type="button" class="match" @click="add(f)">
-            {{ f.name }}<small>{{ f.portionDesc }}</small>
-            <small v-if="aliasHit(f)" class="alias-note">含 {{ aliasHit(f) }}</small>
+            <span class="match-main">
+              {{ f.name }}<small>{{ f.portionDesc }}</small>
+              <small v-if="aliasHit(f)" class="alias-note">含 {{ aliasHit(f) }}</small>
+            </span>
+            <span class="add-tag"><ActionIcon name="add" />加入</span>
           </button>
           <div v-if="g.more > 0" class="more">还有 {{ g.more }} 个，输入更具体的名字</div>
         </template>
@@ -87,7 +91,21 @@ function remove(index: number) {
 
 <style scoped>
 .matches { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
-.match { text-align: left; min-height: 44px; padding: 10px 12px; border: 1px solid var(--c-border); border-radius: 8px; background: var(--c-card); color: var(--c-text); font-size: 15px; }
+/* 每条结果整条都是按钮；右边的「＋ 加入」只是让人看出这一条要点 */
+.match {
+  display: flex; align-items: center; gap: 8px; text-align: left; min-height: 44px; padding: 8px 8px 8px 12px;
+  border: 1px solid var(--c-border); border-radius: 8px; background: var(--c-card); color: var(--c-text); font-size: 15px;
+  transition: background-color 120ms, border-color 120ms; -webkit-tap-highlight-color: transparent;
+}
+.match-main { flex: 1; min-width: 0; }
+.add-tag {
+  display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; white-space: nowrap;
+  padding: 4px 10px 4px 8px; border-radius: 999px; background: var(--c-primary-bg); color: var(--c-primary-text);
+  font-size: 14px; font-weight: 500; line-height: 20px; transition: background-color 120ms, color 120ms;
+}
+.add-tag .action-icon { width: 16px; height: 16px; }
+.match:active { border-color: var(--c-primary); background: var(--c-primary-bg); }
+.match:active .add-tag { background: var(--c-primary); color: var(--c-card); }
 .group-head { margin-top: 4px; font-size: 13px; color: var(--c-text-2); }
 .hint { margin-top: 2px; font-size: 13px; color: var(--c-high-text); }
 .more { font-size: 13px; color: var(--c-text-3); padding: 2px 4px; }

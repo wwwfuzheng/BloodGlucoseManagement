@@ -110,6 +110,27 @@ describe('FoodPicker', () => {
     // 不传 quick 时，空搜索框什么都不列
     expect(mount_().find('.match').exists()).toBe(false)
   })
+  it('every search result shows a 加入 tag, and tapping anywhere on the row adds it', async () => {
+    const w = mount_()
+    await w.find('input').setValue('甲')
+    const rows = w.findAll('.match')
+    expect(rows.length).toBe(4)
+    for (const r of rows) {
+      expect(r.element.tagName).toBe('BUTTON')
+      const tag = r.find('.add-tag')
+      expect(tag.text()).toBe('加入')
+      expect(tag.find('svg.action-icon').attributes('aria-hidden')).toBe('true')
+      expect(r.text().endsWith('加入')).toBe(true)
+    }
+    // 点名字那一块（不是右边的标签）也能加入
+    await rows[0].find('.match-main').trigger('click')
+    expect((w.emitted('update:modelValue')![0][0] as { food: Food }[]).map(i => i.food.id)).toEqual(['b'])
+  })
+  it('quick foods also show the 加入 tag', () => {
+    const cola = mk('cola', '可乐', { category: '快速升糖' })
+    const w = mount(FoodPicker, { props: { foods: [cola], quick: [cola], modelValue: [] }, global: { plugins: [Vant] } })
+    expect(w.find('.match .add-tag').text()).toBe('加入')
+  })
   it('picking a quick food again adds a portion', async () => {
     const cola = mk('cola', '可乐', { category: '快速升糖' })
     const w = mount(FoodPicker, { props: { foods: [cola], quick: [cola], modelValue: [{ food: cola, portions: 1 }] }, global: { plugins: [Vant] } })
