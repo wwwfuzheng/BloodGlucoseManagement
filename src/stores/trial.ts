@@ -57,10 +57,15 @@ export const useTrialStore = defineStore('trial', {
     suggestedCarbs: undefined as number | undefined,
   }),
   getters: {
+    /** 选了的食物里份数大于 0 的；减到 0 的留在列表里，但按没吃算（不算碳水、不拖慢吸收、不写进记录） */
+    eatenItems(s): MealItemInput[] {
+      return s.mealItems.filter(i => i.portions > 0)
+    },
     /** 选了食物时，碳水和吸收时间由食物算出；否则用手填克数 */
     effectiveForm(s): TrialForm {
-      if (s.mealItems.length === 0) return s.form
-      const m = mealFromItems(s.mealItems.map(i => ({ food: toRaw(i.food), portions: i.portions })))
+      const items = this.eatenItems
+      if (items.length === 0) return s.form
+      const m = mealFromItems(items.map(i => ({ food: toRaw(i.food), portions: i.portions })))
       return { ...s.form, carbs: m.totalCarbs, absorptionMin: m.absorptionMin }
     },
     context(s): TrialContext | undefined {
@@ -264,8 +269,8 @@ export const useTrialStore = defineStore('trial', {
         }
         let meal: MealRecord | undefined
         if (carbs > 0) {
-          const fromItems = this.mealItems.length > 0
-            ? mealFromItems(this.mealItems.map(i => ({ food: toRaw(i.food), portions: i.portions }))) : undefined
+          const fromItems = this.eatenItems.length > 0
+            ? mealFromItems(this.eatenItems.map(i => ({ food: toRaw(i.food), portions: i.portions }))) : undefined
           meal = {
             id: newId(), time: now + form.mealOffsetMin * MIN,
             items: fromItems

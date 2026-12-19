@@ -40,9 +40,12 @@ function add(food: Food) {
     : [...props.modelValue, { food, portions: 1 }])
   query.value = ''
 }
+// 改数量永远不删整条，减到 0 也留着（按没吃算），要去掉点 ×。
+// 键盘输入时步进器会先给出 ''、'0.' 这类还没打完的值：先不改数量，否则步进器会把框里改成「0.0」，接着打不了字；
+// 离开输入框时步进器自己补成数字（清空的补成 0），那时再更新。
 function setPortions(index: number, v: number | string) {
-  const n = Number(v)
-  if (!(n > 0)) { remove(index); return }
+  const n = typeof v === 'number' ? v : /^\d+(\.\d+)?$/.test(v) ? Number(v) : NaN
+  if (!(n >= 0)) return
   emit('update:modelValue', props.modelValue.map((i, k) => k === index ? { ...i, portions: n } : i))
 }
 function remove(index: number) {

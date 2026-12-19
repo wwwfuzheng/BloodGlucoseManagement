@@ -143,4 +143,46 @@ describe('FoodPicker', () => {
     const w = mount_([{ food: foods[0], portions: 1 }])
     expect(w.find('.picked .portion').text()).toBe('1 份，约 100 克')
   })
+
+  describe('editing the amount never drops the row', () => {
+    type Item = { food: Food; portions: number }
+    // 像页面里的 v-model 一样，把发出的值写回 props
+    const mountLive = (modelValue: Item[]) => {
+      // 步进器挂载时会先发一次 2 → '2.0'（数值不变），那时 w 还没赋值，跳过即可
+      let w: ReturnType<typeof mount_> | undefined
+      w = mount(FoodPicker, {
+        props: { foods, modelValue, 'onUpdate:modelValue': (v: Item[]) => w?.setProps({ modelValue: v }) },
+        global: { plugins: [Vant] },
+      })
+      return w
+    }
+    const current = (w: ReturnType<typeof mountLive>) => w.props('modelValue') as Item[]
+    const stepperInput = (w: ReturnType<typeof mountLive>) => w.find('.picked .van-stepper__input')
+
+    it('clearing the number keeps the row, and leaving the box fills in 0', async () => {
+      const w = mountLive([{ food: foods[0], portions: 2 }])
+      await stepperInput(w).setValue('')
+      expect(current(w)).toHaveLength(1)
+      expect(w.findAll('.picked')).toHaveLength(1)
+      expect((stepperInput(w).element as HTMLInputElement).value).toBe('') // 还在输入时不抢着改成 0，可以直接打新数字
+      await stepperInput(w).trigger('blur')
+      expect(current(w)).toEqual([{ food: foods[0], portions: 0 }])
+      expect((stepperInput(w).element as HTMLInputElement).value).toBe('0.0')
+    })
+
+    it('typing a new number after clearing works, including 0.5', async () => {
+      const w = mountLive([{ food: foods[0], portions: 2 }])
+      for (const text of ['', '0', '0.', '0.5']) await stepperInput(w).setValue(text)
+      expect(current(w)).toEqual([{ food: foods[0], portions: 0.5 }])
+      expect((stepperInput(w).element as HTMLInputElement).value).toBe('0.5')
+    })
+
+    it('the minus button stops at 0 and keeps the row; only × removes it', async () => {
+      const w = mountLive([{ food: foods[0], portions: 0.5 }])
+      await w.find('.picked .van-stepper__minus').trigger('click')
+      expect(current(w)).toEqual([{ food: foods[0], portions: 0 }])
+      await w.find('.picked .del').trigger('click')
+      expect(current(w)).toEqual([])
+    })
+  })
 })

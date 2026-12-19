@@ -97,7 +97,7 @@ const effCarbs = computed(() => trial.effectiveForm.carbs)
 const carbsKnown = computed(() => effCarbs.value !== undefined && Number.isFinite(effCarbs.value) && effCarbs.value > 0)
 const slowCue = computed(() => {
   if (mealMode.value !== 'food') return ''
-  const rich = trial.mealItems.filter(i => i.food.rich)
+  const rich = trial.eatenItems.filter(i => i.food.rich)
   if (!rich.length) return ''
   const names = rich.slice(0, 2).map(i => i.food.name).join('、') + (rich.length > 2 ? '等' : '')
   const h = Math.round(trial.effectiveForm.absorptionMin / 60 * 10) / 10

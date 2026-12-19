@@ -116,6 +116,28 @@ describe('trial store', () => {
     expect(trial.mealItems).toHaveLength(0)
   })
 
+  it('a food set to 0 portions counts as not eaten: no slow-meal effect, not recorded', async () => {
+    const rice = BUILTIN_FOODS.find(f => f.id === 'rice')!
+    const pork = BUILTIN_FOODS.find(f => f.id === 'braised-pork-belly')!
+    expect(pork.rich).toBe(true)
+    trial.mealItems = [{ food: rice, portions: 1 }, { food: pork, portions: 0 }]
+    trial.form = { ...trial.form, bg: 7, units: 6 }
+    expect(trial.eatenItems.map(i => i.food.id)).toEqual(['rice'])
+    expect(trial.effectiveForm).toMatchObject({ carbs: rice.carbsPerPortion, absorptionMin: rice.absorptionMin })
+    await trial.confirm(NOW)
+    const meal = (await useRepository().listMeals(0, Infinity))[0]!
+    expect(meal.items.map(i => i.foodId)).toEqual(['rice'])
+  })
+
+  it('when every picked food is at 0 portions, nothing is eaten', async () => {
+    const rice = BUILTIN_FOODS.find(f => f.id === 'rice')!
+    trial.mealItems = [{ food: rice, portions: 0 }]
+    trial.form = { ...trial.form, bg: 7, units: 6 }
+    expect(trial.effectiveForm.carbs).toBeUndefined()
+    await trial.confirm(NOW)
+    expect(await useRepository().listMeals(0, Infinity)).toHaveLength(0)
+  })
+
   it('does nothing when not ok (needBg / blocked)', async () => {
     expect(await trial.confirm(NOW)).toBeUndefined()
     trial.form = { ...trial.form, bg: 3.5 }
