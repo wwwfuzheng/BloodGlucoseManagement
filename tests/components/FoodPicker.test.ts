@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import Vant from 'vant'
 import FoodPicker from '../../src/components/FoodPicker.vue'
@@ -125,6 +125,23 @@ describe('FoodPicker', () => {
     // 点名字那一块（不是右边的标签）也能加入
     await rows[0].find('.match-main').trigger('click')
     expect((w.emitted('update:modelValue')![0][0] as { food: Food }[]).map(i => i.food.id)).toEqual(['b'])
+  })
+  it('listens for touchstart on the picker so iOS shows the pressed colour', () => {
+    // iOS 只有元素或祖先上有 touchstart 监听时才应用 :active；试算页的选食物不在弹窗里，得自己加
+    // happy-dom 的元素用的是它自己的 EventTarget，不是 Node 的全局 EventTarget：从元素的原型链上找
+    let proto = Object.getPrototypeOf(document.createElement('div'))
+    while (!Object.prototype.hasOwnProperty.call(proto, 'addEventListener')) proto = Object.getPrototypeOf(proto)
+    const spy = vi.spyOn(proto, 'addEventListener')
+    try {
+      const w = mount_()
+      const root = w.find('.food-picker').element
+      // 测试库自己会在根元素上挂所有事件（不带选项）来记录 emitted，所以要找带 passive 的那个（passive 不挡滚动）
+      const ours = spy.mock.calls.filter(([type, , opts], i) =>
+        type === 'touchstart' && spy.mock.contexts[i] === root && (opts as AddEventListenerOptions | undefined)?.passive === true)
+      expect(ours).toHaveLength(1)
+    } finally {
+      spy.mockRestore()
+    }
   })
   it('quick foods also show the 加入 tag', () => {
     const cola = mk('cola', '可乐', { category: '快速升糖' })

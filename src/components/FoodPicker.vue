@@ -49,13 +49,15 @@ function setPortions(index: number, v: number | string) {
   if (!(n >= 0)) return
   emit('update:modelValue', props.modelValue.map((i, k) => k === index ? { ...i, portions: n } : i))
 }
+// iOS 只有元素或祖先上有 touchstart 监听时才应用 :active。试算页的选食物不在弹窗里，挂个空监听，按下时的变色在 iPhone 上才出得来
+function noop() {}
 function remove(index: number) {
   emit('update:modelValue', props.modelValue.filter((_, k) => k !== index))
 }
 </script>
 
 <template>
-  <div class="food-picker">
+  <div class="food-picker" @touchstart.passive="noop">
     <van-search v-model="query" placeholder="搜索食物，如 米饭" shape="round" :clearable="true" />
     <template v-for="sec in sections" :key="sec">
       <div v-if="sec === 'matches' && groups.length" class="matches">
