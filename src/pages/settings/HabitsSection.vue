@@ -95,7 +95,7 @@ onMounted(() => {
     </van-radio-group>
     <h3>运动</h3>
     <div class="seg">
-      <button v-for="l in levels" :key="l.id" type="button" :class="{ on: exerciseLevel === l.id }" @click="setLevel(l.id)">{{ l.label }}</button>
+      <button v-for="l in levels" :key="l.id" type="button" :class="{ on: exerciseLevel === l.id }" :aria-pressed="exerciseLevel === l.id" @click="setLevel(l.id)">{{ l.label }}</button>
     </div>
     <p class="hint">运动后实际血糖总比预测低，就选偏大；总比预测高，就选偏小。</p>
     <van-button class="save" type="primary" block @click="saveHabits">保存用药与习惯</van-button>
@@ -105,9 +105,6 @@ onMounted(() => {
 <style scoped>
 .opt { padding: 10px 0; font-size: 16px; }
 .save { margin-top: 12px; }
-.seg { display: flex; border: 1px solid var(--c-primary); border-radius: 8px; overflow: hidden; margin: 4px 0 8px; }
-.seg button { flex: 1; min-height: 44px; border: 0; background: var(--c-card); color: var(--c-primary); padding: 0 12px; font-size: 14px; }
-.seg button.on { background: var(--c-primary); color: var(--c-card); }
-.hint { margin: 0; font-size: 13px; color: var(--c-text-2); }
-h3 { margin: 12px 0 4px; font-size: 15px; }
+.hint { margin: 0; font-size: 16px; color: var(--c-text-2); }
+h3 { margin: 16px 0 8px; font-size: 18px; }
 </style>

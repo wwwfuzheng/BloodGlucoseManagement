@@ -20,7 +20,7 @@ function exerciseMarkAreas(exercises: ExerciseSpan[], x0: EpochMs | undefined, x
   return x0 === undefined || x1 === undefined ? [] : exercises
     .filter(e => e.to > x0 && e.from < x1)
     .map(e => [
-      { xAxis: Math.max(e.from, x0), name: e.label, itemStyle: { color: COLORS.exerciseFill }, label: { show: true, position: 'insideTop', distance: 16, fontSize: 11, color: COLORS.text2 } },
+      { xAxis: Math.max(e.from, x0), name: e.label, itemStyle: { color: COLORS.exerciseFill }, label: { show: true, position: 'insideTop', distance: 16, fontSize: 14, color: COLORS.text2 } },
       { xAxis: Math.min(e.to, x1) },
     ])
 }
@@ -36,7 +36,7 @@ function safeLowLine(targets: Targets) {
   return {
     yAxis: targets.safeLow,
     lineStyle: { color: COLORS.low, type: 'dashed' },
-    label: { formatter: `安全下限 ${targets.safeLow.toFixed(1)}`, position: 'insideStartTop', fontSize: 11, color: COLORS.lowText },
+    label: { formatter: `安全下限 ${targets.safeLow.toFixed(1)}`, position: 'insideStartTop', fontSize: 14, color: COLORS.lowText },
   }
 }
 
@@ -51,7 +51,7 @@ export function bgChartOption(
   const yMax = Math.ceil(Math.max(targets.high, ...points.map(p => p.bg)) + 1)
   return {
     animation: false,
-    grid: { left: 44, right: 14, top: 30, bottom: 28 },
+    grid: { left: 40, right: 20, top: 48, bottom: 28 },
     tooltip: {
       trigger: 'axis',
       confine: true,
@@ -60,8 +60,8 @@ export function bgChartOption(
         return `${formatHHmm(p[0].value[0])}　预计 ${label(raw)}`
       },
     },
-    xAxis: { type: 'time', axisLabel: { formatter: (v: number) => formatHHmm(v), hideOverlap: true }, splitLine: { show: false } },
-    yAxis: { type: 'value', name: 'mmol/L', nameTextStyle: { fontSize: 11 }, min: yMin, max: yMax, splitLine: { lineStyle: { type: 'dashed' } } },
+    xAxis: { type: 'time', splitNumber: 4, axisLabel: { fontSize: 14, formatter: (v: number) => formatHHmm(v), hideOverlap: true }, splitLine: { show: false } },
+    yAxis: { type: 'value', axisLabel: { fontSize: 14 }, name: 'mmol/L', nameGap: 30, nameTextStyle: { fontSize: 14 }, min: yMin, max: yMax, splitLine: { lineStyle: { type: 'dashed' } } },
     series: [{
       type: 'line', showSymbol: false, smooth: true, smoothMonotone: 'x', lineStyle: { width: 2.5, color: COLORS.primary },
       data: points.map(p => [p.t, Math.round(shown(p.bg) * 100) / 100]),
@@ -79,14 +79,14 @@ export function bgChartOption(
           {
             xAxis: points[0]?.t,
             lineStyle: { color: COLORS.text3, type: 'solid' },
-            label: { formatter: '现在', position: 'end', fontSize: 11, color: COLORS.text2 },
+            label: { formatter: '现在', position: 'end', fontSize: 14, color: COLORS.text2 },
           },
         ],
       },
       markPoint: {
         silent: true, symbolSize: 44,
         data: [{ coord: [min.t, minShown], value: label(min.bg), itemStyle: { color: min.bg < targets.hypo ? COLORS.hypo : COLORS.primary } }],
-        label: { fontSize: 11 },
+        label: { fontSize: 14 },
       },
     }],
   }
@@ -108,8 +108,8 @@ export function insulinChartOption(series: Row[], plannedSeries: Row[] | undefin
   })
   return {
     animation: false,
-    grid: { left: 44, right: 14, top: 34, bottom: 52 },
-    legend: { bottom: 0, icon: 'roundRect', itemWidth: 14, textStyle: { fontSize: 12 } },
+    grid: { left: 40, right: 20, top: 48, bottom: 56 },
+    legend: { bottom: 0, icon: 'roundRect', itemWidth: 14, textStyle: { fontSize: 14 } },
     tooltip: {
       trigger: 'axis',
       confine: true,
@@ -120,15 +120,15 @@ export function insulinChartOption(series: Row[], plannedSeries: Row[] | undefin
         return `${formatHHmm(items[0].value[0])}　${parts.length ? parts.join('　') : '无'}`
       },
     },
-    xAxis: { type: 'time', axisLabel: { formatter: (v: number) => formatHHmm(v), hideOverlap: true }, splitLine: { show: false } },
-    yAxis: { type: 'value', name: '单位/小时', nameTextStyle: { fontSize: 11 }, splitLine: { lineStyle: { type: 'dashed' } } },
+    xAxis: { type: 'time', splitNumber: 4, axisLabel: { fontSize: 14, formatter: (v: number) => formatHHmm(v), hideOverlap: true }, splitLine: { show: false } },
+    yAxis: { type: 'value', axisLabel: { fontSize: 14 }, name: '单位/小时', nameGap: 30, nameTextStyle: { fontSize: 14 }, splitLine: { lineStyle: { type: 'dashed' } } },
     series: [
       area('长效', COLORS.insulinBasal, series.map(p => p.basalUph)),
       {
         ...area('短效', COLORS.insulinBolus, series.map(p => p.bolusUph)),
         markLine: {
           silent: true, symbol: 'none', lineStyle: { color: COLORS.text3, type: 'solid' },
-          label: { formatter: '现在', position: 'end', fontSize: 11, color: COLORS.text2 }, data: [{ xAxis: now }],
+          label: { formatter: '现在', position: 'end', fontSize: 14, color: COLORS.text2 }, data: [{ xAxis: now }],
         },
       },
       ...(plannedSeries ? [area('计划中的这一针', COLORS.insulinBolus, extra, true)] : []),
@@ -136,9 +136,9 @@ export function insulinChartOption(series: Row[], plannedSeries: Row[] | undefin
   }
 }
 
-// 事件标签：字号 10，两排；挨得近的放到上面一排，两排都放不下才交给 hideOverlap 藏掉
-const MARKER_FONT = 10
-const MARKER_ROW_DISTANCE = [2, 16] as const
+// 事件标签：两排；挨得近的放到上面一排，两排都放不下才交给 hideOverlap 藏掉
+const MARKER_FONT = 14
+const MARKER_ROW_DISTANCE = [2, 20] as const
 // 手机竖屏（375 宽）时绘图区约 250px；屏幕更宽时只会错开得保守一点
 const MARKER_PLOT_PX = 250
 const MARKER_GAP_PX = 6
@@ -230,7 +230,7 @@ export function curveChartOption(a: {
         {
           xAxis: now,
           lineStyle: { color: COLORS.text3, type: 'solid' },
-          label: { formatter: '现在', position: 'end', fontSize: 11, color: COLORS.text2 },
+          label: { formatter: '现在', position: 'end', fontSize: 14, color: COLORS.text2 },
         },
       ],
     },
@@ -251,7 +251,7 @@ export function curveChartOption(a: {
     name: '实测', type: 'scatter', symbolSize: 9, itemStyle: { color: COLORS.measured },
     data: anchorData,
     label: {
-      show: true, position: 'top', fontSize: 11, color: COLORS.text2,
+      show: true, position: 'top', fontSize: 14, color: COLORS.text2,
       formatter: (p: { dataIndex: number }) => {
         const n = prevLabeled(anchorSeg[p.dataIndex] ?? -1)
         return n ? fmtError(n.error) : ''
@@ -319,11 +319,11 @@ export function curveChartOption(a: {
 
   return {
     animation: false,
-    grid: { left: 44, right: 14, top: 30, bottom: cgmPts.length ? 48 : 28 },
+    grid: { left: 40, right: 20, top: 30, bottom: cgmPts.length ? 48 : 28 },
     ...(cgmPts.length ? {
       legend: {
         bottom: 0, data: ['血糖仪', '推算', '实测'], selectedMode: false, icon: 'roundRect', itemWidth: 14,
-        textStyle: { fontSize: 12 }, formatter: (n: string) => (n === '实测' ? '记的血糖' : n),
+        textStyle: { fontSize: 14 }, formatter: (n: string) => (n === '实测' ? '记的血糖' : n),
       },
     } : {}),
     tooltip: {
@@ -331,8 +331,8 @@ export function curveChartOption(a: {
       confine: true,
       formatter: tooltipFormatter,
     },
-    xAxis: { type: 'time', min: from, max: to, axisLabel: { formatter: (v: number) => formatHHmm(v), hideOverlap: true }, splitLine: { show: false } },
-    yAxis: { type: 'value', name: 'mmol/L', nameTextStyle: { fontSize: 11 }, min: yMin, max: yMax, splitLine: { lineStyle: { type: 'dashed' } } },
+    xAxis: { type: 'time', min: from, max: to, axisLabel: { fontSize: 14, formatter: (v: number) => formatHHmm(v), hideOverlap: true }, splitLine: { show: false } },
+    yAxis: { type: 'value', axisLabel: { fontSize: 14 }, name: 'mmol/L', nameTextStyle: { fontSize: 14 }, min: yMin, max: yMax, splitLine: { lineStyle: { type: 'dashed' } } },
     series: [...lineSeries, ...cgmSeries, anchorSeries, markerSeries],
   }
 }

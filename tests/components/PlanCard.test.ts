@@ -7,6 +7,7 @@ import type { PlanSummary } from '../../src/ui/planSummary'
 
 const base: PlanSummary = {
   exerciseLine: '',
+  adjustmentHints: { carbs: '剂量不变，碳水参考约 70–80 克', units: '饭量不变，短效参考约 4–5 单位' },
   level: 'low', title: '可能偏低', stats: '预测最低 4.2（14:44）· 最高 7.8（13:05）',
   adjustments: [{ kind: 'carbs', value: 75, label: '改为吃 75 克' }, { kind: 'units', value: 5, label: '改打 5 单位' }],
   inRange: ['✓ 剂量在参考范围内（4–5 单位）'], portion: '≈ 2 碗米饭', notes: ['餐后可能偏高，可换慢一点的食物或提前打针'], alerts: [],
@@ -17,6 +18,11 @@ describe('PlanCard', () => {
   it('renders title, stats, adjustments, portion, notes and disclaimer', () => {
     const w = mountCard(base)
     const t = w.text()
+    const choices = w.findAll('.choice')
+    expect(choices[0]!.text()).toContain('碳水参考约 70–80 克')
+    expect(choices[0]!.text()).toContain('≈ 2 碗米饭')
+    expect(choices[1]!.text()).toContain('短效参考约 4–5 单位')
+    expect(choices[1]!.text()).not.toContain('米饭')
     for (const x of ['可能偏低', '预测最低 4.2', '怎么调', '改为吃 75 克', '改打 5 单位', '≈ 2 碗米饭', '✓ 剂量在参考范围内', '餐后可能偏高，可换慢一点', '预测仅供参考，不能替代医生建议'])
       expect(t).toContain(x)
   })

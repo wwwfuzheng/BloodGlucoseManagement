@@ -224,3 +224,12 @@ describe('FoodPicker', () => {
     })
   })
 })
+
+it('搜索没有结果时说明如何重试，换词后消失', async () => {
+  const w = mount_()
+  await w.get('input').setValue('找不到的食物')
+  expect(w.text()).toContain('没找到')
+  await w.get('input').setValue('甲')
+  expect(w.text()).not.toContain('没找到')
+  expect(w.find('.match').exists()).toBe(true)
+})

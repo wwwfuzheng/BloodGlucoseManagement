@@ -1,12 +1,18 @@
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, getActivePinia, setActivePinia } from 'pinia'
 import Vant from 'vant'
 import { setRepository, useRepository } from '../../src/data/repo'
 import { buildBackup } from '../../src/data/backup'
 import { createAppRouter } from '../../src/router'
 import { useProfileStore } from '../../src/stores/profile'
+import { useRecordsStore } from '../../src/stores/records'
+import { useCgmStore } from '../../src/stores/cgm'
+import { useTrialStore } from '../../src/stores/trial'
+import { useCalibrateStore } from '../../src/stores/calibrate'
+import { useLocalDataStore } from '../../src/stores/localData'
+import App from '../../src/App.vue'
 import SettingsPage from '../../src/pages/SettingsPage.vue'
 import { DISCLAIMER } from '../../src/copy'
 import { readFileSync } from 'node:fs'
@@ -18,7 +24,9 @@ vi.mock('vant', async (orig) => ({
   showConfirmDialog: ui.confirm, showFailToast: ui.fail, showSuccessToast: ui.success, showDialog: ui.dialog,
 }))
 
-async function setup() {
+const NOW = new Date(2026, 11, 22, 15).getTime()
+
+async function setup(withHistory = false) {
   setRepository(freshRepo())
   const pinia = createPinia()
   setActivePinia(pinia)
@@ -28,7 +36,24 @@ async function setup() {
     bolusInsulinId: 'aspart', basalHabit: { insulinId: 'glargineU300', times: ['08:00'], unitsPerDose: 20 },
     bolusHabit: { breakfast: 6, lunch: 6, dinner: 8 }, penStep: 1,
   }, 1000)
-  const w = mount(SettingsPage, { global: { plugins: [pinia, router, Vant] } })
+  if (withHistory) {
+    const repo = useRepository()
+    await repo.saveDose(dose('d', NOW - 100))
+    await repo.saveTrial({
+      id: 't', createdAt: NOW - 100, paramVersionId: profile.params!.id, targets: { ...profile.targets },
+      form: { bg: 8, insulinId: 'aspart', trend: 'flat', units: 4, mealOffsetMin: 0, absorptionMin: 180 },
+      warnings: [], prediction: [], review: { dueAt: NOW }, doseId: 'd',
+    })
+    await repo.saveCalibTest({ id: 'c', kind: 'basal', insulinId: 'aspart', startedAt: NOW, dueAt: NOW + 100, startBg: 6, status: 'running' })
+    await repo.saveMeta({ key: 'meta', schemaVersion: 3, basalReminderDismissedOn: '2026-12-22' })
+    await repo.putCgm([{ time: NOW, value: 8 }])
+    await useCgmStore().load(NOW)
+    await useCalibrateStore().load(NOW)
+    await useTrialStore().loadMeta()
+    useTrialStore().setBg(8, NOW)
+    await router.push('/settings')
+  }
+  const w = mount(withHistory ? App : SettingsPage, { global: { plugins: [pinia, router, Vant] } })
   await settle()
   return { w, profile, router }
 }
@@ -38,7 +63,9 @@ const field = (w: W, name: string) => w.find(`input[name="${name}"]`)
 const btn = (w: W, text: string) => w.findAll('button').find(b => b.text().trim() === text)!
 const click = async (w: W, text: string) => { await btn(w, text).trigger('click'); await settle() }
 const open = async (w: W, title: string) => {
-  await w.findAll('.van-collapse-item__title').find(t => t.text().startsWith(title))!.trigger('click')
+  const heading = w.findAll('.van-collapse-item__title').find(t => t.text().startsWith(title))
+  expect(heading, title).toBeDefined()
+  await heading!.trigger('click')
   await settle()
 }
 async function feedFile(w: W, text: string) {
@@ -52,6 +79,181 @@ beforeEach(() => {
   vi.unstubAllGlobals()
   for (const m of Object.values(ui)) m.mockReset()
   ui.confirm.mockResolvedValue('confirm')
+})
+enableAutoUnmount(afterEach)
+afterEach(() => { vi.useRealTimers() })
+
+describe('本机数据管理', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW) })
+  const badge = '.van-tabbar-item .van-badge'
+
+  it('清理前可直接转到备份，注明 iPhone 存储区别及备份不含导入读数', async () => {
+    const { w } = await setup(true)
+    await open(w, '本机数据管理')
+    expect(w.text()).toContain('Safari')
+    expect(w.text()).toContain('主屏幕')
+    expect(w.text()).toContain('不含')
+    expect(w.text()).toContain('血糖仪')
+    await click(w, '去备份')
+    expect(w.get('.van-collapse-item__title--expanded').text()).toContain('复盘与备份')
+    expect(btn(w, '导出备份')).toBeDefined()
+    expect(await useRepository().getTrial('t')).toBeDefined()
+  })
+
+  it.each(['保留设置清记录', '全部清空重来'])('%s 的任一步取消都不改存储、角标、草稿和路由', async label => {
+    const { w, router, profile } = await setup(true)
+    await open(w, '本机数据管理')
+    ui.confirm.mockRejectedValueOnce('cancel')
+    await click(w, label)
+    expect(ui.confirm).toHaveBeenCalledTimes(1)
+    ui.confirm.mockResolvedValueOnce('confirm').mockRejectedValueOnce('cancel')
+    await click(w, label)
+    expect(ui.confirm).toHaveBeenCalledTimes(3)
+    const [first, second] = ui.confirm.mock.calls.slice(1).map(c => c[0])
+    expect(first.confirmButtonText).not.toBe(second.confirmButtonText)
+    expect(first.message).toContain('备份')
+    expect(second.message).toContain('无法撤销')
+    expect(second.message).toContain('预测')
+    expect(await useRepository().getTrial('t')).toBeDefined()
+    expect(await useRepository().getProfile()).toBeDefined()
+    expect(profile.isSetup).toBe(true)
+    expect(useTrialStore().form.bg).toBe(8)
+    expect(w.get(badge).text()).toBe('1')
+    expect(router.currentRoute.value.path).toBe('/settings')
+  })
+
+  it.each(['保留设置清记录', '全部清空重来'])('%s 清掉历史缓存和草稿，只有全清才回首次设置', async label => {
+    const { w, router, profile } = await setup(true)
+    expect(w.get(badge).text()).toBe('1')
+    expect(useCalibrateStore().running?.id).toBe('c')
+    expect(useRecordsStore().doses).toHaveLength(1)
+    expect(useCgmStore().points).toHaveLength(1)
+    expect(useTrialStore().basalDismissedOn).toBe('2026-12-22')
+    await open(w, '本机数据管理')
+    await click(w, label)
+    expect(ui.confirm).toHaveBeenCalledTimes(2)
+    expect(await useRepository().listTrials()).toEqual([])
+    expect(useRecordsStore().doses).toEqual([])
+    expect(useCgmStore().points).toEqual([])
+    expect(useCalibrateStore().running).toBeUndefined()
+    expect(useCalibrateStore().basalDismissedOn).toBeUndefined()
+    expect(useTrialStore().form.bg).toBeUndefined()
+    expect(useTrialStore().basalDismissedOn).toBeUndefined()
+    expect(w.find(badge).exists()).toBe(false)
+    const keep = label === '保留设置清记录'
+    expect(profile.isSetup).toBe(keep)
+    expect(profile.params?.icr).toBe(keep ? 12.5 : undefined)
+    expect(router.currentRoute.value.path).toBe(keep ? '/settings' : '/setup')
+    if (!keep) {
+      await router.push('/records')
+      expect(router.currentRoute.value.path).toBe('/setup')
+    }
+  })
+
+  it('清理失败不清空缓存或跳转，能重试', async () => {
+    const { w, router } = await setup(true)
+    await open(w, '本机数据管理')
+    vi.spyOn(useRepository(), 'clearLocalData').mockRejectedValueOnce(new Error('失败'))
+    await click(w, '全部清空重来')
+    expect(ui.fail).toHaveBeenCalled()
+    expect(ui.success).not.toHaveBeenCalled()
+    expect(w.get(badge).text()).toBe('1')
+    expect(useTrialStore().form.bg).toBe(8)
+    expect(router.currentRoute.value.path).toBe('/settings')
+    await click(w, '全部清空重来')
+    expect(await useRepository().getProfile()).toBeUndefined()
+  })
+
+  it('覆盖导入后立即刷新待复盘角标和历史，丢弃旧试算草稿和校准缓存', async () => {
+    const { w } = await setup(true)
+    await open(w, '复盘与备份')
+    const file = await buildBackup(useRepository(), NOW)
+    file.data.trials = []
+    file.data.doses = [dose('new', NOW)]
+    file.data.calibTests = []
+    expect(w.get(badge).text()).toBe('1')
+    await feedFile(w, JSON.stringify(file))
+    expect(w.find(badge).exists()).toBe(false)
+    expect(useRecordsStore().doses.map(d => d.id)).toEqual(['new'])
+    expect(useTrialStore().form.bg).toBeUndefined()
+    expect(useCalibrateStore().running).toBeUndefined()
+  })
+
+  it.each([
+    ['清理', 1, 'popstate'], ['清理', 2, 'unmount'],
+    ['导入', 1, 'popstate'], ['导入', 2, 'unmount'],
+  ] as const)('%s 第 %i 次确认时 %s 解除锁定，迟到的弹窗结果失效', async (operation, step, event) => {
+    const { w } = await setup(true)
+    const repo = useRepository()
+    const local = useLocalDataStore()
+    const pending = Promise.withResolvers<string>()
+    if (step === 2) ui.confirm.mockResolvedValueOnce('confirm')
+    ui.confirm.mockReturnValueOnce(pending.promise)
+    if (operation === '清理') {
+      await open(w, '本机数据管理')
+      await click(w, '全部清空重来')
+    } else {
+      const backup = await buildBackup(repo, NOW)
+      backup.data.doses = [dose('imported', NOW)]
+      await open(w, '复盘与备份')
+      await feedFile(w, JSON.stringify(backup))
+    }
+    expect(local.busy).toBe(true)
+    if (event === 'popstate') window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }))
+    else w.unmount()
+    await settle()
+    expect(local.busy).toBe(false)
+    if (operation === '导入' && step === 1) pending.reject('cancel')
+    else pending.resolve('confirm')
+    await settle()
+    expect(ui.confirm).toHaveBeenCalledTimes(step)
+    expect(ui.success).not.toHaveBeenCalled()
+    expect((await repo.listDoses(0, Infinity)).map(d => d.id)).toEqual(['d'])
+    if (event === 'popstate') {
+      if (operation === '清理') await click(w, '去备份')
+      expect(btn(w, '导出备份').attributes('disabled')).toBeUndefined()
+      expect(btn(w, '导入备份').attributes('disabled')).toBeUndefined()
+    }
+  })
+
+  it('导入选择框异常关闭不能当作主动点了合并', async () => {
+    const { w } = await setup(true)
+    const file = await buildBackup(useRepository(), NOW)
+    file.data.doses = [dose('new', NOW)]
+    ui.confirm.mockRejectedValueOnce('close')
+    await open(w, '复盘与备份')
+    await feedFile(w, JSON.stringify(file))
+    expect((await useRepository().listDoses(0, Infinity)).map(d => d.id)).toEqual(['d'])
+    expect(ui.confirm).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['getProfile', 'getParamVersion', 'listDoses'] as const)('导入成功但 %s 失败时停用旧设置，可仅重读已导入数据', async method => {
+    const { w, profile } = await setup(true)
+    const repo = useRepository()
+    const file = await buildBackup(repo, NOW)
+    file.data.paramVersions[0]!.icr = 9
+    file.data.profile!.maxBolus = 12
+    file.data.doses = [dose('new', NOW)]
+    await open(w, '复盘与备份')
+    vi.spyOn(repo, method).mockRejectedValueOnce(new Error('读取失败'))
+    await feedFile(w, JSON.stringify(file))
+    expect((await repo.getProfile())?.maxBolus).toBe(12)
+    expect(profile.loaded).toBe(false)
+    expect(profile.isSetup).toBe(false)
+    expect(profile.profile).toBeUndefined()
+    expect(profile.params).toBeUndefined()
+    expect(w.find('.van-collapse').exists()).toBe(false)
+    expect(w.get('[role="alert"]').text()).toContain('已导入')
+    expect(ui.success).not.toHaveBeenCalled()
+    await repo.saveDose(dose('later', NOW + 1))
+    await click(w, '重新读取')
+    expect(w.find('[role="alert"]').exists()).toBe(false)
+    expect(profile.loaded).toBe(true)
+    expect(profile.params?.icr).toBe(9)
+    expect(profile.profile?.maxBolus).toBe(12)
+    expect(useRecordsStore().doses.map(d => d.id)).toEqual(['new', 'later'])
+    expect(w.text()).toContain('1 单位抵 9 克碳水')
+  })
 })
 
 describe('SettingsPage', () => {
@@ -67,6 +269,28 @@ describe('SettingsPage', () => {
     expect(profile.params).toMatchObject({ icr: 11, source: 'manual' })
     expect(w.findAll('.history li').length).toBe(2)
     expect(w.text()).toContain('手动设置')
+  })
+
+  it('先核对再恢复为新版本，失败时保留当前版本和历史', async () => {
+    const { w, profile } = await setup()
+    const first = profile.params!
+    await open(w, '计算系数')
+    await field(w, 'icr').setValue('11')
+    await click(w, '保存系数')
+    const active = profile.params!.id
+    ui.confirm.mockRejectedValueOnce('cancel')
+    await click(w, '恢复此版本')
+    expect(ui.confirm.mock.lastCall![0].message).toContain('医生')
+    expect(profile.params!.id).toBe(active)
+    vi.spyOn(useRepository(), 'saveProfile').mockRejectedValueOnce(new Error('disk'))
+    await click(w, '恢复此版本')
+    expect(profile.params!.id).toBe(active)
+    expect(await useRepository().listParamVersions()).toHaveLength(2)
+    await click(w, '恢复此版本')
+    expect(profile.params!.id).not.toBe(first.id)
+    expect(profile.params).toMatchObject({ restoredFrom: first.id, icr: first.icr, isf: first.isf })
+    expect(await useRepository().listParamVersions()).toHaveLength(3)
+    expect((field(w, 'icr').element as HTMLInputElement).value).toBe(String(first.icr))
   })
 
   it('rejects non-positive ICR', async () => {
@@ -193,6 +417,8 @@ describe('SettingsPage', () => {
   it('turning calibration off asks for confirmation', async () => {
     const { w, profile } = await setup()
     await open(w, '目标值')
+    expect(w.find('.van-switch').attributes('aria-label')).toBe('校准期')
+    expect(w.text()).toContain('校准期已开启')
     ui.confirm.mockRejectedValueOnce('cancel')
     await w.find('.van-switch').trigger('click')
     await settle()
@@ -201,6 +427,7 @@ describe('SettingsPage', () => {
     await settle()
     expect(ui.confirm).toHaveBeenCalledTimes(2)
     expect(profile.profile!.calibrationMode).toBe(false)
+    expect(w.text()).toContain('校准期已关闭')
   })
 
   it('habits: basal units must be > 0; saving updates profile', async () => {

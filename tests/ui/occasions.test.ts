@@ -17,6 +17,13 @@ const trial = (over: Partial<TrialRecord>): TrialRecord => ({
 } as TrialRecord)
 
 describe('buildOccasions', () => {
+  it('按用餐时刻标餐次，卡片保留原试算时间', () => {
+    const r = buildOccasions({
+      exercises:[], doses:[], meals:[meal('m', at(11,5))], bgs:[],
+      trials:[trial({createdAt:at(10,50),mealId:'m'})], now:NOW, isBasal,
+    })
+    expect(r[0]).toMatchObject({ slot:'午餐',time:at(10,50) })
+  })
   it('a trial’s exercise joins its occasion', () => {
     const r = buildOccasions({
       exercises: [ex('e', at(13, 39))], doses: [dose('d', at(13, 9))], meals: [meal('m', at(13, 9))], bgs: [],

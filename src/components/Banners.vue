@@ -114,8 +114,9 @@ async function backupNow() {
 </template>
 
 <style scoped>
+.banners:empty { display: none; }
 .banners { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
 .banner { background: var(--c-high-bg); border: 1px solid var(--c-high-border); border-radius: 10px; padding: 10px 12px; color: var(--c-high-text); }
-.actions { display: flex; gap: 8px; margin-top: 8px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .calib-link { display: inline-flex; align-items: center; min-height: 44px; color: var(--c-primary-text); font-weight: 600; text-decoration: none; }
 </style>

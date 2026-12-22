@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { routeLocationKey } from 'vue-router'
+import { computed, inject, nextTick, onMounted, ref, watch } from 'vue'
 import { showConfirmDialog, showFailToast, showToast } from 'vant'
 import { INSULINS } from '../engine/insulins'
 import { formatHHmm, groupByLocalDay, localDateKey } from '../engine/time'
@@ -30,10 +31,18 @@ type Row =
 const profile = useProfileStore()
 const records = useRecordsStore()
 
+const route = inject(routeLocationKey, null)
+const target = computed(() => route?.query.trial)
+const readingTime = computed(() => {
+  const time = Number(route?.query.at)
+  if (!target.value && Number.isSafeInteger(time) && time >= startOfDay(30) && time <= Date.now()) return time
+})
+const page = ref<HTMLElement>()
 const PAGE_DAYS = 3
 const days = ref(PAGE_DAYS)
 const rows = ref<Row[]>([])
 const trials = ref<TrialRecord[]>([])
+const loadState = ref<'loading' | 'ready' | 'error'>('loading')
 let loadSeq = 0
 
 const startOfDay = (offset: number): EpochMs => {
@@ -43,6 +52,17 @@ const startOfDay = (offset: number): EpochMs => {
 
 async function loadVisible() {
   const seq = ++loadSeq
+  loadState.value = 'loading'
+  try {
+    await readRows(seq)
+    if (seq === loadSeq) loadState.value = 'ready'
+  } catch (err) {
+    if (seq !== loadSeq) return
+    loadState.value = 'error'
+    showFailToast(err instanceof Error ? err.message : '加载失败')
+  }
+}
+async function readRows(seq: number) {
   const repo = useRepository()
   const from = startOfDay(days.value - 1)
   const to = Math.max(startOfDay(-1), Date.now() + 60 * 60_000)
@@ -57,10 +77,29 @@ async function loadVisible() {
   ]
 }
 
-onMounted(() => { loadVisible().catch(() => { rows.value = [] }) })
+async function showTarget() {
+  const id = target.value
+  const at = readingTime.value
+  if (at !== undefined) days.value = Math.max(days.value, Math.ceil((startOfDay(0) - at) / 86400000) + 2)
+  if (typeof id === 'string') {
+    try {
+      const t = await useRepository().getTrial(id)
+      if (t) days.value = Math.max(days.value, Math.ceil((startOfDay(0) - t.createdAt) / 86400000) + 2)
+    } catch { showFailToast('暂时找不到这次试算，请按日期查找') }
+  }
+  await loadVisible()
+  if (id || at !== undefined) {
+    await nextTick()
+    const card = page.value?.querySelector('.focused')
+    if (card) card.scrollIntoView?.({ block: 'center' })
+    else if (loadState.value === 'ready') showToast(id ? '这次试算的原记录已找不到' : '这次实测已找不到，请按日期核对')
+  }
+}
+onMounted(showTarget)
+watch([target, readingTime], showTarget)
 async function loadMore() {
   days.value += PAGE_DAYS
-  try { await loadVisible() } catch (err) { showFailToast(err instanceof Error ? err.message : '加载失败') }
+  await loadVisible()
 }
 const readOnly = (r: Row) => r.kind === 'bg' && r.rec.source === 'review'
 function onRow(r: Row) {
@@ -69,6 +108,11 @@ function onRow(r: Row) {
 }
 
 type Item = Occasion | Single
+function focused(item: Item) {
+  const at = readingTime.value
+  if (item.kind === 'single') return item.type === 'bg' && item.time === at
+  return item.trialId === target.value || (at !== undefined && (item.bg?.time === at || item.review?.measuredAt === at))
+}
 const isBasal = (d: DoseRecord) => d.role === 'basal'
 const items = computed(() => buildOccasions({
   doses: rows.value.flatMap(r => (r.kind === 'dose' ? [r.rec] : [])),
@@ -77,7 +121,7 @@ const items = computed(() => buildOccasions({
   exercises: rows.value.flatMap(r => (r.kind === 'exercise' ? [r.rec] : [])),
   trials: trials.value, now: Date.now(), isBasal,
 }))
-const groups = computed(() => groupByLocalDay(items.value))
+const groups = computed(() => loadState.value === 'ready' ? groupByLocalDay(items.value) : [])
 function summaryOf(list: Item[]): string {
   const out: SummaryItem[] = []
   for (const it of list) {
@@ -91,14 +135,13 @@ function summaryOf(list: Item[]): string {
       if (it.meal) out.push({ kind: 'meal', carbs: it.meal.totalCarbs })
       if (it.exercise) out.push({ kind: 'exercise', minutes: it.exercise.durationMin })
       if (it.bg) out.push({ kind: 'bg' })
-      if (it.review?.actualBg !== undefined) out.push({ kind: 'bg' })
+      if (it.review?.actualBg !== undefined && !it.review.countedElsewhere) out.push({ kind: 'bg' })
     }
   }
   return daySummary(out)
 }
 const singleRow = (s: Single): Row => ({ kind: s.type, time: s.time, id: s.rec.id, rec: s.rec } as Row)
 const TREND_LABEL: Record<string, string> = { upFast: '快升', up: '上升', flat: '平稳', down: '下降', downFast: '快降' }
-const reviewHours = computed(() => (profile.profile?.reviewDelayMin ?? 180) / 60)
 const doseText = (d: DoseRecord) => `${INSULINS[d.insulinId] ? shortInsulinName(INSULINS[d.insulinId]) : d.insulinId} ${d.units} 单位`
 const mealText = (m: MealRecord) => {
   const names = m.items.map(i => i.name).join('、')
@@ -121,9 +164,14 @@ function partsOf(o: Occasion): Part[] {
 }
 function reviewText(o: Occasion): string {
   const r = o.review
-  if (!r || r.actualBg === undefined) return ''
-  const pred = r.predicted !== undefined ? `（预测 ${r.predicted.toFixed(1)}）` : ''
-  return `${reviewHours.value} 小时后实际 ${r.actualBg.toFixed(1)}${pred}`
+  if (!r) return ''
+  if (r.changed) return '复盘读数已修改或删除，未计入分析'
+  if (r.actualBg === undefined) return '待复盘 · 去核对'
+  const pred = r.predicted !== undefined ? `（预测约 ${r.predicted < 2 ? '<2' : r.predicted.toFixed(1)}）` : ''
+  const time = r.measuredAt && r.measuredAt !== r.dueAt
+    ? localDateKey(r.measuredAt).slice(5) + ' ' + formatHHmm(r.measuredAt) + ' '
+    : `${(r.dueAt - o.time) / 3_600_000} 小时后`
+  return `${time}实际 ${r.actualBg.toFixed(1)}${pred}`
 }
 const KIND_LABEL: Record<Kind, string> = { dose: '打针', meal: '吃东西', exercise: '运动', bg: '血糖' }
 const todayKey = computed(() => localDateKey(Date.now()))
@@ -159,7 +207,7 @@ const unitsTouched = ref(false)
 const insulinOptions = computed(() => {
   const p = profile.profile
   const ids = p ? [...new Set([p.bolusInsulinId, p.basalHabit.insulinId])] : []
-  return ids.map(id => ({ id, name: INSULINS[id] ? shortInsulinName(INSULINS[id]) : id }))
+  return ids.map(id => ({ id, name: (profile.catalog[id].role === 'basal' ? '长效' : '短效') + ' · ' + shortInsulinName(profile.catalog[id]) }))
 })
 
 function resetForm() {
@@ -213,7 +261,9 @@ const num = (s: string) => (s.trim() === '' ? NaN : Number(s))
 async function save() {
   if (saving.value) return
   formError.value = ''
-  const time = new Date(timeText.value).getTime()
+  // 控件只显示到分钟。没动时间时保留秒数，复盘仍能识别原记录。
+  const time = editing.value && toLocalInput(editing.value.time) === timeText.value
+    ? editing.value.time : new Date(timeText.value).getTime()
   if (!Number.isFinite(time)) { showFailToast('请选择时间'); return }
   const now = Date.now()
   const maxBolus = profile.profile?.maxBolus
@@ -250,7 +300,21 @@ async function save() {
     } else {
       const value = num(bgText.value)
       if (e?.kind === 'bg') await records.updateBg({ ...e.rec, time, value }, now)
-      else await records.addBg({ time, value, source: 'manual' }, now)
+      else {
+        const input = { time, value, source: 'manual' as const }
+        let result = await records.addUniqueBg(input, now)
+        if (result.status === 'conflict') {
+          try {
+            await showConfirmDialog({
+              title: '同一分钟有不同的血糖',
+              message: `已记过 ${result.bg.value}，这次填的是 ${value}。如果是记错了，请修改原记录。确实又测了一次吗？`,
+              confirmButtonText: '再记一次',
+            })
+          } catch { return }
+          result = await records.addUniqueBg(input, now, true)
+        }
+        if (result.status === 'exists') showToast('这次血糖已记过，沿用原记录')
+      }
     }
     show.value = false
     await loadVisible()
@@ -281,19 +345,24 @@ async function remove(r: Row): Promise<boolean> {
 </script>
 
 <template>
-  <main class="page records-page">
+  <main ref="page" class="page records-page">
     <PageHeader title="记录">
       <button type="button" class="add-btn" @click="openAdd">补记</button>
     </PageHeader>
 
-    <EmptyState v-if="groups.length === 0" title="这段时间还没有记录" desc="点右上角「补记」添加一条" />
+    <div v-if="loadState === 'error'" class="card" role="alert">
+      <p>记录读取失败，请重新读取后再核对。</p>
+      <van-button block @click="loadVisible">重新读取</van-button>
+    </div>
+    <p v-else-if="loadState === 'loading'" role="status">正在读取记录…</p>
+    <EmptyState v-else-if="groups.length === 0" title="这段时间还没有记录" desc="点右上角「补记」添加一条" />
     <section v-for="g in groups" :key="g.date" class="day">
       <h3 class="day-title">
         <span class="day-date">{{ g.date }}<span v-if="g.date === todayKey">（今天）</span></span>
         <span class="day-sum">{{ summaryOf(g.items) }}</span>
       </h3>
       <template v-for="it in g.items" :key="it.kind === 'occasion' ? 'o' + it.trialId : it.type + it.rec.id">
-        <div v-if="it.kind === 'occasion'" class="occasion day-card">
+        <div v-if="it.kind === 'occasion'" class="occasion day-card" :class="{ focused: focused(it) }">
           <div class="occ-title">{{ it.slot }} {{ formatHHmm(it.time) }}</div>
           <div class="occ-items">
             <div v-for="p in partsOf(it)" :key="p.key" class="item-line">
@@ -304,10 +373,9 @@ async function remove(r: Row): Promise<boolean> {
               <button type="button" class="item-delete" :aria-label="'删除 ' + label(p.row)" @click="remove(p.row)"><ActionIcon name="delete" /></button>
             </div>
           </div>
-          <div v-if="it.review && it.review.actualBg !== undefined" class="occ-review">{{ reviewText(it) }}</div>
-          <div v-else-if="it.review?.due" class="occ-review"><van-tag plain type="primary">待复盘</van-tag></div>
+          <a v-if="it.review" class="occ-review" :href="'#/review?trial=' + encodeURIComponent(it.trialId)">{{ reviewText(it) }}</a>
         </div>
-        <div v-else class="day-card single-card item-line">
+        <div v-else class="day-card single-card item-line" :class="{ focused: focused(it) }">
           <button type="button" class="record-row" @click="onRow(singleRow(it))">
             <span class="badge" :class="'badge-' + it.type">{{ KIND_LABEL[it.type] }}</span><span class="row-text">{{ label(singleRow(it)) }}</span>
             <van-tag v-if="readOnly(singleRow(it))" plain type="primary" class="ro-tag">复盘</van-tag>
@@ -324,7 +392,7 @@ async function remove(r: Row): Promise<boolean> {
       </template>
     </section>
 
-    <div class="more"><van-button size="small" class="more-btn" @click="loadMore">加载更早</van-button></div>
+    <div v-if="loadState === 'ready'" class="more"><van-button size="small" class="more-btn" @click="loadMore">加载更早</van-button></div>
 
     <van-popup v-model:show="show" position="bottom" round class="record-form">
       <div class="form-body">
@@ -333,11 +401,12 @@ async function remove(r: Row): Promise<boolean> {
           <button type="button" class="cancel-btn" @click="show = false">取消</button>
         </div>
         <div v-if="!editing" class="kinds">
-          <button type="button" class="kind-dose" :class="{ on: kind === 'dose' }" @click="kind = 'dose'">打针</button>
-          <button type="button" class="kind-meal" :class="{ on: kind === 'meal' }" @click="kind = 'meal'">吃东西</button>
-          <button type="button" class="kind-exercise" :class="{ on: kind === 'exercise' }" @click="kind = 'exercise'">运动</button>
-          <button type="button" class="kind-bg" :class="{ on: kind === 'bg' }" @click="kind = 'bg'">血糖</button>
+          <button type="button" class="kind-dose" :class="{ on: kind === 'dose' }" :aria-pressed="kind === 'dose'" @click="kind = 'dose'">打针</button>
+          <button type="button" class="kind-meal" :class="{ on: kind === 'meal' }" :aria-pressed="kind === 'meal'" @click="kind = 'meal'">吃东西</button>
+          <button type="button" class="kind-exercise" :class="{ on: kind === 'exercise' }" :aria-pressed="kind === 'exercise'" @click="kind = 'exercise'">运动</button>
+          <button type="button" class="kind-bg" :class="{ on: kind === 'bg' }" :aria-pressed="kind === 'bg'" @click="kind = 'bg'">血糖</button>
         </div>
+        <p class="form-guide">{{ editing ? '请核对实际时间和内容，改好后点「保存」。' : '先选要补记的内容，再把时间改为实际发生的时间。' }}</p>
         <label class="line">时间<input v-model="timeText" class="f-time" type="datetime-local"></label>
         <template v-if="kind === 'dose'">
           <label class="line">胰岛素
@@ -345,6 +414,7 @@ async function remove(r: Row): Promise<boolean> {
               <option v-for="o in insulinOptions" :key="o.id" :value="o.id">{{ o.name }}</option>
             </select>
           </label>
+          <p v-if="!editing" class="form-guide">请按当时实际打的单位数填写，别忘了核对预填值。</p>
           <label class="line">剂量<span class="field"><input v-model="unitsText" class="f-units" @input="unitsTouched = true" inputmode="decimal"><span class="suffix">单位</span></span></label>
         </template>
         <EatForm v-else-if="kind === 'meal'" :key="eatKey" :foods="profile.allFoods" :initial="eatInitial" @change="v => (eatValue = v)" />
@@ -353,7 +423,7 @@ async function remove(r: Row): Promise<boolean> {
             <span class="ex-kinds">
               <button
                 v-for="k in EXERCISE_KINDS" :key="k.kind" type="button" :class="['ex-' + k.kind, { on: exKind === k.kind }]"
-                @click="exKind = k.kind"
+                :aria-pressed="exKind === k.kind" @click="exKind = k.kind"
               >{{ k.label }}</button>
             </span>
           </div>
@@ -369,46 +439,52 @@ async function remove(r: Row): Promise<boolean> {
 </template>
 
 <style scoped>
-.add-btn { min-height: 44px; padding: 0 8px; border: 0; background: none; font-size: 16px; font-weight: 600; color: var(--c-primary); }
-.day-title { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin: 12px 0 6px; font-size: 14px; font-weight: 600; color: var(--c-text-2); }
-.day-sum { font-size: 13px; font-weight: 400; color: var(--c-text-2); text-align: left; white-space: nowrap; }
+.add-btn { min-height: 46px; padding: 0 16px; border: 0; border-radius: 12px; background: var(--c-primary); font-size: 18px; font-weight: 600; color: white; }
+.add-btn::before { content: '＋'; margin-right: 3px; }
+.form-guide { font-size: 16px; color: var(--c-text-2); margin: 10px 0; }
+.day-title { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin: 16px 0 10px; font-size: 16px; font-weight: 600; color: var(--c-text-2); }
+.day-date { color: var(--c-text); font-size: 18px; }
+.day-sum { font-size: 16px; font-weight: 400; color: var(--c-text-2); text-align: left; }
 .day-card { background: var(--c-card); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow-card); margin-bottom: 8px; }
 .occasion { padding: 10px 14px; }
-.occ-title { font-size: 14px; font-weight: 600; color: var(--c-text-2); }
+.occ-title { font-size: 18px; font-weight: 600; color: var(--c-text); padding-bottom: 6px; }
 .occ-items { display: flex; flex-direction: column; }
 /* 每一项一行：左边文字（点了也是修改），右边修改、删除两个图标 */
 .item-line { display: flex; align-items: center; }
 .occ-items .item-line { border-top: 1px solid var(--c-border); }
 .occ-items .item-line:first-child { border-top: 0; }
-.occ-item { flex: 1; min-width: 0; display: flex; align-items: center; min-height: 44px; padding: 0; border: 0; background: none; font-size: 15px; color: var(--c-text); text-align: left; }
+.occ-item { flex: 1; min-width: 0; display: flex; align-items: center; min-height: 44px; padding: 0; border: 0; background: none; font-size: 17px; color: var(--c-text); text-align: left; }
 .occ-text, .row-text { min-width: 0; }
 .item-edit, .item-delete { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; color: var(--c-text-3); }
-.item-edit { margin-left: 8px; }
-.item-delete { margin-left: 4px; margin-right: -10px; }
-.occ-review { padding-bottom: 4px; font-size: 13px; color: var(--c-text-2); }
+.item-edit { color: var(--c-primary); margin-left: 6px; }
+.item-delete { color: var(--c-hypo-text); margin-left: 4px; margin-right: -10px; }
+.focused { box-shadow: 0 0 0 2px var(--c-primary); }
+.occ-review { display: flex; align-items: center; min-height: 48px; font-size: 16px; color: var(--c-primary-text); font-weight: 600; }
 .form-delete { margin-top: 8px; min-height: 44px; }
 .single-card { padding: 0 14px; }
-.record-row { flex: 1; min-width: 0; display: flex; align-items: center; min-height: 48px; padding: 0; border: 0; background: none; font-size: 15px; color: var(--c-text); text-align: left; }
+.record-row { flex: 1; min-width: 0; display: flex; align-items: center; min-height: 48px; padding: 0; border: 0; background: none; font-size: 17px; color: var(--c-text); text-align: left; }
 .ro-tag { margin-left: auto; }
-.badge { align-self: center; margin-right: 8px; padding: 1px 8px; border-radius: 10px; font-size: 12px; white-space: nowrap; }
+.badge { align-self: center; margin-right: 8px; padding: 1px 8px; border-radius: 10px; font-size: 16px; white-space: nowrap; }
 .badge-dose { background: var(--c-primary-bg); color: var(--c-primary-text); }
 .badge-meal { background: var(--c-low-bg); color: var(--c-low-text); }
 .badge-exercise { background: var(--c-ok-bg); color: var(--c-ok-text); }
 .badge-bg { background: var(--c-hypo-bg); color: var(--c-hypo-text); }
 .more { text-align: center; margin: 16px 0; }
-.form-body { padding: 16px; }
-.form-head { display: flex; justify-content: space-between; align-items: center; }
+.form-body { padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
+.form-head { position: sticky; top: 0; z-index: 1; background: white; display: flex; justify-content: space-between; align-items: center; }
 .form-head h3 { margin: 0; font-size: 18px; font-weight: 600; color: var(--c-text); }
 .cancel-btn { min-height: 44px; padding: 0 8px; border: 0; background: none; font-size: 16px; color: var(--c-text-2); }
-.kinds { display: flex; gap: 8px; margin: 4px 0 12px; }
-.kinds button { flex: 1; min-height: 44px; font-size: 15px; border: 1px solid var(--c-border); border-radius: 8px; background: var(--c-card); color: var(--c-text); }
-.ex-kinds { flex: 1; display: flex; gap: 8px; }
-.ex-kinds button { flex: 1; min-height: 44px; font-size: 15px; border: 1px solid var(--c-border); border-radius: 8px; background: var(--c-card); color: var(--c-text); }
-.ex-kinds button.on, .kinds button.on { border-color: var(--c-primary); color: var(--c-primary); }
-.line { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 10px 0; font-size: 15px; color: var(--c-text); }
-.line input, .line select { flex: 1; min-width: 0; min-height: 44px; box-sizing: border-box; padding: 6px 8px; font-size: 16px; border: 1px solid var(--c-border); border-radius: 8px; background: var(--c-card); color: var(--c-text); }
+.kinds { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 4px 0 12px; }
+.kinds button { flex: 1; min-height: 44px; font-size: 17px; border: 1px solid var(--c-field); border-radius: 8px; background: var(--c-card); color: var(--c-text); }
+.ex-kinds { flex: 1; display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.ex-kinds button { flex: 1; min-height: 44px; font-size: 17px; border: 1px solid var(--c-field); border-radius: 8px; background: var(--c-card); color: var(--c-text); }
+.ex-kinds button.on, .kinds button.on { border-color: var(--c-primary); color: white; background: var(--c-primary); font-weight: 600; }
+.line { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 10px 0; font-size: 17px; color: var(--c-text); }
+.line input, .line select { flex: 1; min-width: 0; min-height: 44px; box-sizing: border-box; padding: 6px 8px; font-size: 16px; border: 1px solid var(--c-field); border-radius: 8px; background: var(--c-card); color: var(--c-text); }
 .field { flex: 1; display: flex; align-items: center; gap: 6px; min-width: 0; }
-.suffix { font-size: 14px; color: var(--c-text-2); white-space: nowrap; }
-.form-error { margin: 8px 0 0; font-size: 14px; color: var(--c-hypo-text); }
+.suffix { font-size: 16px; color: var(--c-text-2); white-space: nowrap; }
+.form-error { margin: 8px 0 0; font-size: 16px; color: var(--c-hypo-text); }
 .save-btn { margin-top: 12px; min-height: 44px; }
+.ex-kinds button, .kinds button { padding: 4px 0; min-height: 48px; }
+@media (max-width: 359px) { .kinds { grid-template-columns: repeat(2, 1fr); } }
 </style>

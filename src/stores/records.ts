@@ -142,6 +142,27 @@ export const useRecordsStore = defineStore('records', {
       await useRepository().saveBg(bg)
       this.remember({ bg }); await this.refresh(now)
     },
+    /** 时间控件只显示到分钟。同分钟同值沿用已记的实测和趋势，不同值需确认。 */
+    async addUniqueBg(b: Omit<BgReading, 'id'>, now: EpochMs, allowDifferent = false) {
+      assertNotFuture(b.time, now, 0)
+      assertBg(b, now)
+      const repo = useRepository()
+      const start = Math.floor(b.time / 60_000) * 60_000
+      const result = await repo.transaction(async () => {
+        const minute = await repo.listBg(start, Math.min(start + 59_999, now))
+        const existing = minute.find(row => row.value === b.value)
+        if (existing) return { status: 'exists' as const, bg: existing }
+        if (minute.length && !allowDifferent) return { status: 'conflict' as const, bg: minute[0]! }
+        const bg = { ...plain(b), id: newId() }
+        await repo.saveBg(bg)
+        return { status: 'added' as const, bg }
+      })
+      if (result.status !== 'conflict') {
+        if (result.bg.time >= now - 72 * HOUR) this.remember({ bg: result.bg })
+        await this.refresh(now)
+      }
+      return result
+    },
     /**
      * 低血糖时记下吃了什么，同时记下当前血糖：两条在一个事务里保存（要么都存下、要么都不存），
      * 存下后先放进本地历史，再尽量刷新；刷新失败不抛错，避免重试时重复记一餐。

@@ -1,6 +1,7 @@
 import type { EpochMs } from '../engine/types'
 import type { AppDB } from './db'
 import { INSULINS } from '../engine/insulins'
+import { checkParams } from '../engine/bounds'
 import { validateCurve } from '../engine/insulinCurve'
 import type { CgmPoint } from '../engine/cgm'
 import { EXERCISE } from '../engine/exercise'
@@ -10,6 +11,9 @@ import {
   type BackupData, type BgReading, type CalibRecord, type DoseRecord, type ExerciseRecord, type Food, type MealRecord,
   type Meta, type ParamVersion, type Profile, type TrialRecord,
 } from './schema'
+
+type ReviewTarget = { id: string; dueAt: EpochMs }
+export type ClearScope = 'records' | 'all'
 
 export interface Repository {
   getProfile(): Promise<Profile | undefined>; saveProfile(p: Profile): Promise<void>
@@ -22,6 +26,8 @@ export interface Repository {
   saveBg(b: BgReading): Promise<void>; deleteBg(id: string): Promise<void>; listBg(from: EpochMs, to: EpochMs): Promise<BgReading[]>
   saveTrial(t: TrialRecord): Promise<void>; getTrial(id: string): Promise<TrialRecord | undefined>
   listTrials(): Promise<TrialRecord[]>; listDueReviews(now: EpochMs): Promise<TrialRecord[]>
+  deleteDueReviews(targets: ReviewTarget[], now: EpochMs): Promise<number>
+  clearLocalData(scope: ClearScope): Promise<void>
   listCustomFoods(): Promise<Food[]>; saveFood(f: Food): Promise<void>; deleteFood(id: string): Promise<void>
   putCgm(points: CgmPoint[]): Promise<number> // upsert by time; returns how many times were not stored before
   listCgm(from: EpochMs, to: EpochMs): Promise<CgmPoint[]> // inclusive, ascending
@@ -50,6 +56,7 @@ const isOneOf = (x: unknown, xs: readonly unknown[]) => xs.includes(x)
 const isInsulinId = (x: unknown) => typeof x === 'string' && Object.prototype.hasOwnProperty.call(INSULINS, x)
 const TRENDS = ['upFast', 'up', 'flat', 'down', 'downFast']
 const isTrend = (x: unknown) => isOneOf(x, TRENDS)
+const isOptId = (x: unknown) => x === undefined || isStr(x)
 const isOptNum = (x: unknown) => x === undefined || isNum(x)
 const isStrArray = (x: unknown) => Array.isArray(x) && x.every(s => typeof s === 'string')
 const isTargets = (x: unknown) =>
@@ -76,7 +83,8 @@ const isBgReading = (x: unknown): x is BgReading =>
   && (x.trend === undefined || isTrend(x.trend))
 const isParamVersion = (x: unknown): x is ParamVersion =>
   isObj(x) && isStr(x.id) && isNum(x.createdAt) && isNum(x.icr) && isNum(x.isf)
-  && isOneOf(x.source, ['estimated', 'manual', 'calibrated'])
+  && checkParams(x.icr as number, x.isf as number) === null
+  && isOneOf(x.source, ['estimated', 'manual', 'calibrated']) && isOptId(x.restoredFrom) && isOptId(x.candidateId)
 const isPredPoint = (x: unknown) => isObj(x) && isNum(x.t) && isNum(x.bg)
 const isTrialRecord = (x: unknown): x is TrialRecord =>
   isObj(x) && isStr(x.id) && isNum(x.createdAt) && isStr(x.paramVersionId)
@@ -84,7 +92,14 @@ const isTrialRecord = (x: unknown): x is TrialRecord =>
   && (x.exerciseId === undefined || typeof x.exerciseId === 'string')
   && isTargets(x.targets) && Array.isArray(x.prediction) && x.prediction.every(isPredPoint)
   && Array.isArray(x.warnings)
-  && (x.review === undefined || (isObj(x.review) && isNum(x.review.dueAt)))
+  && [x.doseId, x.mealId, x.bgId].every(isOptId)
+  && (x.review === undefined || (isObj(x.review) && isNum(x.review.dueAt)
+    && isOptNum(x.review.actualBg) && isOptNum(x.review.measuredAt) && isOptId(x.review.bgId) && isOptNum(x.review.filledAt)
+    && (x.review.interfered === undefined || typeof x.review.interfered === 'boolean')
+    && isOneOf(x.review.change, [undefined, 'meal', 'dose', 'other'])))
+  && (x.shadow === undefined || (isObj(x.shadow) && isStr(x.shadow.candidateId)
+    && Array.isArray(x.shadow.prediction) && x.shadow.prediction.length > 0 && x.shadow.prediction.every(isPredPoint)))
+  && (x.context === undefined || isTrialContext(x.context))
 const isFood = (x: unknown): x is Food =>
   isObj(x) && isStr(x.id) && isStr(x.name) && typeof x.unit === 'string' && typeof x.portionDesc === 'string'
   && isOneOf(x.absorptionMin, [60, 120, 180, 270]) && isNum(x.carbsPerPortion) && (x.carbsPerPortion as number) > 0
@@ -101,7 +116,7 @@ const isCalibRecord = (x: unknown): x is CalibRecord =>
   && (x.status === 'void' ? isOneOf(x.voidReason, ['low', 'interfered', 'cancelled']) : x.voidReason === undefined)
   && isOptNum(x.finishedAt) && isOptNum(x.endBg) && isOptNum(x.minBg) && isOptNum(x.maxBg)
   && (x.status !== 'done' || (x.kind === 'basal' ? isNum(x.minBg) && isNum(x.maxBg) : isNum(x.endBg)))
-  && [x.doseId, x.mealId, x.bgId].every(id => id === undefined || typeof id === 'string')
+  && [x.doseId, x.mealId, x.bgId, x.endBgId].every(id => id === undefined || typeof id === 'string')
 // 'HH:mm'，00:00–23:59
 const isHabitTime = (x: unknown) => typeof x === 'string' && /^\d{2}:\d{2}$/.test(x)
   && Number(x.slice(0, 2)) <= 23 && Number(x.slice(3)) <= 59
@@ -113,6 +128,17 @@ const isCurveModel = (x: unknown): x is CurveModel =>
 const isCurveOverrides = (x: unknown) => isObj(x) && Object.entries(x).every(([id, m]) =>
   isInsulinId(id) && isCurveModel(m) && m.type === INSULINS[id as keyof typeof INSULINS].model.type
   && validateCurve(m) === null)
+const isTrialContext = (x: unknown) => isObj(x) && isStr(x.contextKey)
+  && (x.priorMeal === undefined || typeof x.priorMeal === 'boolean')
+  && (x.recentExercise === undefined || typeof x.recentExercise === 'boolean')
+  && isNum(x.durationMin) && (x.durationMin as number) > 0 && isNum(x.iob)
+  && isCurveOverrides(x.curveOverrides) && isNum(x.exerciseScale) && isOptId(x.basalDismissedOn)
+  && isObj(x.basalHabit) && isInsulinId(x.basalHabit.insulinId)
+  && isHabitTimes(x.basalHabit.times) && isNum(x.basalHabit.unitsPerDose)
+const isCandidate = (x: unknown) => isObj(x) && isStr(x.id) && isNum(x.createdAt)
+  && isStr(x.contextKey) && isStr(x.baseVersionId) && isInsulinId(x.insulinId)
+  && Array.isArray(x.testIds) && x.testIds.length > 0 && x.testIds.every(isStr)
+  && checkParams(x.icr as number, x.isf as number) === null
 const isProfile = (x: unknown): x is Profile =>
   isObj(x) && x.id === 'me' && isNum(x.setupAt) && isNum(x.disclaimerAcceptedAt)
   && isInsulinId(x.bolusInsulinId)
@@ -123,6 +149,7 @@ const isProfile = (x: unknown): x is Profile =>
   && typeof x.calibrationMode === 'boolean' && isStrArray(x.stapleFoodIds)
   && isNum(x.reviewDelayMin) && isNum(x.backupIntervalDays)
   && isCurveOverrides(x.curveOverrides) && isStr(x.currentParamVersionId)
+  && (x.candidate === undefined || isCandidate(x.candidate))
   && (x.exerciseLevel === undefined || isOneOf(x.exerciseLevel, ['low', 'normal', 'high']))
 
 function checkAll<T>(rows: unknown, guard: (x: unknown) => x is T, label: string): T[] {
@@ -168,8 +195,39 @@ export class DexieRepository implements Repository {
   getTrial(id: string) { return this.db.trials.get(id) }
   listTrials() { return this.db.trials.orderBy('createdAt').reverse().toArray() }
   async listDueReviews(now: EpochMs) {
-    const rows = await this.db.trials.where('review.dueAt').belowOrEqual(now).toArray()
+    const rows = await this.db.trials.where('review.dueAt').belowOrEqual(now).reverse().toArray()
     return rows.filter(t => t.review && t.review.actualBg === undefined)
+  }
+
+  deleteDueReviews(targets: ReviewTarget[], now: EpochMs) {
+    // 确认期间可能已在其他页面填写或重新导入。只修改仍与确认清单一致的待办。
+    const selected = new Map(targets.map(t => [t.id, t.dueAt]))
+    return this.db.transaction('rw', this.db.trials, async () => {
+      const rows = await this.db.trials.bulkGet([...selected.keys()])
+      const changed: TrialRecord[] = []
+      for (const t of rows) {
+        const r = t?.review
+        if (t && r && r.actualBg === undefined && r.dueAt <= now && r.dueAt === selected.get(t.id)) {
+          delete t.review
+          changed.push(t)
+        }
+      }
+      await this.db.trials.bulkPut(changed)
+      return changed.length
+    })
+  }
+
+  async clearLocalData(scope: ClearScope) {
+    const db = this.db
+    await this.transaction(async () => {
+      const tables = scope === 'all' ? db.tables
+        : [db.doses, db.meals, db.exercises, db.bgReadings, db.trials, db.calibTests, db.cgm]
+      await Promise.all(tables.map(t => t.clear()))
+      if (scope === 'records') {
+        await db.meta.update('meta', { basalReminderDismissedOn: undefined })
+        await db.profile.update('me', { candidate: undefined })
+      }
+    })
   }
 
   listCustomFoods() { return this.db.foods.toArray() }

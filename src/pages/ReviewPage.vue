@@ -1,133 +1,304 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import { showConfirmDialog, showFailToast } from 'vant'
-import { formatHHmm, localDateKey } from '../engine/time'
-import { predictedAt, reviewStats, shouldOfferExitCalibration } from '../engine/review'
-import { newId, useRepository } from '../data/repo'
-import type { TrialRecord } from '../data/schema'
+import { formatHHmm, localDateKey, localTimeOn } from '../engine/time'
+import { reviewStats, shouldOfferExitCalibration } from '../engine/review'
+import { useRepository } from '../data/repo'
+import type { CalibRecord, TrialRecord } from '../data/schema'
 import { useProfileStore } from '../stores/profile'
+import { useRecordsStore } from '../stores/records'
+import { useReviewBadge } from '../stores/reviewBadge'
 import PageHeader from '../components/ui/PageHeader.vue'
 import EmptyState from '../components/ui/EmptyState.vue'
-import ReviewChart from '../components/ReviewChart.vue'
+import { useRoute, useRouter } from 'vue-router'
+import { readReviews, ReviewError, saveReview, type ReviewInput } from '../stores/reviews'
+import type { ReviewHistory, ReviewRow } from '../ui/reviewEvidence'
+import { DEFAULT_REVIEW_WINDOW, reviewHeadline } from '../ui/reviewInsights'
+import { hasMealOrBolus, periodFacts } from '../ui/reviewPeriod'
+import { quickMatches, usedReadings } from '../ui/reviewQueue'
+import ReviewEntry from '../components/ReviewEntry.vue'
+import ReviewInsights from '../components/ReviewInsights.vue'
+import CandidatePanel from '../components/CandidatePanel.vue'
+
+const router = useRouter()
+const route = useRoute()
+const params = computed(() => route.query.tab === 'params')
+const focus = computed(() => route.query.trial)
+function switchTab(show: boolean) {
+  void router.replace({ query: { ...route.query, tab: show ? 'params' : undefined } })
+}
 
 const profile = useProfileStore()
-const due = ref<TrialRecord[]>([])
-const stats = ref(reviewStats([]))
-const inputs = reactive<Record<string, { text: string; interfered: boolean }>>({})
-const saving = reactive<Record<string, boolean>>({})
-const plain = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T
+const records = useRecordsStore()
+const reviews = useReviewBadge()
+const PAGE_SIZE = 5
+const limit = ref(PAGE_SIZE)
+const due = shallowRef<TrialRecord[]>([])
+const trials = shallowRef<TrialRecord[]>([])
+const runningTest = shallowRef<CalibRecord>()
+const now = ref(Date.now())
+const history = shallowRef<ReviewHistory>({ bg: [], doses: [], meals: [], exercises: [] })
+const rows = shallowRef<ReviewRow[]>([])
+const comparison = shallowRef<ReviewRow[]>([])
+const completedLimit = ref(PAGE_SIZE)
+function prioritized<T>(list: T[], id: (t: T) => string) {
+  if (!focus.value) return list
+  const first = list.find(t => id(t) === focus.value)
+  return first ? [first, ...list.filter(t => t !== first)] : list
+}
+const ready = computed(() => quickMatches(trials.value, history.value, now.value, profile.targets.hypo))
+const isUsed = computed(() => usedReadings(trials.value))
+const ordered = computed(() => [...due.value].sort((a, b) => Number(ready.value.has(b.id)) - Number(ready.value.has(a.id))))
+const readyId = computed(() => ordered.value.find(t => ready.value.has(t.id))?.id)
+const visible = computed(() => prioritized(ordered.value, t => t.id).slice(0, limit.value))
+const nextDue = computed(() => {
+  let next: number | undefined
+  for (const { review } of trials.value) {
+    if (review && review.actualBg === undefined && review.dueAt > now.value && (next === undefined || review.dueAt < next)) {
+      next = review.dueAt
+    }
+  }
+  return next
+})
+const completed = computed(() => prioritized(rows.value, r => r.trial.id).slice(0, completedLimit.value))
+const midnight = computed(() => localTimeOn(now.value, '00:00'))
+const older = computed(() => due.value.filter(t => t.review!.dueAt < midnight.value))
+const headline = computed(() => profile.profile && reviewHeadline(rows.value, profile.profile, now.value))
+const lastLowAt = computed(() => profile.profile && periodFacts(
+  trials.value, history.value.bg, profile.profile, profile.targets.hypo, now.value, DEFAULT_REVIEW_WINDOW,
+).lastLowAt)
+const stats = computed(() => reviewStats(rows.value.map(({ trial, quality }) => ({
+  prediction: trial.prediction, review: { ...trial.review!, interfered: quality === 'excluded' },
+}))))
+const currentCount = computed(() => rows.value.filter(r => r.quality !== 'excluded' && hasMealOrBolus(r.trial)
+  && r.trial.paramVersionId === profile.params?.id && r.trial.form.insulinId === profile.profile?.bolusInsulinId).length)
+const remind = computed(() => shouldOfferExitCalibration(!!profile.profile?.calibrationMode, currentCount.value)
+  && !rows.value.some(r => r.low && r.trial.paramVersionId === profile.params?.id))
+const busy = ref(false)
+const state = ref<'loading' | 'ready' | 'error'>('loading')
+const notice = ref('')
 
 async function refresh() {
-  const repo = useRepository()
-  const [d, all] = await Promise.all([repo.listDueReviews(Date.now()), repo.listTrials()])
-  for (const t of d) inputs[t.id] ??= { text: '', interfered: false }
-  due.value = d
-  stats.value = reviewStats(all)
-}
-onMounted(() => { refresh().catch(() => { due.value = [] }) })
-
-const mmdd = (t: number) => `${localDateKey(t).slice(5)} ${formatHHmm(t)}`
-function title(t: TrialRecord): string {
-  const f = t.form
-  const bg = f.bg !== undefined ? f.bg : '—'
-  const carbs = f.carbs ? `，碳水 ${f.carbs} 克` : ''
-  return `${mmdd(t.createdAt)} 试算：血糖 ${bg}，${f.units} 单位${carbs}`
-}
-const predicted = (t: TrialRecord) => {
-  const v = predictedAt(t.prediction, t.review!.dueAt)
-  // 模型值可能低于 2 甚至为负，显示最低到 "<2"
-  const shown = !Number.isFinite(v) ? '—' : v < 2 ? '<2' : v.toFixed(1)
-  return `预测 ${formatHHmm(t.review!.dueAt)} 约 ${shown}`
-}
-
-async function save(t: TrialRecord) {
-  const id = t.id
-  if (saving[id]) return
-  const inp = inputs[id]!
-  const actualBg = inp.text.trim() === '' ? NaN : Number(inp.text)
-  if (!Number.isFinite(actualBg) || actualBg < 1.1 || actualBg > 33.3) { showFailToast('血糖应在 1.1–33.3 之间'); return }
-  saving[id] = true
+  const time = Date.now()
+  if (state.value === 'error') state.value = 'loading'
   try {
-    const repo = useRepository()
-    const now = Date.now()
-    const trial = plain({ ...t, review: { ...t.review!, actualBg, interfered: inp.interfered, filledAt: now } })
-    const reading = plain({ id: newId(), time: t.review!.dueAt, value: actualBg, source: 'review' as const })
-    await repo.transaction(async () => {
-      await repo.saveTrial(trial)
-      await repo.saveBg(reading)
-    })
+    const [pending, data, tests, stored] = await Promise.all([
+      reviews.loadDue(time), readReviews(time), useRepository().listCalibTests().catch(() => []), useRepository().getProfile(),
+    ])
+    if (!pending) { state.value = 'error'; return }
+    if (JSON.stringify(stored) !== JSON.stringify(profile.profile)) await profile.load()
+    if (!profile.isSetup) { await router.replace('/setup'); return }
+    now.value = time
+    trials.value = data.trials
+    runningTest.value = tests.find(t => t.status === 'running')
+    history.value = data.history
+    due.value = pending
+    rows.value = data.rows
+    comparison.value = data.comparison
+    state.value = 'ready'
+  } catch {
+    state.value = 'error'
+  }
+}
+async function onVisible() {
+  if (document.visibilityState !== 'visible' || busy.value || state.value === 'loading') return
+  busy.value = true
+  await refresh()
+  busy.value = false
+}
+let timer: ReturnType<typeof setInterval>
+onMounted(() => {
+  document.addEventListener('visibilitychange', onVisible)
+  void refresh()
+  timer = setInterval(() => {
+    const time = Date.now()
+    const testDue = runningTest.value?.dueAt
+    if (state.value === 'ready' && (localDateKey(now.value) !== localDateKey(time)
+      || (nextDue.value !== undefined && nextDue.value <= time)
+      || (testDue !== undefined && now.value < testDue && testDue <= time))) void onVisible()
+  }, 15000)
+})
+onUnmounted(() => {
+  clearInterval(timer)
+  document.removeEventListener('visibilitychange', onVisible)
+})
+
+const checkTime = (t: number) => `${localDateKey(t)} ${formatHHmm(t)}`
+const displayTime = (t: number) => localDateKey(t) === localDateKey(now.value) ? '今天 ' + formatHHmm(t) : checkTime(t)
+async function save(input: ReviewInput) {
+  if (busy.value) return
+  busy.value = true
+  notice.value = ''
+  try {
+    const time = Date.now()
+    const saved = await saveReview(input, time)
+    if (saved.completed) reviews.setCount(due.value.length - 1)
+    notice.value = saved.time ? checkTime(saved.time) + ' 的复盘已完成'
+      : input.completed ? '已补记其他时间的血糖' : '已补记血糖，待复盘仍保留'
+    await records.refresh(time)
     await refresh()
   } catch (err) {
-    showFailToast(err instanceof Error ? err.message : '保存失败')
+    showFailToast(err instanceof ReviewError ? err.message : '保存失败，请重试')
+    if (err instanceof ReviewError) await refresh()
   } finally {
-    saving[id] = false
+    busy.value = false
   }
 }
 
-const offerExit = computed(() => shouldOfferExitCalibration(profile.profile?.calibrationMode ?? false, stats.value.clean))
-async function exitCalibration() {
+async function remove(scope: TrialRecord | 'older' | 'all') {
+  if (busy.value) return
+  const rows = scope === 'all' ? due.value : scope === 'older' ? older.value : [scope]
+  const selected = rows.map(t => ({ id: t.id, dueAt: t.review!.dueAt }))
+  if (!selected.length) return
+  const range = scope === 'all' ? `全部 ${selected.length} 条待复盘（含未展开的）`
+    : scope === 'older' ? `${localDateKey(midnight.value)} 以前到期的 ${selected.length} 条待复盘`
+      : `核对时间为 ${checkTime(scope.review!.dueAt)} 的这条待复盘`
+  busy.value = true
   try {
-    await showConfirmDialog({ message: '切换后建议会按正常目标值计算，确定吗？' })
-  } catch { return }
-  try {
-    await profile.updateProfile({ calibrationMode: false })
-  } catch (err) {
-    showFailToast(err instanceof Error ? err.message : '切换失败')
+    try {
+      await showConfirmDialog({
+        title: '删除待复盘？', message: `将删除${range}。原试算、打针、饮食、运动和血糖记录都会保留。删除后无法撤销。`,
+        confirmButtonText: '确认删除', confirmButtonColor: 'var(--c-hypo-text)',
+      })
+    } catch { return }
+    notice.value = ''
+    const count = await useRepository().deleteDueReviews(selected, Date.now())
+    if (count) {
+      reviews.setCount(due.value.length - count)
+      notice.value = `已删除 ${count} 条待复盘，原记录已保留`
+    } else showFailToast('待复盘已变化，没有删除')
+    await refresh()
+  } catch {
+    showFailToast('删除失败，请重试')
+  } finally {
+    busy.value = false
   }
 }
+
 const delayHours = computed(() => Math.round(((profile.profile?.reviewDelayMin ?? 180) / 60) * 10) / 10)
 const signed = (x: number) => (Math.abs(x) < 0.05 ? '0.0' : (x > 0 ? '+' : '') + x.toFixed(1))
 </script>
 
 <template>
   <main class="page review-page">
-    <PageHeader title="复盘" />
+    <PageHeader title="复盘">
+      <a class="calibrate-link" href="#/calibrate">专项校准</a>
+    </PageHeader>
 
-    <EmptyState v-if="due.length === 0" title="还没有待复盘的试算"
-      :desc="`每次试算并确认后，约 ${delayHours} 小时会出现在这里，对照微泰 App 填实际血糖，用来校准预测`" />
-    <van-cell-group v-for="t in due" :key="t.id" inset class="review-card">
-      <van-cell :title="title(t)" :label="predicted(t)" />
-      <div class="fill">
-        <label class="line">对照微泰 App 的历史曲线，填 {{ formatHHmm(t.review!.dueAt) }} 的实际血糖
-          <input v-model="inputs[t.id]!.text" class="f-actual" inputmode="decimal">
-        </label>
-        <label class="line check"><input v-model="inputs[t.id]!.interfered" class="f-interfered" type="checkbox">有干扰（运动/加餐/漏记/生病）</label>
-        <van-button type="primary" size="small" class="save-btn" :disabled="saving[t.id]" @click="save(t)">保存</van-button>
-      </div>
-    </van-cell-group>
-
-    <section class="stats">
-      <h3 class="section-title">统计</h3>
-      <p class="counts">已复盘 {{ stats.filled }} 次，有效 {{ stats.clean }} 次</p>
-      <template v-if="stats.clean > 0">
-        <div class="tiles">
-          <div class="tile tile-clean"><div class="tile-label">有效复盘</div><div class="tile-value">{{ stats.clean }} 次</div></div>
-          <div class="tile tile-mean"><div class="tile-label">平均误差</div><div class="tile-value">{{ signed(stats.meanError) }}</div></div>
-          <div class="tile tile-mae"><div class="tile-label">平均绝对误差</div><div class="tile-value">{{ stats.mae.toFixed(1) }}</div></div>
-        </div>
-        <ReviewChart :pairs="stats.pairs" />
+    <nav class="seg" aria-label="复盘和校准">
+      <button type="button" :class="{ on: !params }" :aria-pressed="!params" @click="switchTab(false)">每日复盘</button>
+      <button type="button" :class="{ on: params }" :aria-pressed="params" @click="switchTab(true)">我的系数</button>
+    </nav>
+    <p v-if="notice && !params" class="notice" role="status">{{ notice }}</p>
+    <p v-if="state === 'loading'" role="status">正在读取复盘…</p>
+    <div v-else-if="state === 'error'" class="card" role="alert">
+      <p>复盘读取失败，请重试。</p>
+      <van-button block @click="refresh">重试</van-button>
+    </div>
+    <template v-else>
+      <template v-if="params">
+        <ReviewInsights :rows="rows" :now="now" :trials="trials" :bg="history.bg"
+          :ready-id="readyId" :pending-id="ordered[0]?.id" />
+        <CandidatePanel v-if="profile.profile?.candidate" :rows="comparison" />
+        <section class="card">
+          <h2 class="section-title">试算正在用的系数</h2>
+          <p>碳水系数 {{ profile.params?.icr }} 克/单位<br>敏感系数 {{ profile.params?.isf }} mmol/L/单位</p>
+          <p>复盘不会自动改系数。若多次偏差较大，请和医生核对记录，商量是否需要专项测试。</p>
+          <a class="settings" href="#/settings?section=params">去设置查看系数版本</a>
+        </section>
       </template>
-      <p v-else class="none">还没有有效复盘</p>
-      <div v-if="offerExit" class="exit">
-        <span>已有 {{ stats.clean }} 次有效复盘，可以切换到正常目标值<br><span class="exit-stats">平均绝对误差 {{ stats.mae.toFixed(1) }}，平均误差 {{ signed(stats.meanError) }}</span></span>
-        <van-button size="small" type="primary" class="exit-btn" @click="exitCalibration">切换</van-button>
+      <div v-show="!params" class="daily">
+        <p v-if="lastLowAt != null" class="daily-risk" role="status">
+          {{ displayTime(lastLowAt) }} 有低血糖记录。如果现在仍偏低，请先处理低血糖。请和医生核对记录。
+          <a :href="'#/records?at=' + lastLowAt">去记录核对实测</a>
+        </p>
+        <p v-else-if="headline?.includes('低血糖')" class="daily-risk" role="status">{{ headline }}</p>
+        <p v-else-if="remind">现用系数已积累 {{ currentCount }} 次有效复盘，请和医生核对系数和目标值。</p>
+        <p v-else-if="rows.length" class="headline">{{ headline }}</p>
+        <a v-if="runningTest" class="running-test" href="#/calibrate">专项测试{{ runningTest.dueAt <= now ? '已到时间' : '进行中' }} · {{ displayTime(runningTest.dueAt) }} 核对结果</a>
+        <a v-if="profile.profile?.candidate" class="settings" href="#/review?tab=params">正在观察候选系数，查看对照</a>
+        <div v-if="nextDue" class="next-review">
+          <strong>下次核对 · {{ displayTime(nextDue) }}</strong>
+          <p>{{ due.length ? '这条现在不用填' : '现在还没有待复盘的试算，不用提前填' }}，到时再看血糖仪上的实测值。</p>
+        </div>
+        <EmptyState v-if="!due.length && !nextDue" title="还没有待复盘的试算"
+          :desc="`记录短效针或进餐后，约 ${delayHours} 小时会出现在这里。到时对照微泰 App 的历史曲线填写实际血糖。`" />
+        <h2 v-if="due.length === 1" class="section-title single-task">待复盘 1 条</h2>
+        <section v-else-if="due.length > 1" class="card queue">
+          <h2 class="section-title">待复盘 {{ due.length }} 条</h2>
+          <p>{{ focus ? '先看选中的试算。' : ready.size ? ready.size + ' 条已有实测，已放在前面。' : '按核对时间从近到远排列。' }}今天以前有 {{ older.length }} 条。清理只删待办，保留原记录。</p>
+          <div class="actions">
+            <van-button :disabled="busy || !older.length" @click="remove('older')">清理今天以前</van-button>
+            <van-button :disabled="busy" @click="remove('all')">清理全部待复盘</van-button>
+          </div>
+        </section>
+        <article v-for="t in visible" :key="t.id + ':' + t.review!.dueAt" class="card review-card" :class="{ focused: t.id === focus }">
+          <h2 class="section-title">核对 {{ checkTime(t.review!.dueAt) }}</h2>
+          <ReviewEntry :trial="t" :history="history" :now="now" :busy="busy" :is-used="isUsed" @save="save" @remove="remove" />
+        </article>
+        <div v-if="visible.length < due.length" class="more">
+          <p>已显示 {{ visible.length }} 条，共 {{ due.length }} 条</p>
+          <van-button block @click="limit += PAGE_SIZE">显示更多</van-button>
+        </div>
+
+        <section v-if="rows.length" class="completed" :class="{ pinned: completed[0]?.trial.id === focus }">
+          <h2 class="section-title">已完成 · 可补记其他时间</h2>
+          <details v-for="r in completed" :key="r.trial.id" :open="r.trial.id === focus" class="card">
+            <summary>{{ checkTime(r.trial.createdAt) }} 试算<br>
+              <span :class="{ low: r.low }">{{ r.low ? '曾有低血糖 · ' : '' }}{{ r.quality === 'excluded' ? '有干扰' : r.quality === 'standard' ? '普通' : '可供核对' }}</span>
+            </summary>
+            <ReviewEntry :trial="r.trial" :history="history" :now="now" :busy="busy" :completed="r" @save="save" />
+          </details>
+          <van-button v-if="completed.length < rows.length" block @click="completedLimit += PAGE_SIZE">更多已完成复盘</van-button>
+        </section>
+
+        <section v-if="!params" class="stats">
+          <h3 class="section-title">历次统计（含所有系数版本）</h3>
+          <p class="counts">已复盘 {{ stats.filled }} 次，有效 {{ stats.clean }} 次</p>
+          <template v-if="stats.clean > 0">
+            <div class="tiles">
+              <div class="tile tile-clean"><div class="tile-label">有效复盘</div><div class="tile-value">{{ stats.clean }} 次</div></div>
+              <div class="tile tile-mean"><div class="tile-label">平均误差</div><div class="tile-value">{{ signed(stats.meanError) }}</div></div>
+              <div class="tile tile-mae"><div class="tile-label">平均绝对误差</div><div class="tile-value">{{ stats.mae.toFixed(1) }}</div></div>
+            </div>
+            <p>误差单位 mmol/L。正数表示实测高于预计，负数表示低于预计。</p>
+          </template>
+          <p v-else class="none">还没有有效复盘</p>
+        </section>
       </div>
-    </section>
+    </template>
   </main>
 </template>
 
 <style scoped>
-.review-card { margin-top: 12px; }
-.fill { padding: 8px 16px 12px; }
-.line { display: block; margin: 8px 0; font-size: 14px; }
-.line input:not([type='checkbox']) { display: block; width: 100%; margin-top: 6px; padding: 6px; border: 1px solid var(--c-border); border-radius: 4px; box-sizing: border-box; }
-.check input { margin-right: 6px; }
+.seg { margin: 8px 0 16px; }
+a, summary { min-height: 48px; font-weight: 600; color: var(--c-primary-text); cursor: pointer; }
+a { display: flex; align-items: center; }
+.calibrate-link { padding: 6px 12px; border: 1px solid var(--c-field); border-radius: 12px; background: var(--c-card); text-decoration: none; }
+.headline { margin-bottom: 16px; }
+.daily-risk, .next-review, .running-test { padding: 12px 14px; border-radius: 14px; margin: 0 0 14px; background: var(--c-primary-bg); }
+.daily-risk { order: -2; background: var(--c-hypo-bg); }
+.daily-risk, .low { color: var(--c-hypo-text); font-weight: 600; }
+.next-review strong { font-size: 19px; color: var(--c-primary-text); }
+.next-review p { margin: 4px 0 0; }
+.focused { box-shadow: 0 0 0 2px var(--c-primary); }
+.daily { display: flex; flex-direction: column; }
+.completed { margin-top: 20px; }
+.completed.pinned { order: -1; margin: 0 0 14px; }
+.completed details { margin: 10px 0; padding-block: 12px; }
+summary span { font-size: 16px; margin-left: 20px; }
+.section-title { margin: 0; }
+p { margin: 6px 0; color: var(--c-text-2); }
+.notice { padding: 10px 12px; color: var(--c-primary-text); background: var(--c-primary-bg); border-radius: var(--radius); }
+.single-task { margin-bottom: 10px; }
+.queue p { margin-bottom: 12px; }
+.actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(135px, 100%), 1fr)); gap: 8px; }
+.actions .van-button { padding: 6px; }
+.review-card .section-title { color: var(--c-primary-text); }
+.more { text-align: center; }
 .stats { padding: 16px 0; }
-.counts, .none { font-size: 14px; color: var(--c-text-2); margin: 8px 0; }
-.tiles { display: flex; gap: 8px; margin: 12px 0; }
-.tile { flex: 1; min-width: 0; background: var(--c-card); border-radius: var(--radius); box-shadow: var(--shadow-card); padding: 12px 8px; text-align: center; }
-.tile-label { font-size: 14px; color: var(--c-text-2); }
+.tiles { display: flex; gap: 8px; margin: 12px 0; flex-wrap: wrap; }
+.tile { flex: 1 0 88px; background: var(--c-card); border-radius: var(--radius); box-shadow: var(--shadow-card); padding: 12px 6px; text-align: center; }
+.tile-label { font-size: 16px; color: var(--c-text-2); }
 .tile-value { margin-top: 4px; font-size: 20px; font-weight: 600; color: var(--c-text); }
-.exit-stats { color: var(--c-text-2); font-size: 14px; }
-.exit { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 12px; }
 </style>

@@ -1,12 +1,15 @@
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import Vant from 'vant'
-import { setRepository, useRepository } from '../../src/data/repo'
+import { DexieRepository, setRepository, useRepository } from '../../src/data/repo'
 import type { TrialRecord } from '../../src/data/schema'
 import { DEFAULT_TARGETS } from '../../src/engine/params'
 import { useProfileStore } from '../../src/stores/profile'
+import { useRecordsStore } from '../../src/stores/records'
+import App from '../../src/App.vue'
 import ReviewPage from '../../src/pages/ReviewPage.vue'
 import { freshRepo } from '../helpers'
 
@@ -39,7 +42,9 @@ async function setup(trials: TrialRecord[]) {
     bolusHabit: { breakfast: 6, lunch: 6, dinner: 8 }, penStep: 1,
   }, NOW - 86400000)
   for (const t of trials) await useRepository().saveTrial(t)
-  const w = mount(ReviewPage, { global: { plugins: [pinia, Vant], stubs: { ReviewChart: true } } })
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/review', component: ReviewPage }] })
+  await router.push('/review')
+  const w = mount(App, { global: { plugins: [pinia, router, Vant], stubs: { ReviewChart: true } } })
   await settle()
   return { w, profile }
 }
@@ -49,8 +54,268 @@ const filled = (id: string, actualBg: number, interfered = false): TrialRecord =
   trial(id, { review: { dueAt: DUE, actualBg, interfered, filledAt: NOW - 1000 } })
 
 beforeEach(() => { dialog.show.mockReset(); dialog.fail.mockReset(); dialog.show.mockResolvedValue('confirm') })
+enableAutoUnmount(afterEach)
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
 
 describe('ReviewPage', () => {
+  const badge = '.van-tabbar-item .van-badge'
+  const midnight = new Date(2026, 0, 5).getTime()
+  const at = (id: string, dueAt: number) => trial(id, { createdAt: dueAt - 3 * 3600000, review: { dueAt } })
+  const click = async (w: ReturnType<typeof mount>, text: string) => {
+    const button = btn(w, text)
+    expect(button, text).toBeDefined()
+    await button!.trigger('click')
+    await settle()
+  }
+
+  it('按到期时间倒序分批展示，可展开较早的待办且保留输入', async () => {
+    const { w } = await setup(Array.from({ length: 7 }, (_, i) => at(String(i), NOW - i * 3600000)))
+    expect(w.text()).toContain('待复盘 7 条')
+    expect(w.findAll('.review-card')).toHaveLength(5)
+    expect(w.find('.review-card').text()).toContain('2026-01-05 15:00')
+    await w.find('.f-actual').setValue('7.4')
+    await click(w, '显示更多')
+    expect(w.findAll('.review-card')).toHaveLength(7)
+    expect((w.find('.f-actual').element as HTMLInputElement).value).toBe('7.4')
+    expect(btn(w, '显示更多')).toBeUndefined()
+  })
+
+  it('单条删除先确认核对时刻，取消保留草稿，确认后同步底部角标', async () => {
+    const { w } = await setup([at('today', midnight), at('earlier', midnight - 60000)])
+    expect(w.get(badge).text()).toBe('2')
+    await w.find('.f-actual').setValue('6.8')
+    dialog.show.mockRejectedValueOnce('cancel')
+    await click(w, '删除这条')
+    expect(dialog.show.mock.calls[0]![0].message).toContain('2026-01-05 00:00')
+    expect((w.find('.f-actual').element as HTMLInputElement).value).toBe('6.8')
+    expect((await useRepository().listDueReviews(NOW))).toHaveLength(2)
+    await click(w, '删除这条')
+    expect(w.get(badge).text()).toBe('1')
+    expect(w.find('.review-card').text()).toContain('2026-01-04 23:59')
+    expect((await useRepository().getTrial('today'))!).not.toHaveProperty('review')
+  })
+
+  it('清理今天以前按本地到期日，清理全部覆盖未展开的待办，均不删已填与未到期项', async () => {
+    const old = Array.from({ length: 6 }, (_, i) => at('old' + i, midnight - 1 - 60000 * i))
+    const today = Array.from({ length: 7 }, (_, i) => at('today' + i, midnight + 60000 * i))
+    const { w } = await setup([...old, ...today, filled('filled', 6.8), at('future', NOW + 1)])
+    dialog.show.mockRejectedValueOnce('cancel')
+    await click(w, '清理今天以前')
+    expect(w.get(badge).text()).toBe('13')
+    expect(dialog.show.mock.calls[0]![0].message).toContain('6 条')
+    await click(w, '清理今天以前')
+    expect(w.get(badge).text()).toBe('7')
+    expect((await useRepository().getTrial('today0'))!.review).toEqual({ dueAt: midnight })
+    expect((await useRepository().getTrial('old0'))!).not.toHaveProperty('review')
+    await click(w, '清理全部待复盘')
+    expect(dialog.show.mock.calls.at(-1)![0].message).toContain('7 条')
+    expect(w.find(badge).exists()).toBe(false)
+    expect(w.text()).toContain('还没有待复盘的试算')
+    expect(w.text()).toContain('已复盘 1 次，有效 1 次')
+    expect((await useRepository().listDueReviews(NOW + 1)).map(t => t.id)).toEqual(['future'])
+    expect((await useRepository().listTrials())).toHaveLength(15)
+  })
+
+  it('隔天回到前台时更新核对日期和待办，保留未变化的草稿', async () => {
+    const tomorrow = new Date(2026, 0, 6).getTime()
+    const { w } = await setup([trial('t'), at('next', tomorrow)])
+    await w.find('.f-actual').setValue('7.1')
+    expect(w.get(badge).text()).toBe('1')
+    vi.setSystemTime(tomorrow + 60000)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await settle()
+    expect(w.get(badge).text()).toBe('2')
+    expect((w.findAll('.f-actual')[1]!.element as HTMLInputElement).value).toBe('7.1')
+    await click(w, '清理今天以前')
+    expect(w.get(badge).text()).toBe('1')
+    expect((await useRepository().getTrial('next'))!.review).toEqual({ dueAt: tomorrow })
+    expect((await useRepository().getTrial('t'))!).not.toHaveProperty('review')
+  })
+
+  it('待办被清理后，重新导入同一试算不会带回之前的复盘草稿', async () => {
+    const { w } = await setup([trial('t')])
+    await w.find('.f-actual').setValue('7.1')
+    await w.find('.f-interfered').setValue(true)
+    await click(w, '删除这条')
+    expect(w.find('.review-card').exists()).toBe(false)
+    await useRepository().saveTrial(trial('t'))
+    document.dispatchEvent(new Event('visibilitychange'))
+    await settle()
+    expect((w.get('.f-actual').element as HTMLInputElement).value).toBe('')
+    expect((w.get('.f-interfered').element as HTMLInputElement).checked).toBe(false)
+  })
+
+  it.each(['removed', 'filled', 'rescheduled', 'cleared'])('旧输入不能改写变化后的复盘或额外写血糖，%s', async change => {
+    const { w } = await setup([trial('t')])
+    await w.find('.f-actual').setValue('7.4')
+    const repo = useRepository()
+    if (change === 'removed') await repo.saveTrial(trial('t', { review: undefined }))
+    if (change === 'filled') await repo.saveTrial(filled('t', 9.1))
+    if (change === 'rescheduled') await repo.saveTrial(at('t', DUE + 60000))
+    if (change === 'cleared') await repo.clearLocalData('records')
+    const before = await repo.getTrial('t')
+    await click(w, '保存')
+    expect(await repo.getTrial('t')).toEqual(before)
+    expect(await repo.listBg(0, Infinity)).toEqual([])
+    expect(dialog.fail).toHaveBeenCalled()
+    if (change === 'rescheduled') expect((w.find('.f-actual').element as HTMLInputElement).value).toBe('')
+    else expect(w.find(badge).exists()).toBe(false)
+  })
+
+  it('读取失败不冒充空列表，可重试，删除失败不移除待办', async () => {
+    vi.spyOn(DexieRepository.prototype, 'listTrials').mockRejectedValueOnce(new Error('读取失败'))
+    const { w } = await setup([trial('t')])
+    expect(w.text()).not.toContain('还没有待复盘的试算')
+    await click(w, '重试')
+    expect(w.get(badge).text()).toBe('1')
+    vi.spyOn(useRepository(), 'deleteDueReviews').mockRejectedValueOnce(new Error('删除失败'))
+    await click(w, '删除这条')
+    expect(dialog.fail).toHaveBeenCalled()
+    expect(w.get(badge).text()).toBe('1')
+    expect(w.findAll('.review-card')).toHaveLength(1)
+    await click(w, '删除这条')
+    expect(w.find(badge).exists()).toBe(false)
+  })
+
+  it('复用已有血糖，确认才结束，不重复写入或抹掉时间', async () => {
+    const { w } = await setup([trial('t')])
+    const value = { id: 'b', time: DUE-2*60000, value: 8.8, source: 'manual' as const }
+    const repo = useRepository()
+    await repo.saveBg(value)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await settle()
+    expect(w.text()).toContain('11:58')
+    expect(w.text()).toContain('8.8')
+    expect(await repo.listDueReviews(NOW)).toHaveLength(1)
+    await click(w, '用这条完成复盘')
+    expect(await repo.listBg(0, Infinity)).toEqual([value])
+    expect((await repo.getTrial('t'))!.review).toMatchObject({ actualBg: 8.8, measuredAt: value.time, bgId:'b' })
+    expect(w.find('.review-card').exists()).toBe(false)
+    expect(w.text()).toContain('已复盘 1 次，有效 1 次')
+  })
+
+  it('只补其他时点，保留待办，之后可看已完成的核对和其他实测', async () => {
+    const { w } = await setup([trial('t')])
+    await w.get('.extra-reading').setValue('9.3')
+    await click(w, '保存')
+    expect(await useRepository().listDueReviews(NOW)).toHaveLength(1)
+    expect(await useRepository().listBg(0, Infinity)).toHaveLength(1)
+    await w.get('.f-actual').setValue('7')
+    await w.get('.f-interfered').setValue(true)
+    await w.get('.change-kind').setValue('meal')
+    await click(w, '保存')
+    expect((await useRepository().getTrial('t'))!.review).toMatchObject({ change:'meal', interfered:true })
+    expect(w.get('.completed').text()).toContain('实际饮食有变化')
+    expect(w.get('.completed').text()).toContain('9.3')
+  })
+
+  it('完成复盘再补记时不重复提交主点，新增的低血糖进入风险提示', async () => {
+    const { w } = await setup([trial('t')])
+    await w.get('.f-actual').setValue('7.4')
+    await click(w, '保存')
+    const original = (await useRepository().getTrial('t'))!.review
+    await w.get('.completed .extra-reading').setValue('3.2')
+    await click(w, '保存补记')
+    expect(dialog.fail).not.toHaveBeenCalled()
+    expect((await useRepository().getTrial('t'))!.review).toEqual(original)
+    expect((await useRepository().listBg(0, NOW)).map(b => b.value)).toEqual([3.2, 7.4])
+    expect(w.get('.completed').text()).toContain('低血糖')
+  })
+
+  it('日常复盘和我的系数分开显示，历史版本不计入当前误差', async () => {
+    const { w } = await setup([filled('t', 7.2)])
+    await click(w, '我的系数')
+    expect(w.find('.insights').exists()).toBe(true)
+    expect(w.find('.stats').exists()).toBe(false)
+    expect(w.find('a[href="#/calibrate"]').exists()).toBe(true)
+    await click(w, '每日复盘')
+    expect(w.find('.stats').exists()).toBe(true)
+  })
+
+  it('两个日常入口之外，页头常驻专项校准，未到期时明确下次核对时间', async () => {
+    const { w } = await setup([at('next', NOW + 2 * 3600000), at('first', NOW + 3600000)])
+    expect(w.get('.review-page nav').text()).toBe('每日复盘我的系数')
+    expect(w.get('.next-review').text()).toContain('今天 16:00')
+    expect(w.get('.next-review').text()).toContain('不用')
+    expect(w.find('.review-card').exists()).toBe(false)
+    expect(w.get('.page-header a[href="#/calibrate"]').text()).toBe('专项校准')
+    await click(w, '我的系数')
+    expect(w.get('.page-header a[href="#/calibrate"]').text()).toBe('专项校准')
+    await click(w, '每日复盘')
+    vi.setSystemTime(NOW + 3600000)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await settle()
+    expect(w.get('.review-card').text()).toContain('16:00')
+    expect(w.get('.next-review').text()).toContain('17:00')
+  })
+
+  it('自动把有唯一可用实测的待办放到前面，不自动保存', async () => {
+    const { w } = await setup([trial('t'), at('later', NOW)])
+    await useRepository().saveBg({ id:'ready', time:DUE - 60000, value:7, source:'manual' })
+    document.dispatchEvent(new Event('visibilitychange'))
+    await settle()
+    expect(w.get('.queue').text()).toContain('1 条已有实测')
+    expect(w.get('.review-card').text()).toContain('用这条完成复盘')
+    await click(w, '我的系数')
+    expect(w.get('.insights').text()).toContain('去核对已记的血糖')
+    expect((await useRepository().getTrial('t'))!.review).toEqual({ dueAt:DUE })
+  })
+
+  it('已用于另一条复盘的实测不再预选，可以另填或只补记其他时点', async () => {
+    const { w } = await setup([trial('a'), trial('b')])
+    await useRepository().saveBg({id:'reading', time:DUE-60000, source:'manual', value:7.3})
+    document.dispatchEvent(new Event('visibilitychange'))
+    await settle()
+    await click(w, '用这条完成复盘')
+    const remaining = w.get('.review-card')
+    expect(remaining.text()).toContain('已用于另一条复盘')
+    expect(remaining.text()).not.toContain('用这条完成复盘')
+    expect(remaining.find('.f-actual').exists()).toBe(true)
+  })
+
+  it('回前台重新读取已保存的干扰标记和低血糖线，不能自动清掉干扰', async () => {
+    const { w } = await setup([trial('t')])
+    const repo = useRepository()
+    const stored = (await repo.getProfile())!
+    await repo.saveProfile({ ...stored, targets:{ ...stored.targets, hypo:4.3 } })
+    await repo.saveTrial(trial('t', {review:{ dueAt:DUE, interfered:true, change:'dose' }}))
+    await repo.saveBg({ id:'r',time:DUE,value:4.2,source:'manual' })
+    document.dispatchEvent(new Event('visibilitychange'))
+    await settle()
+    expect(w.get('.daily-risk').text()).toContain('低血糖')
+    expect((w.get('.f-interfered').element as HTMLInputElement).checked).toBe(true)
+    expect((w.get('.change-kind').element as HTMLSelectElement).value).toBe('dose')
+    await click(w, '用这条完成复盘')
+    expect((await repo.getTrial('t'))!.review).toMatchObject({interfered:true,change:'dose',actualBg:4.2})
+  })
+
+  it('已清理待办仍计入试算，独立手记的低血糖在两个页面优先显示', async () => {
+    const { w, profile } = await setup([])
+    const paramVersionId = profile.params!.id
+    await useRepository().saveTrial(trial('gone', { paramVersionId, review: undefined }))
+    await useRepository().saveBg({ id:'low', time:DUE, value:3.3, source:'manual' })
+    document.dispatchEvent(new Event('visibilitychange'))
+    await settle()
+    expect(w.get('.daily-risk').text()).toContain('低血糖')
+    expect(w.get('.daily-risk').text()).toContain('12:00')
+    expect(w.find('.review-card').exists()).toBe(false)
+    await click(w, '我的系数')
+    expect(w.get('.insights .risk').text()).toContain('1 条实测')
+    expect(w.get('.insights .counts').text()).toContain('1 次试算')
+    expect(w.get('.insights .counts').text()).toContain('0 次已复盘')
+    expect(w.get('.insights').text()).not.toContain('继续照常记录')
+  })
+
+  it('专项测试进行中时每日复盘给出直接入口及时间', async () => {
+    const { w } = await setup([])
+    await useRepository().saveCalibTest({ id:'test', kind:'basal', insulinId:'aspart', startedAt:NOW - 60_000,
+      status:'running', startBg:8, dueAt:NOW + 3600000 })
+    document.dispatchEvent(new Event('visibilitychange'))
+    await settle()
+    expect(w.get('.running-test').text()).toContain('16:00')
+    expect(w.get('.running-test').attributes('href')).toBe('#/calibrate')
+  })
+
   it('shows a due review card with exact copy', async () => {
     const { w } = await setup([trial('t1')])
     const t = w.text()
@@ -64,15 +329,18 @@ describe('ReviewPage', () => {
 
   it('saving writes actualBg/interfered/filledAt and a review BgReading at dueAt', async () => {
     const { w } = await setup([trial('t1')])
+    expect(w.get(badge).text()).toBe('1')
     await w.find('.f-actual').setValue('7.4')
     await btn(w, '保存')!.trigger('click')
     await settle()
     const repo = useRepository()
     const t = await repo.getTrial('t1')
-    expect(t!.review).toEqual({ dueAt: DUE, actualBg: 7.4, interfered: false, filledAt: NOW })
+    expect(t!.review).toMatchObject({ dueAt: DUE, actualBg: 7.4, interfered: false, filledAt: NOW, measuredAt: DUE, bgId: expect.any(String) })
     const bg = await repo.listBg(0, NOW + 1e9)
     expect(bg).toHaveLength(1)
     expect(bg[0]).toMatchObject({ time: DUE, value: 7.4, source: 'review' })
+    expect(useRecordsStore().bg).toEqual(bg)
+    expect(w.find(badge).exists()).toBe(false)
     expect(w.find('.review-card').exists()).toBe(false)
     expect(w.text()).toContain('已复盘 1 次，有效 1 次')
     expect(w.find('.tile-mean .tile-value').text()).toBe('+0.9')
@@ -103,25 +371,21 @@ describe('ReviewPage', () => {
     expect((await useRepository().getTrial('t1'))!.review!.actualBg).toBeUndefined()
   })
 
-  it('offers leaving calibration after 10 clean reviews, with confirmation', async () => {
-    const trials = Array.from({ length: 10 }, (_, i) => filled('f' + i, 6.5))
-    const { w, profile } = await setup(trials)
-    expect(w.text()).toContain('已有 10 次有效复盘，可以切换到正常目标值')
-    dialog.show.mockRejectedValueOnce('cancel')
-    await btn(w, '切换')!.trigger('click')
-    await settle()
-    expect(profile.profile!.calibrationMode).toBe(true)
-    await btn(w, '切换')!.trigger('click')
-    await settle()
-    expect(dialog.show).toHaveBeenLastCalledWith({ message: '切换后建议会按正常目标值计算，确定吗？' })
-    expect(profile.profile!.calibrationMode).toBe(false)
+  it('仅有历史版本或低血糖时不提示直接退出校准期', async () => {
+    const { w } = await setup(Array.from({ length: 10 }, (_, i) => filled('f' + i, i === 0 ? 3.2 : 6.5)))
     expect(w.text()).not.toContain('可以切换到正常目标值')
+    expect(w.text()).toContain('出现低血糖')
+    expect(btn(w, '切换')).toBeUndefined()
   })
 
-  it('M7 the calibration-exit prompt shows the error statistics', async () => {
-    const trials = Array.from({ length: 10 }, (_, i) => filled('f' + i, i < 6 ? 7.5 : 6.0))
-    const { w } = await setup(trials) // errors vs 6.5: six +1.0, four -0.5
-    expect(w.find('.exit').text()).toContain('平均绝对误差 0.8，平均误差 +0.4')
+  it('现用版本积累 10 次也仅提示与医生核对，不自动调整目标', async () => {
+    const { w, profile } = await setup([])
+    for (let i = 0; i < 10; i++) await useRepository().saveTrial({ ...filled('f' + i, 7), paramVersionId: profile.params!.id })
+    document.dispatchEvent(new Event('visibilitychange'))
+    await settle()
+    expect(w.text()).toContain('已积累 10 次有效复盘')
+    expect(w.text()).toContain('和医生核对')
+    expect(profile.profile!.calibrationMode).toBe(true)
   })
 
   it('empty state explains reviews', async () => {

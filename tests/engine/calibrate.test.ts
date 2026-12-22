@@ -283,6 +283,12 @@ describe('calibrate', () => {
     const less = run([basalTest(), corrTest(5.4), corrTest(5.4)]) // ISF 3.8
     expect(less.proposal).toEqual({ icr: 12.5, isf: 3.8, limited: [], changed: true })
   })
+  it('小数取整后也不能突破本批原始系数的 25% 下限', () => {
+    const before = { ...versions[0]!, isf: 2.7 }
+    const r = run([basalTest(), corrTest(9), corrTest(8.9)], { current: before, versions: [before] })
+    expect(r.isf.value).toBeCloseTo(2.025)
+    expect(r.proposal).toMatchObject({ isf: 2.1, limited: ['isf'] })
+  })
   it('saving and coming back with the same tests does not tighten again', () => {
     const tests = [basalTest(), corrTest(10.5), corrTest(10.5)]
     const saved = [{ createdAt: NOW - HOUR, icr: 12.5, isf: 1.9 }, ...versions]
@@ -310,6 +316,10 @@ describe('calibrate', () => {
     const r = run([basalTest(), corrTest(13.5), corrTest(8)])
     expect(r.isf.count).toBe(1)
     expect(r.unusable).toEqual({ meal: 0, correction: 1 })
+  })
+  it('requires a passing basal check even if the meal or correction tests remain in date', () => {
+    expect(run([corrTest(9), corrTest(9)]).proposal).toBeUndefined()
+    expect(run([basalTest({ startedAt: NOW - 15 * DAY }), mealTest(9), mealTest(9)]).proposal).toBeUndefined()
   })
   it('no proposal while the newest basal check failed', () => {
     const r = run([basalTest(), mealTest(9), mealTest(9), basalTest({ startedAt: NOW - HOUR, maxBg: 11 })])

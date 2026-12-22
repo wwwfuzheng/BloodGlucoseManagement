@@ -15,9 +15,9 @@ import { freshRepo } from '../helpers'
 
 describe('ui components', () => {
   it('PageHeader renders title and right slot', () => {
-    const w = mount(PageHeader, { props: { title: '记录' }, slots: { default: '<button>补记</button>' } })
+    const w = mount(PageHeader, { global: { plugins: [Vant] }, props: { title: '记录' }, slots: { default: '<button>补记</button>' } })
     expect(w.find('h1').text()).toBe('记录')
-    expect(w.find('button').text()).toBe('补记')
+    expect(w.findAll('button').map(b => b.text())).toEqual(['怎么用', '补记'])
   })
   it('ActionIcon draws a hidden line icon for edit, delete and add', () => {
     const names = ['edit', 'delete', 'add'] as const
@@ -38,8 +38,16 @@ describe('ui components', () => {
   })
   it('zone text tokens are defined with readable values', () => {
     const css = readFileSync('src/style.css', 'utf8')
-    for (const [k, v] of Object.entries({ hypo: '#c4161c', low: '#9a4d00', high: '#8a5a00', ok: '#237a35' }))
-      expect(css).toContain(`--c-${k}-text: ${v};`)
+    // 检查实际前景和底色的对比度，避免把测试绑在某一套配色上。
+    const luminance = (token: string) => {
+      const rgb = css.match(new RegExp('--c-' + token + ': #([0-9a-f]{6});'))![1]!
+      const [r, g, b] = rgb.match(/../g)!.map(hex => parseInt(hex, 16) / 255)
+        .map(x => x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+    }
+    for (const k of ['hypo', 'low', 'high', 'ok', 'primary']) {
+      expect((luminance(k + '-bg') + 0.05) / (luminance(k + '-text') + 0.05)).toBeGreaterThanOrEqual(4.5)
+    }
   })
   it('every tab has an svg icon', async () => {
     setRepository(freshRepo())

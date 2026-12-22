@@ -36,8 +36,8 @@ watch(value, v => emit('change', v), { immediate: true })
 <template>
   <div class="eat-form">
     <div class="seg">
-      <button type="button" :class="{ on: mode === 'food' }" @click="mode = 'food'">选食物</button>
-      <button type="button" :class="{ on: mode === 'grams' }" @click="mode = 'grams'">填克数</button>
+      <button type="button" :class="{ on: mode === 'food' }" :aria-pressed="mode === 'food'" @click="mode = 'food'">选食物</button>
+      <button type="button" :class="{ on: mode === 'grams' }" :aria-pressed="mode === 'grams'" @click="mode = 'grams'">填克数</button>
     </div>
     <label v-if="mode === 'grams'" class="line">碳水
       <span class="field"><input v-model="gramsText" class="f-carbs" inputmode="decimal" placeholder="克"><span class="suffix">克</span></span>
@@ -50,12 +50,9 @@ watch(value, v => emit('change', v), { immediate: true })
 </template>
 
 <style scoped>
-.seg { display: flex; border: 1px solid var(--c-primary); border-radius: 8px; overflow: hidden; margin: 4px 0 8px; }
-.seg button { flex: 1; min-height: 44px; border: 0; background: var(--c-card); color: var(--c-primary); padding: 0 12px; font-size: 14px; }
-.seg button.on { background: var(--c-primary); color: var(--c-card); }
-.line { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 10px 0; font-size: 15px; color: var(--c-text); }
+.line { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 10px 0; font-size: 17px; color: var(--c-text); }
 .line input { flex: 1; min-width: 0; min-height: 44px; box-sizing: border-box; padding: 6px 8px; font-size: 16px; border: 1px solid var(--c-border); border-radius: 8px; background: var(--c-card); color: var(--c-text); }
 .field { flex: 1; display: flex; align-items: center; gap: 6px; min-width: 0; }
-.suffix { font-size: 14px; color: var(--c-text-2); white-space: nowrap; }
+.suffix { font-size: 16px; color: var(--c-text-2); white-space: nowrap; }
 .hint { padding: 4px 0 8px; color: var(--c-text-2); }
 </style>

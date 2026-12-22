@@ -10,8 +10,11 @@ import { INSULINS } from '../engine/insulins'
 import { validateInputs } from '../engine/safety'
 import { localDateKey } from '../engine/time'
 import { newId, useRepository } from '../data/repo'
-import type { BgReading, CalibRecord, DoseRecord, MealRecord, ParamVersion } from '../data/schema'
-import { useProfileStore } from './profile'
+import type { BgReading, CalibRecord, Candidate, DoseRecord, MealRecord, ParamVersion } from '../data/schema'
+import { adoptionBlock, candidateKey, sourceTests, type Comparison } from '../ui/candidate'
+import { compareCandidate } from '../ui/reviewInsights'
+import { readReviewRows } from './reviews'
+import { useProfileStore, validSource, writeVersion } from './profile'
 import { useRecordsStore } from './records'
 import { BG_STALE_MS } from './trial'
 
@@ -22,7 +25,7 @@ const BASAL_OFF_MMOL = 1.0
 const plain = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T
 
 export interface CalibStart { kind: CalibKind; bg: number; trend: Trend; bgAt: EpochMs; units?: number; carbs?: number }
-export interface CalibFinish { endBg?: number; minBg?: number; maxBg?: number; interfered?: boolean }
+export interface CalibFinish { endBg?: number; endBgId?: string; minBg?: number; maxBg?: number; interfered?: boolean }
 /** 这次为什么不算数：记录里多了针、饭、运动；自己的记录被删或挪了时间；使用者说有干扰 */
 export type CalibCause = 'dose' | 'meal' | 'exercise' | 'record' | 'user'
 
@@ -122,6 +125,7 @@ export const useCalibrateStore = defineStore('calibrate', {
         if (!p || !profile.params) throw new Error('尚未完成设置')
         await this.load(now) // 页面开着的时候可能在别处又记了东西
         if (this.running) throw new Error('已经有一个测试在进行')
+        if (p.candidate) throw new Error('已有候选系数在观察，请先处理候选')
         if (this.blocks(i.kind, now).length > 0) throw new Error('现在还不能开始，请看页面上的原因')
         assertBg(i.bg)
         if (now - i.bgAt > BG_STALE_MS) throw new Error('血糖填了超过 15 分钟，请重新填')
@@ -178,7 +182,6 @@ export const useCalibrateStore = defineStore('calibrate', {
         } else {
           assertBg(i.endBg)
           next.endBg = i.endBg
-          reading = { id: newId(), time: t.dueAt, value: i.endBg as number, source: 'manual' }
         }
         const [doses, meals, exercises] = await Promise.all([
           repo.listDoses(t.startedAt, t.dueAt), repo.listMeals(t.startedAt, t.dueAt), repo.listExercises(t.startedAt - 3 * HOUR, t.dueAt),
@@ -203,7 +206,22 @@ export const useCalibrateStore = defineStore('calibrate', {
         }
         if (cause) { next.status = 'void'; next.voidReason = 'interfered' }
         await repo.transaction(async () => {
-          if (reading) await repo.saveBg(reading)
+          const current = (await repo.listCalibTests()).find(item => item.id === t.id)
+          if (current?.status !== 'running' || current.dueAt !== t.dueAt) throw new Error('测试已变化，请重新打开')
+          if (next.endBg !== undefined && t.kind !== 'basal') {
+            const minute = Math.floor(t.dueAt / MIN) * MIN
+            const existing = await repo.listBg(minute, Math.min(now, minute + MIN - 1))
+            reading = existing.find(b => b.value === next.endBg && (!i.endBgId || b.id === i.endBgId))
+            if (i.endBgId && !reading) throw new Error('已记的血糖已变化，请重新核对')
+            if (!i.endBgId && existing.length && (!reading || existing.length > 1)) {
+              throw new Error('同一分钟已有其他读数，请先核对已有血糖')
+            }
+            if (!reading) {
+              reading = { id: newId(), time: t.dueAt, value: next.endBg, source: 'manual' }
+              await repo.saveBg(reading)
+            }
+            next.endBgId = reading.id
+          }
           await repo.saveCalibTest(next)
         })
         this.replace(next)
@@ -228,19 +246,76 @@ export const useCalibrateStore = defineStore('calibrate', {
       await this.exclusive(async () => {
         const keep = (t: CalibRecord) => t.status === 'running'
           || (t.voidReason === 'low' && (t.finishedAt ?? t.startedAt) > now - CALIB.lowGapMin * MIN)
-        await useRepository().deleteCalibTests(this.tests.filter(t => !keep(t)).map(t => t.id))
-        this.tests = this.tests.filter(keep)
+        const repo = useRepository()
+        const saved = await repo.transaction(async () => {
+          const tests = await repo.listCalibTests()
+          await repo.deleteCalibTests(tests.filter(t => !keep(t)).map(t => t.id))
+          const p = await repo.getProfile()
+          if (p?.candidate) {
+            delete p.candidate
+            await repo.saveProfile(p)
+          }
+          return { tests: tests.filter(keep), profile: p }
+        })
+        this.tests = saved.tests
+        useProfileStore().profile = saved.profile
       })
     },
-    /** 使用者确认后，把建议的系数存成新版本 */
-    async save(now: EpochMs) {
+    /** 只保存候选，试算的生效参数不动。 */
+    async observe(now: EpochMs) {
       await this.exclusive(async () => {
-        const next = this.result(now)?.proposal
-        if (!next?.changed) throw new Error('没有要保存的改动')
+        const profile = useProfileStore()
+        const p = profile.profile, next = this.result(now)?.proposal
+        if (!next?.changed || !p || this.running) throw new Error('没有可观察的候选系数')
+        if (p.candidate) throw new Error('已有候选系数在观察')
         const err = checkParams(next.icr, next.isf)
         if (err) throw new Error(err)
-        await useProfileStore().setParams(next.icr, next.isf, 'calibrated', now)
-        this.versions = await useRepository().listParamVersions()
+        const candidate: Candidate = {
+          id: newId(), createdAt: now, baseVersionId: p.currentParamVersionId,
+          icr: next.icr, isf: next.isf, insulinId: p.bolusInsulinId, contextKey: candidateKey(p),
+          testIds: sourceTests(this.tests, { createdAt: now, insulinId: p.bolusInsulinId }).map(t => t.id),
+        }
+        const repo = useRepository()
+        profile.profile = await repo.transaction(async () => {
+          const stored = await repo.getProfile()
+          if (!stored || stored.candidate || !await validSource(stored, candidate)) throw new Error('设置或专项记录已变化，请重新核对')
+          stored.candidate = candidate
+          await repo.saveProfile(stored)
+          return stored
+        })
+      })
+    },
+    async discard(id: string) {
+      await this.exclusive(async () => {
+        const repo = useRepository()
+        useProfileStore().profile = await repo.transaction(async () => {
+          const p = await repo.getProfile()
+          if (p?.candidate?.id !== id) throw new Error('候选已变化，请重新核对')
+          delete p.candidate
+          await repo.saveProfile(p)
+          return p
+        })
+      })
+    },
+    /** 在同一事务里按最新手记重算，对照变化时不使用之前的确认。 */
+    async adopt(candidate: Candidate, checked: boolean, reviewed: Comparison, now: EpochMs) {
+      await this.exclusive(async () => {
+        if (!checked) throw new Error('请先与医生核对')
+        const repo = useRepository()
+        const profile = useProfileStore()
+        const saved = await repo.transaction(async () => {
+          const p = await repo.getProfile()
+          const c = p?.candidate
+          if (!p || !c || c.id !== candidate.id || c.icr !== candidate.icr || c.isf !== candidate.isf
+              || c.baseVersionId !== profile.params?.id || !await validSource(p, c)) throw new Error('候选或专项记录已变化，请重新核对')
+          const report = compareCandidate(await readReviewRows(now), c, profile.params.icr)
+          const block = adoptionBlock(report)
+          if (block) throw new Error(block)
+          if (JSON.stringify(reviewed) !== JSON.stringify(report)) throw new Error('对照结果已变化，请重新核对')
+          return writeVersion(p, { createdAt: now, icr: c.icr, isf: c.isf, source: 'calibrated', candidateId: c.id })
+        })
+        profile.profile = saved.profile
+        profile.params = saved.params
       })
     },
   },

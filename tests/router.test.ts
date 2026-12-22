@@ -74,3 +74,32 @@ describe('M6 chunk load failure', () => {
     expect(reload).toHaveBeenCalledTimes(2)
   })
 })
+
+it('离开长表单，切换到下一页时从顶部开始', async () => {
+  await useProfileStore().completeSetup({
+    bolusInsulinId: 'aspart', basalHabit: { insulinId: 'glargineU300', times: ['08:00'], unitsPerDose: 20 },
+    bolusHabit: { breakfast: 6, lunch: 6, dinner: 8 }, penStep: 1,
+  }, 1000)
+  const router = createAppRouter()
+  await router.push('/trial')
+  window.scrollTo(0, 800)
+  await router.push('/settings')
+  await vi.waitFor(() => expect(window.scrollY).toBe(0))
+})
+
+it('备份替换期间不以旧设置进入试算，写入完成后恢复导航', async () => {
+  const { useLocalDataStore } = await import('../src/stores/localData')
+  await useProfileStore().completeSetup({
+    bolusInsulinId: 'lispro', basalHabit: { insulinId: 'glargineU300', times: ['08:00'], unitsPerDose: 20 },
+    bolusHabit: { breakfast: 6, lunch: 6, dinner: 8 }, penStep: 1,
+  }, 1000)
+  const router = createAppRouter()
+  await router.push('/settings')
+  const local = useLocalDataStore()
+  local.applying = true
+  await router.push('/trial')
+  expect(router.currentRoute.value.path).toBe('/settings')
+  local.applying = false
+  await router.push('/trial')
+  expect(router.currentRoute.value.path).toBe('/trial')
+})

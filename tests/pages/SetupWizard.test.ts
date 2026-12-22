@@ -6,6 +6,9 @@ import Vant from 'vant'
 import { setRepository, useRepository } from '../../src/data/repo'
 import { createAppRouter } from '../../src/router'
 import SetupWizard from '../../src/pages/SetupWizard.vue'
+import { buildBackup } from '../../src/data/backup'
+import { DISCLAIMER } from '../../src/copy'
+import { useProfileStore } from '../../src/stores/profile'
 import { freshRepo } from '../helpers'
 
 const ui = vi.hoisted(() => ({ confirm: vi.fn(), fail: vi.fn() }))
@@ -34,7 +37,7 @@ const settle = () => new Promise(r => setTimeout(r, 20)).then(() => flushPromise
 describe('SetupWizard', () => {
   it('next is disabled until the disclaimer is accepted', async () => {
     const { wrapper } = setup()
-    expect(wrapper.text()).toContain('本应用是个人参考工具，不是医疗器械')
+    expect(wrapper.get('.notice').text()).toBe(DISCLAIMER)
     expect(btn(wrapper, '下一步')!.attributes('disabled')).toBeDefined()
     await wrapper.find('.van-checkbox').trigger('click')
     expect(btn(wrapper, '下一步')!.attributes('disabled')).toBeUndefined()
@@ -200,7 +203,7 @@ describe('SetupWizard copy polish', () => {
   it('shows the app name and purpose', () => {
     const { wrapper } = setup()
     expect(wrapper.text()).toContain('血糖试算')
-    expect(wrapper.text()).toContain('打针前先算一算：预测未来几小时的血糖，告诉你吃多少、打多少')
+    expect(wrapper.text()).toContain('未来几小时的血糖变化')
   })
   it('step 3 helper texts', async () => {
     const { wrapper } = await toStep(3)
@@ -208,17 +211,114 @@ describe('SetupWizard copy polish', () => {
     expect(t).toContain('每天几点打长效，比如 08:00')
     expect(t).toContain('每次打几个单位')
     expect(t).toContain('平时这一餐大概打几个单位，不打填 0')
-    expect(t).toContain('只在上面都填 0 时用来估算')
+    expect(t).toContain('体重用公斤填写，不清楚可以留空')
   })
   it('step 4 uses plain-language labels', async () => {
     const { wrapper } = await toStep(4)
     expect(wrapper.text()).toContain('碳水系数：1 单位胰岛素抵多少克碳水')
     expect(wrapper.text()).toContain('敏感系数：1 单位胰岛素降多少 mmol/L')
   })
-  it('step 5 single calibration paragraph', async () => {
+  it('核对页分别说明偏低和低血糖的判定，校准期说明只出现一次', async () => {
     const { wrapper } = await toStep(5)
     const t = wrapper.text()
-    expect(t).toContain('目标血糖 8.0，餐后理想区间 7.0–9.0；低于 5.0 会提醒你先处理低血糖。刚开始的校准期里目标会整体高一点、更保守，积累 10 次有效复盘后可以在设置里关闭。')
+    expect(t).toContain('安全下限 5.0')
+    expect(t).toContain('低于低血糖线 3.9 时会暂停试算')
+    expect(t).toContain('10 次有效复盘')
     expect(t.split('校准期').length - 1).toBe(1)
+  })
+})
+
+describe('首次设置的操作指引', () => {
+  it('说明如何继续，选药时提醒核对药盒，返回仍保留勾选', async () => {
+    const { wrapper: w } = setup()
+    expect(w.text()).toContain('第 1 步，共 5 步')
+    expect(w.text()).toContain('请先勾选')
+    await w.find('.van-checkbox').trigger('click')
+    expect(w.text()).not.toContain('请先勾选')
+    await btn(w, '下一步')!.trigger('click')
+    expect(w.text()).toContain('第 2 步，共 5 步')
+    expect(w.text()).toContain('药盒')
+    await btn(w, '上一步')!.trigger('click')
+    expect(btn(w, '下一步')!.attributes('disabled')).toBeUndefined()
+  })
+  it('最后一步核对实际填写的药品、长效时间、单位和三餐，可返回修正', async () => {
+    const { wrapper: w } = setup()
+    await w.find('.van-checkbox').trigger('click')
+    await btn(w, '下一步')!.trigger('click')
+    await w.findAll('.van-radio')[1]!.trigger('click')
+    await btn(w, '下一步')!.trigger('click')
+    const inputs = w.findAll('input')
+    await inputs[0]!.setValue('09:30')
+    await inputs[1]!.setValue('18')
+    await inputs[2]!.setValue('8')
+    await inputs[3]!.setValue('7')
+    await inputs[4]!.setValue('6')
+    await btn(w, '下一步')!.trigger('click')
+    await btn(w, '下一步')!.trigger('click')
+    expect(w.text()).toContain('赖脯胰岛素（优泌乐）')
+    expect(w.text()).toContain('09:30 打 18 单位')
+    expect(w.text()).toContain('早 8、午 7、晚 6 单位')
+    expect(await useRepository().getProfile()).toBeUndefined()
+    await btn(w, '上一步')!.trigger('click')
+    expect(w.text()).toContain('估算的系数')
+  })
+})
+
+describe('换手机和全部清空后恢复', () => {
+  async function sourceFile() {
+    setActivePinia(createPinia())
+    const now = new Date(2026, 1, 13, 9, 30).getTime()
+    await useProfileStore().completeSetup({
+      bolusInsulinId: 'lispro', basalHabit: { insulinId: 'glargineU300', times: ['09:30'], unitsPerDose: 18 },
+      bolusHabit: { breakfast: 5, lunch: 8, dinner: 7 }, penStep: 1,
+    }, now)
+    await useRepository().saveBg({ id: 'old', source: 'manual', value: 7.8, time: now })
+    const file = await buildBackup(useRepository(), now)
+    setRepository(freshRepo())
+    return file
+  }
+  async function choose(w: ReturnType<typeof setup>['wrapper'], content: unknown) {
+    const file = w.get('input[type=file]')
+    Object.defineProperty(file.element, 'files', { value: [new File([JSON.stringify(content)], '备份.json')], configurable: true })
+    await file.trigger('change')
+    await settle()
+  }
+  it('勾选声明后才可选文件，确认前不写入，确认后可直接试算', async () => {
+    const file = await sourceFile()
+    const { wrapper: w, router } = setup()
+    expect(btn(w, '从备份恢复')?.attributes('disabled')).toBeDefined()
+    await w.get('.van-checkbox').trigger('click')
+    await choose(w, file)
+    expect(w.text()).toContain('2026-02-13')
+    expect(await useRepository().getProfile()).toBeUndefined()
+    await btn(w, '确认恢复')!.trigger('click')
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/trial'), { timeout: 5000 })
+    expect(useProfileStore().profile?.bolusInsulinId).toBe('lispro')
+    expect(await useRepository().listBg(0, Infinity)).toMatchObject([{ value: 7.8 }])
+  })
+  it('不能用缺少个人设置的文件跳过设置，取消恢复也不会改数据', async () => {
+    const file = await sourceFile()
+    const { wrapper: w } = setup()
+    await w.get('.van-checkbox').trigger('click')
+    await choose(w, { ...file, data: { ...file.data, profile: undefined } })
+    expect(w.text()).toContain('没有个人设置')
+    await choose(w, file)
+    await btn(w, '取消恢复')!.trigger('click')
+    expect(await useRepository().getProfile()).toBeUndefined()
+    expect(await useRepository().listBg(0, Infinity)).toEqual([])
+  })
+
+  it('恢复已写入但重新读取失败时只能重试，不会引导重新设置覆盖备份', async () => {
+    const file = await sourceFile()
+    const { wrapper: w, router } = setup()
+    await w.get('.van-checkbox').trigger('click')
+    await choose(w, file)
+    vi.spyOn(useRepository(), 'listCustomFoods').mockRejectedValueOnce(new Error('读取失败'))
+    await btn(w, '确认恢复')!.trigger('click')
+    await settle()
+    expect(btn(w, '下一步')).toBeUndefined()
+    await btn(w, '重新读取')!.trigger('click')
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/trial'), { timeout: 5000 })
+    expect(useProfileStore().profile?.bolusInsulinId).toBe('lispro')
   })
 })

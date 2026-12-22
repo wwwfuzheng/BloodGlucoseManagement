@@ -125,10 +125,10 @@ async function deleteFood(f: Food) {
 .save { margin-top: 12px; }
 .row { display: flex; gap: 8px; margin-top: 12px; }
 .tags { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.muted { color: var(--c-text-3); font-size: 14px; }
+.muted { color: var(--c-text-3); font-size: 16px; }
 .popup { padding: 12px 16px 16px; }
 .popup-head { display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding-left: 36px; }
 .popup-title { font-size: 16px; font-weight: 600; color: var(--c-text); }
 .popup-list { max-height: 50vh; overflow-y: auto; }
-h3 { margin: 12px 0 4px; font-size: 15px; }
+h3 { margin: 16px 0 8px; font-size: 18px; }
 </style>

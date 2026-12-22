@@ -1,17 +1,19 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { showConfirmDialog, showFailToast, showSuccessToast, showToast } from 'vant'
-import { INSULINS } from '../engine/insulins'
+import { runTrial } from '../engine/trial'
 import { shortInsulinName } from '../ui/insulinLabel'
 import { useProfileStore } from '../stores/profile'
 import { useRecordsStore } from '../stores/records'
-import { useTrialStore } from '../stores/trial'
+import { OutdatedTrialError, useTrialStore } from '../stores/trial'
+import { vStepperLabel } from '../components/ui/stepperLabel'
 import TrendPicker from '../components/TrendPicker.vue'
 import FoodPicker from '../components/FoodPicker.vue'
 import EatForm, { type EatValue } from '../components/EatForm.vue'
 import { quickEquivalents } from '../ui/quickSugar'
 import BgChart from '../components/BgChart.vue'
 import InsulinChart from '../components/InsulinChart.vue'
+import LogBg from '../components/LogBg.vue'
 import BgInput from '../components/BgInput.vue'
 import PlanCard from '../components/PlanCard.vue'
 import PageHeader from '../components/ui/PageHeader.vue'
@@ -22,44 +24,61 @@ import Banners from '../components/Banners.vue'
 import { isIosBrowser } from '../platform'
 import { toLocalInput } from '../ui/localTime'
 import { EXERCISE_KINDS, EXERCISE_LABEL } from '../ui/exerciseLabel'
-import type { ExerciseKind } from '../engine/types'
+import type { ExerciseKind, Trend } from '../engine/types'
 
 const profile = useProfileStore()
 const records = useRecordsStore()
 const trial = useTrialStore()
 
 const bgText = ref('')
+const stale = ref(false)
+const changedReading = ref<'low' | 'changed'>()
+const planStart = ref<HTMLElement>()
+const resultsStart = ref<HTMLElement>()
+function jumpTo(el?: HTMLElement) {
+  el?.focus({ preventScroll: true })
+  el?.scrollIntoView?.({ block: 'start' })
+}
 const carbsText = ref('')
 const mealMode = ref<'food' | 'grams'>('food')
 const chartTab = ref<'bg' | 'insulin'>('bg')
 const iosBrowser = isIosBrowser() // iOS Safari 与主屏幕应用的数据是两份
+const historyReady = ref(false)
 const loadFailed = ref(false) // 历史读取失败：不给建议、不能记录
 const busy = ref(false) // 确认流程（选择/对话框）进行中
 let timer: ReturnType<typeof setInterval> | undefined
 /** 更新时间；血糖过时（填了超过 15 分钟）时表单已被清空，提示重新输入 */
 function tickNow(): boolean {
   if (!trial.tick(Date.now())) return false
+  stale.value = true
+  low.show = false
+  if (sheet.show) settleSheet('cancel')
   showToast('血糖已过时，请重新输入')
   return true
 }
 const onVisible = () => { if (document.visibilityState === 'visible') tickNow() }
 
-onMounted(async () => {
-  const now = Date.now()
+onMounted(() => {
   timer = setInterval(tickNow, 60_000)
   document.addEventListener('visibilitychange', onVisible)
-  trial.resetForm(now) // 每次打开页面都是一次全新的试算
-  const meta = trial.loadMeta()
+  trial.resetForm(Date.now()) // 每次打开页面都是一次全新的试算
+  void loadHistory()
+})
+async function loadHistory() {
+  loadFailed.value = false
   try {
-    await records.loadRecent(now)
-    trial.refreshPrefill(now) // 历史到了才知道刚打过短效没有
+    await Promise.all([records.loadRecent(Date.now()), trial.loadMeta()])
+    if (timer === undefined) return
+    tickNow() // 重试期间血糖可能已经过时
+    trial.refreshPrefill(trial.now) // 历史到了才知道刚打过短效没有
+    historyReady.value = true
   } catch {
     loadFailed.value = true
   }
-  await meta
-})
+}
 onUnmounted(() => {
   if (timer !== undefined) clearInterval(timer)
+  timer = undefined
   document.removeEventListener('visibilitychange', onVisible)
 })
 
@@ -72,7 +91,19 @@ const toNum = (s: string | number): number | undefined => {
   const n = typeof s === 'number' ? s : Number(s)
   return n
 }
-function onBg(v: string) { bgText.value = v; trial.setBg(toNum(v), Date.now()) }
+function onBg(v: string) {
+  stale.value = false
+  changedReading.value = undefined
+  bgText.value = v
+  trial.setBg(toNum(v), Date.now())
+}
+// 手记不回填试算。更新的测量与原输入冲突时，旧建议和据此调整过的计划一起失效。
+function onMeasured(time: number, value: number, trend: Trend) {
+  if (trial.bgEnteredAt === undefined || time < trial.bgEnteredAt) return
+  if (trial.form.bg === value && trial.form.trend === trend) return
+  changedReading.value = value < profile.targets.hypo ? 'low' : 'changed'
+  trial.resetForm(Date.now())
+}
 function onCarbs(v: string) { carbsText.value = v; trial.form = { ...trial.form, carbs: toNum(v) } }
 function onUnits(v: string | number) {
   trial.form = { ...trial.form, units: v === '' ? NaN : Number(v) }
@@ -83,16 +114,28 @@ function setMealMode(m: 'food' | 'grams') {
   else trial.mealItems = []
 }
 
-const result = computed(() => trial.result)
-const ok = computed(() => (result.value.status === 'ok' ? result.value : undefined))
+const zone = computed(() => bgZone(trial.form.bg, profile.targets))
+const result = computed(() => {
+  const r = trial.result
+  // 无效计划会在校验时提前返回。只检查实测值本身是否触发拦截，不展示替代计划的预测或建议。
+  if (r.status === 'invalid' && zone.value?.level === 'hypo' && trial.context) {
+    const { bg, trend, insulinId } = trial.form
+    const check = runTrial({ bg, trend, insulinId, units: 0, mealOffsetMin: 0, absorptionMin: 180 }, trial.context)
+    if (check.status === 'blocked') return check
+  }
+  return r
+})
+const ok = computed(() => (historyReady.value && result.value.status === 'ok' ? result.value : undefined))
+const showPlan = computed(() => historyReady.value && result.value.status !== 'blocked' && !changedReading.value)
 const insulinOptions = computed(() => {
   const p = profile.profile
   if (!p) return []
   const ids = [p.bolusInsulinId, p.basalHabit.insulinId]
-  return [...new Set(ids)].map(id => ({ id, label: shortInsulinName(INSULINS[id]) }))
+  return [...new Set(ids)].map(id => ({ id, label: (profile.catalog[id].role === 'basal' ? '长效' : '短效') + ' · ' + shortInsulinName(profile.catalog[id]) }))
 })
+const insulinText = computed(() => insulinOptions.value.find(o => o.id === trial.form.insulinId)?.label)
 const penStep = computed(() => profile.profile?.penStep ?? 1)
-const isBasal = computed(() => INSULINS[trial.form.insulinId].role === 'basal')
+const isBasal = computed(() => profile.catalog[trial.form.insulinId].role === 'basal')
 const effCarbs = computed(() => trial.effectiveForm.carbs)
 const carbsKnown = computed(() => effCarbs.value !== undefined && Number.isFinite(effCarbs.value) && effCarbs.value > 0)
 const slowCue = computed(() => {
@@ -105,7 +148,7 @@ const slowCue = computed(() => {
 })
 const warnings = computed(() => (result.value.status === 'ok' ? result.value.warnings : []))
 const blockMessages = computed(() => (result.value.status === 'blocked' ? result.value.warnings : []))
-const canConfirm = computed(() => !loadFailed.value && result.value.status === 'ok' && !trial.confirming && !busy.value)
+const canConfirm = computed(() => !!ok.value && !trial.confirming && !busy.value)
 const iobLine = computed(() => {
   const iob = trial.iobNow
   if (iob === undefined || !(iob > 0.05)) return ''
@@ -113,12 +156,11 @@ const iobLine = computed(() => {
   return `短效剩余 ${iob.toFixed(1)} 单位${h !== undefined ? ` · ${h.toFixed(1)} 小时前` : ''}`
 })
 
-const zone = computed(() => bgZone(trial.form.bg, profile.targets))
 const summary = computed(() => {
   const r = ok.value
   if (!r || loadFailed.value) return undefined
   return summarizePlan({
-    result: r, form: trial.effectiveForm, role: INSULINS[trial.form.insulinId].role, targets: profile.targets,
+    result: r, form: trial.effectiveForm, role: profile.catalog[trial.form.insulinId].role, targets: profile.targets,
     penStep: penStep.value, staples: profile.staples, maxBolus: profile.profile?.maxBolus,
     exercise: trial.planExercise, snackApplied: trial.snackApplied,
   })
@@ -141,7 +183,8 @@ function onApply(a: PlanAdjustment) {
 }
 const confirmReason = computed(() => {
   if (canConfirm.value || trial.confirming || busy.value) return ''
-  if (loadFailed.value) return '记录加载失败，请刷新'
+  if (loadFailed.value) return ''
+  if (!historyReady.value) return '正在读取近期记录，请稍候'
   const st = result.value.status
   if (st === 'needBg') return '先填当前血糖'
   if (st === 'blocked') return '当前低血糖，先处理再记录'
@@ -244,10 +287,14 @@ async function onConfirm() {
       } catch { return }
     }
     try {
+      if (tickNow()) return
       const id = await trial.confirm(Date.now())
-      if (id) showSuccessToast('已记录')
-    } catch {
-      showFailToast('保存失败，请重试')
+      if (id) {
+        showSuccessToast('已记录')
+        window.scrollTo(0, 0)
+      }
+    } catch (err) {
+      showFailToast(err instanceof OutdatedTrialError ? err.message : '保存失败，请重试')
     }
   } finally {
     busy.value = false
@@ -266,7 +313,7 @@ function openLow() {
 async function saveLow() {
   const v = lowValue.value
   const bg = trial.form.bg
-  if (low.saving || !v || bg === undefined) return
+  if (low.saving || !v || bg === undefined || tickNow()) return
   const time = new Date(low.timeText).getTime()
   if (!Number.isFinite(time)) { showFailToast('请选择时间'); return }
   low.saving = true
@@ -298,71 +345,94 @@ const deviation = computed(() => {
 <template>
   <main class="page trial">
     <PageHeader title="试算">
-      <van-tag v-if="profile.profile?.calibrationMode" type="warning" size="large">校准期</van-tag>
+      <van-tag v-if="profile.profile?.calibrationMode" class="calibration">校准期</van-tag>
     </PageHeader>
 
     <div v-if="iosBrowser" class="ios-banner" role="alert">请从主屏幕图标打开，否则数据会分成两份</div>
-    <Banners :now="trial.now" />
+    <Banners v-if="showPlan" :now="trial.now" />
 
     <section class="card">
-      <BgInput :model-value="bgText" :zone="zone" @update:model-value="onBg" />
-      <div class="row"><TrendPicker :model-value="trial.form.trend" @update:model-value="t => (trial.form = { ...trial.form, trend: t })" /></div>
-      <div v-if="iobLine && !loadFailed" class="iob">{{ iobLine }}</div>
+      <div class="section-row">
+        <h2 class="step-heading"><span class="step-no">1</span><label for="bg-field">填当前血糖</label></h2>
+        <LogBg @measured="onMeasured" />
+      </div>
+      <p v-if="stale" class="error" role="alert">血糖已过时，原计划已清空。请重新测量再填。</p>
+      <p v-else-if="changedReading" class="error" role="alert">
+        {{ changedReading === 'low' ? '刚记的血糖偏低，请先处理低血糖。' : '刚记的血糖或趋势和试算不同。' }}原计划已清空，请重新测量再填。
+      </p>
+      <p v-else class="hint">照着血糖仪输入，注意小数点。</p>
+      <BgInput hide-label :model-value="bgText" :zone="result.status === 'invalid' ? undefined : zone" @update:model-value="onBg" />
+      <template v-if="result.status !== 'blocked'">
+        <div class="trend-label">血糖趋势 <span>对照血糖仪的箭头选</span></div>
+        <TrendPicker :model-value="trial.form.trend" @update:model-value="t => (trial.form = { ...trial.form, trend: t })" />
+        <div v-if="iobLine && historyReady" class="iob">{{ iobLine }}</div>
+      </template>
     </section>
 
-    <section class="card">
+    <section v-if="result.status === 'invalid'" class="card" role="alert">
+      <div v-for="e in result.errors" :key="e" class="error">{{ e }}</div>
+    </section>
+
+    <p v-if="!historyReady && !loadFailed && result.status !== 'blocked'" role="status">正在读取近期记录，请稍候…</p>
+    <section v-if="showPlan" ref="planStart" tabindex="-1" class="card plan-input">
+      <div class="section-row">
+        <h2 class="step-heading"><span class="step-no">2</span>核对计划</h2>
+        <button v-if="ok" type="button" class="link" @click="jumpTo(resultsStart)">看试算结果 ↓</button>
+      </div>
       <div class="row dose-row">
-        <span class="lbl">准备打</span>
+        <label for="trial-insulin" class="lbl">准备打哪一种</label>
         <select
-          class="select" :value="trial.form.insulinId" aria-label="胰岛素"
+          id="trial-insulin" class="select" :value="trial.form.insulinId" aria-label="胰岛素"
           @change="e => trial.setInsulin(((e.target as HTMLSelectElement).value) as typeof trial.form.insulinId)"
         >
           <option v-for="o in insulinOptions" :key="o.id" :value="o.id">{{ o.label }}</option>
         </select>
+        <span class="lbl">准备打</span>
         <van-stepper
+          v-stepper-label="'胰岛素单位数'" aria-label="计划剂量（单位）" :long-press="false"
           :model-value="Number.isFinite(trial.form.units) ? trial.form.units : ''" :step="penStep" :min="0" :max="50"
           :decimal-length="penStep < 1 ? 1 : 0" :integer="penStep >= 1" @update:model-value="onUnits"
         />
         <span class="unit">单位</span>
       </div>
+      <p class="hint">请按自己的计划核对预填值。点 − 或 + 调整，不打针就填 0。</p>
       <template v-if="!isBasal">
-        <div class="row"><span class="lbl">吃饭时间</span>
-          <van-radio-group
-            :model-value="trial.form.mealOffsetMin" direction="horizontal"
-            @update:model-value="v => (trial.form = { ...trial.form, mealOffsetMin: v as 0 | 15 | 30 })"
-          >
-            <van-radio :name="0">现在</van-radio>
-            <van-radio :name="15">15 分</van-radio>
-            <van-radio :name="30">30 分</van-radio>
-          </van-radio-group>
-        </div>
-        <div class="row"><span class="lbl">准备吃</span>
+        <div class="row meal"><span class="lbl">准备吃什么 <small>选填</small></span>
           <div class="seg">
-            <button type="button" :class="{ on: mealMode === 'food' }" @click="setMealMode('food')">选食物</button>
-            <button type="button" :class="{ on: mealMode === 'grams' }" @click="setMealMode('grams')">填克数</button>
+            <button type="button" :class="{ on: mealMode === 'food' }" :aria-pressed="mealMode === 'food'" @click="setMealMode('food')">选食物</button>
+            <button type="button" :class="{ on: mealMode === 'grams' }" :aria-pressed="mealMode === 'grams'" @click="setMealMode('grams')">填克数</button>
           </div>
         </div>
+        <p v-if="mealMode === 'grams'" class="hint">填食物里含的碳水克数，不要填食物总重量。</p>
         <van-field
           v-if="mealMode === 'grams'" :model-value="carbsText" type="number" label="碳水" placeholder="克，可不填"
           input-align="right" @update:model-value="onCarbs"
         />
-        <FoodPicker v-else v-model="trial.mealItems" :foods="profile.allFoods" />
+        <FoodPicker v-else v-model="trial.mealItems" :foods="profile.allFoods" :staples="profile.staples" />
         <div v-if="mealMode === 'food' && carbsKnown" class="hint">约 {{ effCarbs }} 克碳水</div>
         <div v-if="slowCue" class="slow-cue">{{ slowCue }}</div>
+        <div class="row"><span class="lbl">吃饭时间</span>
+          <div class="seg" role="group" aria-label="吃饭时间">
+            <button v-for="m in [0, 15, 30] as const" :key="m" type="button"
+              :aria-pressed="trial.form.mealOffsetMin === m" :class="{ on: trial.form.mealOffsetMin === m }"
+              @click="trial.form = { ...trial.form, mealOffsetMin: m }"
+            >{{ m ? m + ' 分钟后' : '现在' }}</button>
+          </div>
+        </div>
       </template>
     </section>
 
     <!-- 当前低血糖时整页拦截，不出现任何运动内容 -->
-    <section v-if="result.status !== 'blocked'" class="card exercise">
+    <section v-if="showPlan" class="card exercise">
       <div v-for="e in trial.recentExercises" :key="e.id" class="row logged">
         <span class="logged-text">已记：{{ fmtTime(e.time) }} {{ EXERCISE_LABEL[e.kind] }} {{ e.durationMin }} 分钟（已算进预测）</span>
         <button type="button" class="link" @click="removeExercise(e.id)">没去，删掉</button>
       </div>
-      <div class="row"><span class="lbl">准备运动</span>
-        <div class="seg">
-          <button type="button" :class="{ on: !exercise }" @click="pickExercise(undefined)">不运动</button>
+      <div class="row"><span class="lbl">准备运动</span><small>选填</small>
+        <div class="seg kinds">
+          <button type="button" :class="{ on: !exercise }" :aria-pressed="!exercise" @click="pickExercise(undefined)">不运动</button>
           <button
-            v-for="k in EXERCISE_KINDS" :key="k.kind" type="button" :class="{ on: exercise?.kind === k.kind }"
+            v-for="k in EXERCISE_KINDS" :key="k.kind" type="button" :class="{ on: exercise?.kind === k.kind }" :aria-pressed="exercise?.kind === k.kind"
             @click="pickExercise(k.kind)"
           >{{ k.label }}</button>
         </div>
@@ -371,14 +441,14 @@ const deviation = computed(() => {
         <div class="row"><span class="lbl">多长时间</span>
           <div class="seg">
             <button
-              v-for="d in DURATIONS" :key="d" type="button" :class="{ on: exercise.durationMin === d }"
+              v-for="d in DURATIONS" :key="d" type="button" :class="{ on: exercise.durationMin === d }" :aria-pressed="exercise.durationMin === d"
               @click="setDuration(d)"
             >{{ d }}</button>
           </div>
           <span class="dur-custom">
             <van-stepper
               :key="stepperKey" :model-value="exercise.durationMin" :step="5" :min="5" :max="180" integer allow-empty
-              aria-label="运动分钟数" @update:model-value="onStepperInput" @blur="onStepperBlur"
+              v-stepper-label="'运动分钟数'" aria-label="运动分钟数" @update:model-value="onStepperInput" @blur="onStepperBlur"
             />
             <span class="unit">分钟</span>
           </span>
@@ -386,7 +456,7 @@ const deviation = computed(() => {
         <div class="row"><span class="lbl">什么时候</span>
           <div class="seg">
             <button
-              v-for="o in OFFSETS" :key="o.v" type="button" :class="{ on: exercise.offsetMin === o.v }"
+              v-for="o in OFFSETS" :key="o.v" type="button" :class="{ on: exercise.offsetMin === o.v }" :aria-pressed="exercise.offsetMin === o.v"
               @click="setOffset(o.v)"
             >{{ o.t }}</button>
           </div>
@@ -397,10 +467,6 @@ const deviation = computed(() => {
       </template>
     </section>
 
-    <section v-if="loadFailed" class="card">
-      <div class="error">记录加载失败，请刷新</div>
-    </section>
-
     <!-- 当前低血糖的拦截不依赖历史记录：读取失败时也要显示 -->
     <section v-if="result.status === 'blocked'" class="card">
       <WarningList :warnings="blockMessages" />
@@ -409,23 +475,27 @@ const deviation = computed(() => {
       <div class="foot">预测仅供参考，不能替代医生建议</div>
     </section>
 
-    <section v-else-if="!loadFailed && result.status === 'invalid'" class="card">
-      <div v-for="e in result.errors" :key="e" class="error">{{ e }}</div>
+    <section v-if="loadFailed" class="card">
+      <div class="error" role="alert">近期记录读取失败，暂时无法试算。请点下方按钮重试。</div>
+      <van-button block plain type="primary" @click="loadHistory">重新读取</van-button>
     </section>
 
-    <section v-else-if="!loadFailed && result.status === 'needBg'" class="card">
+    <h2 v-if="showPlan" ref="resultsStart" tabindex="-1" class="step-heading results">
+      <span class="step-no">3</span>查看试算结果
+    </h2>
+    <section v-if="showPlan && result.status === 'needBg'" class="card">
       <EmptyState title="填入当前血糖后，这里会显示未来 6 小时的预测和建议" />
     </section>
 
-    <template v-else-if="!loadFailed && ok">
-      <PlanCard v-if="summary" :summary="summary" @apply="onApply" />
+    <template v-else-if="ok">
       <div v-if="deviation" class="dev" role="alert">{{ deviation }}</div>
       <WarningList :warnings="warnings.filter(w => w.code !== 'OVER_MAX')" />
       <WarningList :warnings="warnings.filter(w => w.code === 'OVER_MAX')" />
+      <PlanCard v-if="summary" :summary="summary" @apply="onApply" />
       <section class="card">
         <div class="seg wide">
-          <button type="button" :class="{ on: chartTab === 'bg' }" @click="chartTab = 'bg'">预测血糖</button>
-          <button type="button" :class="{ on: chartTab === 'insulin' }" @click="chartTab = 'insulin'">胰岛素作用曲线</button>
+          <button type="button" :class="{ on: chartTab === 'bg' }" :aria-pressed="chartTab === 'bg'" @click="chartTab = 'bg'">预测血糖</button>
+          <button type="button" :class="{ on: chartTab === 'insulin' }" :aria-pressed="chartTab === 'insulin'" @click="chartTab = 'insulin'">胰岛素作用曲线</button>
         </div>
         <BgChart v-if="chartTab === 'bg'" :points="ok.prediction.points" :targets="profile.targets" :min="ok.prediction.min" :exercises="trial.exerciseSpans" />
         <InsulinChart
@@ -436,6 +506,21 @@ const deviation = computed(() => {
     </template>
 
     <div class="confirm">
+      <section v-if="ok" class="card verify-plan">
+        <div class="section-row">
+          <h2 class="step-heading">记录前再核对</h2>
+          <button type="button" class="link" @click="jumpTo(planStart)">返回修改 ↑</button>
+        </div>
+        <div>血糖 {{ trial.form.bg }} mmol/L</div>
+        <div v-if="trial.form.units > 0">{{ insulinText }} {{ trial.form.units }} 单位</div>
+        <div v-else>不打针</div>
+        <div v-if="!isBasal && carbsKnown">
+          {{ trial.form.mealOffsetMin ? trial.form.mealOffsetMin + ' 分钟后吃' : '现在吃' }}，碳水约 {{ effCarbs }} 克
+        </div>
+        <div v-else-if="!isBasal">未填食物</div>
+        <div v-if="exercise">{{ exercise.offsetMin ? exercise.offsetMin + ' 分钟后' : '现在' }}{{ EXERCISE_LABEL[exercise.kind] }} {{ exercise.durationMin }} 分钟</div>
+        <p class="hint">只想试算就不用点「确认并记录」。</p>
+      </section>
       <div v-if="confirmReason" class="reason">{{ confirmReason }}</div>
       <van-button
         block type="primary" size="large" :loading="trial.confirming" :disabled="!canConfirm" @click="onConfirm"
@@ -444,7 +529,10 @@ const deviation = computed(() => {
 
     <van-popup v-model:show="low.show" position="bottom" round class="low-sheet">
       <div class="low-body">
-        <h3>记一下吃了什么</h3>
+        <div class="section-row">
+          <h3>记一下吃了什么</h3>
+          <button type="button" class="link" :disabled="low.saving" @click="low.show = false">取消</button>
+        </div>
         <label class="low-line">时间<input v-model="low.timeText" class="low-time" type="datetime-local"></label>
         <EatForm
           :key="low.key" :foods="profile.allFoods" :quick="quickFoods" :grams-absorption-min="60" :initial="{ items: [] }"
@@ -468,43 +556,46 @@ const deviation = computed(() => {
 </template>
 
 <style scoped>
-.card { padding: 12px 16px; }
-.row { display: flex; align-items: center; gap: 8px; padding: 8px 0; flex-wrap: wrap; }
-.lbl { min-width: 64px; color: var(--c-text-2); font-size: 15px; }
-.dose-row { flex-wrap: nowrap; } /* 375px 宽时剂量和「单位」保持一行 */
-.dose-row .lbl { white-space: nowrap; }
-.dose-row .van-stepper { flex: none; }
-.select { flex: 1 1 0; min-width: 0; min-height: 44px; border: 1px solid var(--c-border); border-radius: 8px; background: var(--c-card); font-size: 16px; padding: 0 6px; }
+.step-heading { display: flex; align-items: center; gap: 9px; margin: 0; font-size: 21px; }
+.step-no { width: 30px; line-height: 30px; border-radius: 50%; color: white; background: var(--c-primary); text-align: center; font-size: 18px; }
+.section-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+.results, .plan-input { scroll-margin-top: 12px; outline: none; }
+.results { margin: 22px 0 12px; }
+.trend-label { margin: 16px 0 8px; font-weight: 600; }
+.trend-label span, small { color: var(--c-text-2); font-size: 16px; font-weight: 400; margin-left: 4px; }
+.calibration { background: var(--c-high-bg); color: var(--c-high-text); border: 1px solid var(--c-high-border); padding: 4px 8px; border-radius: 8px; font-size: 16px; }
+.row { display: flex; align-items: center; gap: 8px; padding: 6px 0; flex-wrap: wrap; }
+.lbl { color: var(--c-text); font-weight: 600; }
+.dose-row .van-stepper { margin-left: auto; }
+.select { width: 100%; min-height: 50px; border: 1px solid var(--c-field); border-radius: 10px; background: white; font-size: 18px; padding: 0 10px; margin-bottom: 6px; }
+.meal { margin-top: 8px; padding-top: 16px; border-top: 1px solid var(--c-border); }
 .unit { color: var(--c-text-2); white-space: nowrap; }
 .logged { justify-content: space-between; flex-wrap: nowrap; }
-.logged-text { font-size: 14px; color: var(--c-text-2); min-width: 0; }
-.link { flex: none; min-height: 44px; border: 0; background: none; color: var(--c-primary); font-size: 14px; padding: 0 4px; }
-.overlap { color: var(--c-hypo-text); }
-.exercise .lbl { white-space: nowrap; }
-/* 375px：按钮按文字宽度排、不折行（"1 小时后"不再断成两行），每个至少 44px 宽 */
-.exercise .seg button { flex: 1 0 auto; min-width: 44px; padding: 0 8px; white-space: nowrap; }
+.logged-text { font-size: 16px; color: var(--c-text-2); min-width: 0; }
+.link { flex: none; min-height: 44px; border: 0; background: none; color: var(--c-primary-text); font-size: 16px; padding: 0; font-weight: 600; }
 .dur-custom { display: inline-flex; align-items: center; gap: 8px; }
-.iob { padding: 4px 0; color: var(--c-primary); font-size: 14px; }
-.hint { padding: 4px 0 8px; color: var(--c-text-2); }
-.slow-cue { padding: 0 0 8px; font-size: 13px; color: var(--c-text-2); }
-.quick-line { padding: 4px 0 8px; font-size: 15px; color: var(--c-text); }
+.iob { padding: 12px 0 0; color: var(--c-primary-text); font-weight: 600; }
+.hint, .slow-cue { margin: 0; padding: 6px 0 10px; font-size: 16px; color: var(--c-text-2); }
+.overlap { color: var(--c-hypo-text); }
+.quick-line { padding: 4px 0 16px; }
+.verify-plan { line-height: 1.8; }
+.verify-plan .hint { padding: 8px 0 0; }
 .low-btn { min-height: 44px; margin-bottom: 8px; }
 .low-body { padding: 16px 16px 0; }
 /* 底部安全区算在固定的底部里：滚动时它贴着弹窗底边，「记录」也不会被 iPhone 的横条挡住 */
 .low-foot { position: sticky; bottom: 0; background: var(--c-card); padding: 8px 0 calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--c-border); }
-.low-total { padding-top: 4px; color: var(--c-text); font-size: 15px; }
+.low-total { padding-top: 4px; color: var(--c-text); font-size: 16px; }
 .low-body h3 { margin: 0 0 8px; font-size: 18px; font-weight: 600; color: var(--c-text); }
-.low-line { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 10px 0; font-size: 15px; color: var(--c-text); }
+.low-line { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 10px 0; font-size: 16px; color: var(--c-text); }
 .low-line input { flex: 1; min-width: 0; min-height: 44px; box-sizing: border-box; padding: 6px 8px; font-size: 16px; border: 1px solid var(--c-border); border-radius: 8px; background: var(--c-card); color: var(--c-text); }
 .low-save { margin-top: 4px; min-height: 44px; }
-.foot { font-size: 12px; color: var(--c-text-3); padding-bottom: 8px; }
-.ios-banner { background: var(--c-hypo-bg); color: var(--c-hypo-text); border: 1px solid var(--c-hypo-border); border-radius: 8px; padding: 8px 12px; margin-bottom: 12px; font-size: 14px; }
-.dev { background: var(--c-high-bg); color: var(--c-high-text); border: 1px solid var(--c-high-border); border-radius: 8px; padding: 10px 12px; margin: 12px 0; font-size: 15px; }
+.foot { font-size: 16px; color: var(--c-text-3); padding-bottom: 8px; }
+.ios-banner { background: var(--c-hypo-bg); color: var(--c-hypo-text); border: 1px solid var(--c-hypo-border); border-radius: 8px; padding: 8px 12px; margin-bottom: 12px; font-size: 16px; }
+.dev { background: var(--c-high-bg); color: var(--c-high-text); border: 1px solid var(--c-high-border); border-radius: 8px; padding: 10px 12px; margin: 12px 0; font-size: 16px; }
 .error { color: var(--c-hypo-text); padding: 6px 0; }
-.seg { display: inline-flex; border: 1px solid var(--c-primary); border-radius: 8px; overflow: hidden; }
-.seg.wide { display: flex; margin: 4px 0 8px; }
-.seg button { flex: 1; min-height: 44px; border: 0; background: var(--c-card); color: var(--c-primary); padding: 0 12px; font-size: 14px; }
-.seg button.on { background: var(--c-primary); color: var(--c-card); }
-.confirm { position: sticky; bottom: calc(var(--van-tabbar-height, 50px) + var(--app-tabbar-gap) + env(safe-area-inset-bottom) + 6px); padding: 8px 0; background: linear-gradient(transparent, var(--c-bg) 30%); }
-.reason { text-align: center; font-size: 14px; color: var(--c-text-2); padding-bottom: 6px; }
+.seg { width: 100%; }
+.seg.wide { margin: 4px 0 12px; }
+.kinds { grid-template-columns: repeat(3, 1fr); }
+.kinds button:first-child { grid-column: span 2; }
+.reason { text-align: center; font-size: 16px; color: var(--c-text-2); padding-bottom: 8px; }
 </style>

@@ -15,5 +15,5 @@ const option = computed(() => insulinChartOption(props.series, props.plannedSeri
 </template>
 
 <style scoped>
-.chart { width: 100%; height: 220px; }
+.chart { width: 100%; height: 260px; }
 </style>

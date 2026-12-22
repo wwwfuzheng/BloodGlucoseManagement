@@ -25,10 +25,10 @@ const OPTIONS: { value: Trend; arrow: string; word: string; text: string }[] = [
 <style scoped>
 .trend { display: flex; gap: 6px; width: 100%; }
 .trend-btn {
-  flex: 1 1 0; min-width: 0; min-height: 48px; padding: 4px 0; border: 1px solid var(--c-border); border-radius: 10px;
+  flex: 1 1 0; min-width: 0; min-height: 62px; gap: 4px; padding: 4px 0; border: 1px solid var(--c-field); border-radius: 10px;
   background: var(--c-card); color: var(--c-text); display: flex; flex-direction: column; align-items: center; justify-content: center;
 }
-.arrow { font-size: 18px; line-height: 1.2; }
-.word { font-size: 14px; line-height: 1.2; }
-.trend-btn.active { background: var(--c-primary); border-color: var(--c-primary); color: var(--c-card); }
+.arrow { font-size: 21px; line-height: 1.2; }
+.word { font-size: 16px; line-height: 1.2; }
+.trend-btn.active { font-weight: 600; background: var(--c-primary); border-color: var(--c-primary); color: var(--c-card); }
 </style>

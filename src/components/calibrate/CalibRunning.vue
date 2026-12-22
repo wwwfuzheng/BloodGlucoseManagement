@@ -4,6 +4,7 @@ import { showConfirmDialog, showDialog, showFailToast, showSuccessToast } from '
 import type { EpochMs } from '../../engine/types'
 import type { CalibRecord } from '../../data/schema'
 import { formatHHmm } from '../../engine/time'
+import { useRecordsStore } from '../../stores/records'
 import { useCalibrateStore } from '../../stores/calibrate'
 import { useProfileStore } from '../../stores/profile'
 import { causeText, durationText, KIND_NAME, untilText } from '../../ui/calibrate'
@@ -13,6 +14,10 @@ const calib = useCalibrateStore()
 const profile = useProfileStore()
 
 const endBg = ref(''), minBg = ref(''), maxBg = ref('')
+const records = useRecordsStore()
+const endBgId = ref<string>()
+const known = computed(() => records.bg.filter(b => b.time <= props.now
+  && Math.floor(b.time / 60000) === Math.floor(props.test.dueAt / 60000)))
 const interfered = ref(false)
 const due = computed(() => props.now >= props.test.dueAt)
 const started = computed(() => {
@@ -35,7 +40,7 @@ async function cancel() {
 async function finish() {
   try {
     const values = props.test.kind === 'basal'
-      ? { minBg: num(minBg.value), maxBg: num(maxBg.value) } : { endBg: num(endBg.value) }
+      ? { minBg: num(minBg.value), maxBg: num(maxBg.value) } : { endBg: num(endBg.value), endBgId: endBgId.value }
     const { cause } = await calib.finish({ ...values, interfered: interfered.value }, Date.now())
     if (cause) void showDialog({ title: '这次作废', message: causeText(cause), confirmButtonText: '知道了' })
     else showSuccessToast('已保存')
@@ -67,9 +72,15 @@ async function finish() {
           <label class="line">最高<input v-model="maxBg" name="maxBg" inputmode="decimal" autocomplete="off"></label>
         </div>
       </template>
-      <label v-else class="line">对照动态血糖仪的历史曲线，填 {{ untilText(test.dueAt, now) }} 的血糖
-        <input v-model="endBg" name="endBg" inputmode="decimal" autocomplete="off">
-      </label>
+      <template v-else>
+        <label class="line">对照动态血糖仪的历史曲线，填 {{ untilText(test.dueAt, now) }} 的血糖
+          <input v-model="endBg" name="endBg" inputmode="decimal" autocomplete="off" @input="endBgId = undefined">
+        </label>
+        <van-button v-for="b in known" :key="b.id" class="use-end" block plain type="primary"
+          @click="endBg = String(b.value); endBgId = b.id">
+          {{ formatHHmm(b.time) }} 已记 {{ b.value }} · {{ endBgId === b.id ? '已选中' : '用这条' }}
+        </van-button>
+      </template>
       <van-checkbox v-model="interfered" class="interfered" shape="square">期间吃了别的、又打了针、运动了或不舒服</van-checkbox>
       <van-button class="finish" block type="primary" :loading="calib.busy" @click="finish">保存结果</van-button>
     </template>
@@ -80,18 +91,19 @@ async function finish() {
 <style scoped>
 .running { border: 1px solid var(--c-primary); }
 h2 { margin: 0; font-size: 18px; font-weight: 600; }
-.sub { margin: 4px 0 0; color: var(--c-text-2); font-size: 14px; }
+.sub { margin: 4px 0 0; color: var(--c-text-2); font-size: 16px; }
 .left { margin: 12px 0; font-size: 16px; }
 .left strong { font-size: 20px; font-variant-numeric: tabular-nums; }
-.rules { margin: 0 0 12px; padding-left: 20px; list-style: disc; font-size: 15px; }
+.rules { margin: 0 0 12px; padding-left: 20px; list-style: disc; font-size: 17px; }
 .rules li { margin: 4px 0; }
 .pair { display: flex; gap: 12px; }
-.line { display: block; flex: 1; min-width: 0; margin: 12px 0; font-size: 14px; color: var(--c-text-2); }
+.line { display: block; flex: 1; min-width: 0; margin: 12px 0; font-size: 16px; color: var(--c-text-2); }
 .line input {
   display: block; width: 100%; min-height: 44px; margin-top: 6px; padding: 6px 10px; border: 1px solid var(--c-border);
   border-radius: 8px; background: var(--c-card); color: var(--c-text);
 }
+.use-end { margin-bottom: 10px; }
 .interfered { min-height: 44px; margin-bottom: 8px; }
 .stop-low, .finish { min-height: 44px; }
-.cancel { display: block; width: 100%; min-height: 44px; margin-top: 4px; border: 0; background: none; color: var(--c-text-2); font-size: 15px; }
+.cancel { display: block; width: 100%; min-height: 44px; margin-top: 4px; border: 0; background: none; color: var(--c-text-2); font-size: 17px; }
 </style>

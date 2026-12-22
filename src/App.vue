@@ -1,23 +1,24 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { useRepository } from './data/repo'
+import { useLocalDataStore } from './stores/localData'
+import { useReviewBadge } from './stores/reviewBadge'
 import TabIcon from './components/ui/TabIcon.vue'
 
 const route = useRoute()
-const dueReviews = ref(0)
+const reviews = useReviewBadge()
+const local = useLocalDataStore()
 
-watch(() => route.path, async () => {
-  try {
-    dueReviews.value = (await useRepository().listDueReviews(Date.now())).length
-  } catch {
-    dueReviews.value = 0
-  }
+watch(() => route.path, path => {
+  if (path !== '/review' && path !== '/setup') void reviews.loadDue()
 }, { immediate: true })
 </script>
 
 <template>
   <router-view />
+  <van-overlay :show="local.applying" :z-index="5000" class="app-busy">
+    <div role="status">正在更新本机数据，请稍候…</div>
+  </van-overlay>
   <van-tabbar v-if="route.path !== '/setup'" class="app-tabbar" route fixed placeholder>
     <van-tabbar-item to="/trial">
       <template #icon><TabIcon name="trial" /></template>
@@ -31,7 +32,7 @@ watch(() => route.path, async () => {
       <template #icon><TabIcon name="records" /></template>
       记录
     </van-tabbar-item>
-    <van-tabbar-item to="/review" :badge="dueReviews || undefined">
+    <van-tabbar-item to="/review" :badge="reviews.count || undefined">
       <template #icon><TabIcon name="review" /></template>
       复盘
     </van-tabbar-item>
@@ -41,3 +42,7 @@ watch(() => route.path, async () => {
     </van-tabbar-item>
   </van-tabbar>
 </template>
+
+<style scoped>
+.app-busy { display: grid; place-items: center; color: white; font-size: 18px; }
+</style>

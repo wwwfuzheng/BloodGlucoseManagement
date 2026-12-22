@@ -8,6 +8,7 @@ export type PlanLevel = 'hypo' | 'low' | 'high' | 'ok' | 'needFood' | 'basal'
 export interface PlanAdjustment { kind: 'carbs' | 'units'; value: number; label: string }
 export interface PlanSummary {
   level: PlanLevel; title: string; stats: string
+  adjustmentHints: Partial<Record<PlanAdjustment['kind'], string>>
   adjustments: PlanAdjustment[]; inRange: string[]; portion: string; notes: string[]
   /** 最强的几条提醒（吃多少都难免低血糖、吸收太慢、先不要打短效），单独醒目显示 */
   alerts: string[]
@@ -144,7 +145,18 @@ export function summarizePlan(a: {
     exerciseLine = `运动预计让未来 ${h} 小时血糖多降约 ${effect.toFixed(1)}（${exercise.names.join('、')}）`
   }
 
-  return { level, title, stats, adjustments, inRange, portion, notes, alerts, exerciseLine }
+  // 只解释已经通过筛选的操作，不扩展范围，也不将两个不同前提的建议合成一组。
+  const adjustmentHints: PlanSummary['adjustmentHints'] = {}
+  if (role === 'bolus' && !exerciseOnly) {
+    if (adjustments.some(a => a.kind === 'carbs') && ca?.kind === 'range' && ca.low < ca.high) {
+      adjustmentHints.carbs = `剂量不变，碳水参考约 ${range(ca.low, ca.high)} 克`
+    }
+    if (adjustments.some(a => a.kind === 'units') && da?.kind === 'range' && da.low < da.high
+      && (maxBolus === undefined || da.high <= maxBolus)) {
+      adjustmentHints.units = `饭量不变，短效参考约 ${range(da.low, da.high)} 单位`
+    }
+  }
+  return { level, title, stats, adjustments, adjustmentHints, inRange, portion, notes, alerts, exerciseLine }
 }
 
 export type BgZone = { level: 'hypo' | 'low' | 'ok' | 'high'; label: '低血糖' | '偏低' | '正常' | '偏高' }

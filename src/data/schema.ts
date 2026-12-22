@@ -8,7 +8,12 @@ import type { WarningCode } from '../engine/safety'
 import type { ExerciseEffectLevel } from '../engine/exercise'
 import type { CalibTest } from '../engine/calibrate'
 
-export const SCHEMA_VERSION = 3
+export const SCHEMA_VERSION = 4
+
+export interface Candidate {
+  id: string; createdAt: EpochMs; baseVersionId: string; icr: number; isf: number
+  insulinId: InsulinId; contextKey: string; testIds: string[]
+}
 
 export interface Profile {
   id: 'me'; setupAt: EpochMs; disclaimerAcceptedAt: EpochMs
@@ -17,8 +22,9 @@ export interface Profile {
   stapleFoodIds: string[]; reviewDelayMin: number; backupIntervalDays: number
   curveOverrides: Partial<Record<InsulinId, CurveModel>>; currentParamVersionId: string
   exerciseLevel?: ExerciseEffectLevel
+  candidate?: Candidate
 }
-export interface ParamVersion { id: string; createdAt: EpochMs; icr: number; isf: number; source: 'estimated' | 'manual' | 'calibrated' }
+export interface ParamVersion { id: string; createdAt: EpochMs; icr: number; isf: number; source: 'estimated' | 'manual' | 'calibrated'; restoredFrom?: string; candidateId?: string }
 export interface DoseRecord extends DoseEvent { id: string; role: 'bolus' | 'basal'; source: 'trial' | 'manual'; note?: string }
 export interface ExerciseRecord extends ExerciseEvent { id: string; source: 'trial' | 'manual'; note?: string }
 export interface MealItem { foodId?: string; name: string; portions: number; carbs: number }
@@ -28,10 +34,19 @@ export interface TrialRecord {
   id: string; createdAt: EpochMs; form: TrialForm; paramVersionId: string; targets: Targets
   prediction: PredictionPoint[]; carbAdvice?: CarbAdvice; doseAdvice?: DoseAdvice; warnings: WarningCode[]
   doseId?: string; mealId?: string; bgId?: string; exerciseId?: string
-  review?: { dueAt: EpochMs; actualBg?: number; interfered?: boolean; filledAt?: EpochMs }
+  review?: {
+    dueAt: EpochMs; actualBg?: number; interfered?: boolean; filledAt?: EpochMs
+    bgId?: string; measuredAt?: EpochMs; change?: 'meal' | 'dose' | 'other'
+  }
+  context?: {
+    durationMin: number; iob: number; curveOverrides: Profile['curveOverrides']; basalHabit: BasalHabit
+    exerciseScale: number; basalDismissedOn?: string; contextKey: string
+    priorMeal?: boolean; recentExercise?: boolean
+  }
+  shadow?: { candidateId: string; prediction: PredictionPoint[] }
 }
 /** 快速校准的一次测试；doseId / mealId / bgId 是开始时一起记下的那几条记录 */
-export interface CalibRecord extends CalibTest { id: string; doseId?: string; mealId?: string; bgId?: string }
+export interface CalibRecord extends CalibTest { id: string; endBgId?: string; doseId?: string; mealId?: string; bgId?: string }
 export type FoodCategory = '快速升糖' | '主食' | '菜' | '水果' | '奶' | '零食' | '调料'
 export interface Food extends FoodPortion {
   id: string; portionDesc: string; absorptionMin: 60 | 120 | 180 | 270; builtin: boolean; source?: string

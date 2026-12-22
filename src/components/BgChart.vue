@@ -17,5 +17,5 @@ const option = computed(() => bgChartOption(props.points, props.targets, props.m
 </template>
 
 <style scoped>
-.chart { width: 100%; height: 220px; }
+.chart { width: 100%; height: 260px; }
 </style>

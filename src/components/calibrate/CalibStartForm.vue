@@ -131,14 +131,14 @@ async function go() {
 
 <style scoped>
 .start-form { margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--c-border); }
-.why { margin: 8px 0; color: var(--c-high-text); font-size: 15px; }
-.line { display: block; margin: 12px 0 0; font-size: 14px; color: var(--c-text-2); }
+.why { margin: 8px 0; color: var(--c-high-text); font-size: 17px; }
+.line { display: block; margin: 12px 0 0; font-size: 16px; color: var(--c-text-2); }
 .line input {
   display: block; width: 100%; min-height: 44px; margin-top: 6px; padding: 6px 10px; border: 1px solid var(--c-border);
   border-radius: 8px; background: var(--c-card); color: var(--c-text);
 }
 .pick { margin-top: 12px; }
-.pick-label { font-size: 14px; color: var(--c-text-2); }
+.pick-label { font-size: 16px; color: var(--c-text-2); }
 .units { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
 .units button {
   min-width: 64px; min-height: 44px; border: 1px solid var(--c-border); border-radius: 10px; background: var(--c-card);
@@ -149,5 +149,5 @@ async function go() {
 .checks { margin: 12px 0; }
 .checks .van-checkbox { min-height: 44px; }
 .go { min-height: 44px; }
-.close { display: block; width: 100%; min-height: 44px; margin-top: 4px; border: 0; background: none; color: var(--c-text-2); font-size: 15px; }
+.close { display: block; width: 100%; min-height: 44px; margin-top: 4px; border: 0; background: none; color: var(--c-text-2); font-size: 17px; }
 </style>

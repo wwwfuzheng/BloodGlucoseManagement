@@ -207,3 +207,14 @@ describe('summarizePlan exercise', () => {
     expect(summarizePlan({ ...mk({}), exercise: { names: ['x'], recent: true } }).notes).toContain(note)
   })
 })
+
+it('两种调整分别说明不变的条件和参考范围，超出单次上限不展示额外的剂量范围', () => {
+  const args = mk({ units: 6, carbs: 50, carbAdvice: { kind: 'range', low: 70, high: 80, flags: [] },
+    doseAdvice: { kind: 'range', low: 4, high: 5, flags: [] } })
+  expect(summarizePlan(args).adjustmentHints).toEqual({
+    carbs: '剂量不变，碳水参考约 70–80 克',
+    units: '饭量不变，短效参考约 4–5 单位',
+  })
+  expect(summarizePlan({ ...args, maxBolus: 4 }).adjustmentHints.units).toBeUndefined()
+  expect(summarizePlan({ ...args, role: 'basal' }).adjustmentHints).toEqual({})
+})

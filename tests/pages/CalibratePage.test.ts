@@ -7,6 +7,11 @@ import { setRepository, useRepository } from '../../src/data/repo'
 import type { CalibRecord } from '../../src/data/schema'
 import { createAppRouter } from '../../src/router'
 import { useProfileStore } from '../../src/stores/profile'
+import CandidatePanel from '../../src/components/CandidatePanel.vue'
+import { predictedAt } from '../../src/engine/review'
+import { useTrialStore } from '../../src/stores/trial'
+import { useCalibrateStore } from '../../src/stores/calibrate'
+import { readReviewRows } from '../../src/stores/reviews'
 import CalibratePage from '../../src/pages/CalibratePage.vue'
 import Banners from '../../src/components/Banners.vue'
 import SettingsPage from '../../src/pages/SettingsPage.vue'
@@ -62,6 +67,17 @@ beforeEach(() => {
 })
 
 describe('CalibratePage', () => {
+  it('复盘进入专项校准时能返回原选项，设置入口保留返回设置', async () => {
+    const { w,router } = await setup()
+    await router.push('/review?tab=params')
+    await router.push('/calibrate')
+    expect(w.get('h1').text()).toBe('专项校准')
+    expect(w.get('.back').text()).toBe('返回复盘')
+    expect(w.get('.back').attributes('href')).toContain('/review?tab=params')
+    await router.push('/settings')
+    await router.push('/calibrate')
+    expect(w.get('.back').text()).toBe('返回设置')
+  })
   it('first visit: three steps, only the basal check can start', async () => {
     const { w } = await setup()
     expect(w.findAll('.step')).toHaveLength(3)
@@ -226,7 +242,7 @@ describe('CalibratePage', () => {
     expect(ui.dialog.mock.lastCall![0].message).toContain('这次不算')
   })
 
-  it('result: range, save after confirming, then nothing left to save', async () => {
+  it('result: show range, begin observation after confirming, keep active version', async () => {
     const { w, profile, repo } = await setup([done({}), corr(60), corr(30)]) // ISF 2.0
     expect(w.find('.result').text()).toContain('敏感系数约 1.8–2.2（现在 2.5）')
     expect(w.find('.result').text()).toContain('碳水系数还没测完，先保持 12.5')
@@ -234,10 +250,12 @@ describe('CalibratePage', () => {
     await click(w, '.result .save')
     expect(profile.params!.isf).toBe(2.5)
     await click(w, '.result .save')
-    expect(profile.params).toMatchObject({ icr: 12.5, isf: 2, source: 'calibrated' })
-    expect(await repo.listParamVersions()).toHaveLength(2)
+    expect(profile.params).toMatchObject({ icr: 12.5, isf: 2.5, source: 'manual' })
+    expect(profile.profile?.candidate).toMatchObject({ icr: 12.5, isf: 2 })
+    expect(await repo.listParamVersions()).toHaveLength(1)
     expect(w.find('.result .save').exists()).toBe(false)
-    expect(w.find('.result').text()).toContain('现在的系数已经和测试结果一致')
+    expect(w.text()).toContain('候选系数观察中')
+    expect(w.get('.observing a').attributes('href')).toBe('#/review?tab=params')
   })
 
   it('a big change is limited and says so; scattered results offer nothing', async () => {
@@ -302,4 +320,81 @@ describe('entry points', () => {
     await settle()
     expect(b.find('.calib').exists()).toBe(false)
   })
+})
+
+
+describe('候选系数核对', () => {
+  async function observe(samples: number, result: 'candidate' | 'active' | 'low' = 'candidate') {
+    const { repo, profile, router, pinia } = await setup([done({}), corr(60), corr(30)])
+    await useCalibrateStore().observe(NOW)
+    const trial = useTrialStore()
+    for (let i = 1; i <= samples; i++) {
+      const at = NOW + i * DAY
+      trial.resetForm(at)
+      trial.form = { ...trial.form, bg: 13, units: 2 }
+      const t = (await repo.getTrial((await trial.confirm(at))!))!
+      const time = t.review!.dueAt
+      const value = result === 'low' ? 3 : predictedAt(result === 'candidate' ? t.shadow!.prediction : t.prediction, time)
+      const bgId = 'review' + i
+      await repo.saveBg({ time, value, id: bgId, source: 'review' })
+      await repo.saveTrial({ ...t, review: { ...t.review!, actualBg: value, measuredAt: time, filledAt: time, bgId } })
+    }
+    vi.setSystemTime(NOW + 5 * DAY)
+    const rows = await readReviewRows(Date.now())
+    expect(rows.map(r => r.reasons)).toEqual(Array.from({ length: samples }, () => []))
+    const w = mount(CandidatePanel, { props: { rows }, global: { plugins: [pinia, Vant, router] } })
+    await settle()
+    return { repo, profile, w, id: profile.profile!.candidate!.id }
+  }
+
+  it('资料不足、候选误差较大或漏识别低血糖均拦截启用，可放弃观察', async () => {
+    for (const [count, result, text] of [[2, 'candidate', '资料不足'], [3, 'active', '误差更大'], [3, 'low', '漏掉过低血糖']] as const) {
+      const { w, repo, profile } = await observe(count, result)
+      expect(w.text()).toContain(text)
+      expect(w.find('.adopt').exists()).toBe(false)
+      await click(w, '.discard')
+      expect(profile.profile!.candidate).toBeUndefined()
+      expect((await repo.getProfile())!.candidate).toBeUndefined()
+      expect(await repo.listParamVersions()).toHaveLength(1)
+    }
+  })
+
+  it('医生核对和本人确认后另存新版本，取消或保存失败时保留候选', async () => {
+    const { w, repo, profile, id } = await observe(3)
+    expect(w.get('.adopt').attributes('disabled')).toBeDefined()
+    await click(w, '.van-checkbox')
+    ui.confirm.mockRejectedValueOnce('cancel')
+    await click(w, '.adopt')
+    expect(profile.params?.isf).toBe(2.5)
+    vi.spyOn(repo, 'saveProfile').mockRejectedValueOnce(new Error('disk'))
+    await click(w, '.adopt')
+    expect(profile.profile!.candidate?.id).toBe(id)
+    expect(await repo.listParamVersions()).toHaveLength(1)
+    await click(w, '.adopt')
+    expect(profile.params).toMatchObject({ isf: 2, source: 'calibrated', candidateId: id })
+    expect(profile.profile!.candidate).toBeUndefined()
+    expect(await repo.listParamVersions()).toHaveLength(2)
+    expect((await repo.listTrials()).every(t => t.paramVersionId !== profile.params!.id)).toBe(true)
+  })
+
+  it('确认前复盘读数被删除，重新核验并拒绝启用', async () => {
+    const { w, repo, profile } = await observe(3)
+    await click(w, '.van-checkbox')
+    await repo.deleteBg('review2')
+    await click(w, '.adopt')
+    expect(profile.params?.isf).toBe(2.5)
+    expect(ui.fail).toHaveBeenCalled()
+  })
+})
+
+it('到期的专项测试可核对同一分钟已记的终点血糖，不再写第二条', async () => {
+  const dueAt = NOW - MIN
+  const b = { id: 'hand', time: dueAt + 12000, value: 9.2, source: 'manual' as const }
+  const { w, repo } = await setup([running({ dueAt })], () => useRepository().saveBg(b))
+  expect(w.get('.running').text()).toContain('已记 9.2')
+  await click(w, '.use-end')
+  expect((w.get('input[name=endBg]').element as HTMLInputElement).value).toBe('9.2')
+  await click(w, '.running .finish')
+  expect(await repo.listBg(0, NOW)).toEqual([b])
+  expect((await repo.listCalibTests())[0]).toMatchObject({ status: 'done', endBgId: 'hand', endBg: 9.2 })
 })

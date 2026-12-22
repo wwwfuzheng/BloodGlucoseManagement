@@ -1,55 +1,146 @@
 :root {
-  --c-primary: #1989fa;
-  --c-text: #1f2328;
-  --c-text-2: #646566;
-  --c-text-3: #969799;
-  --c-bg: #f5f6f8;
+  --c-primary: #175bc4;
+  --c-primary-text: #124fae;
+  --c-primary-bg: #e9f2ff;
+  --c-text: #142e4b;
+  --c-text-2: #435974;
+  --c-text-3: #596b80;
+  --c-bg: #f1f5fb;
   --c-card: #fff;
-  --c-border: #ebedf0;
-  --c-hypo: #e5484d;
-  --c-low: #f08c00;
-  --c-ok: #2f9e44;
-  --c-high: #c99400;
-  --c-primary-text: #0b62c4;
-  --c-primary-bg: rgba(25, 137, 250, 0.1);
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04);
-  --c-hypo-bg: rgba(229, 72, 77, 0.1);
-  --c-low-bg: rgba(240, 140, 0, 0.1);
-  --c-ok-bg: rgba(47, 158, 68, 0.1);
-  --c-high-bg: rgba(201, 148, 0, 0.1);
-  --c-hypo-text: #c4161c;
-  --c-low-text: #9a4d00;
-  --c-high-text: #8a5a00;
-  --c-ok-text: #237a35;
-  --c-hypo-border: rgba(229, 72, 77, 0.3);
-  --c-low-border: rgba(240, 140, 0, 0.3);
-  --c-high-border: rgba(201, 148, 0, 0.3);
-  --c-ok-border: rgba(47, 158, 68, 0.3);
-  --radius: 14px;
-  /* 底部标签栏下面留的空（另加 iPhone 底部横条的安全区） */
-  --app-tabbar-gap: 10px;
+  --c-border: #cfdaea;
+  --c-field: #889fb9;
+  --c-hypo: #cf343f;
+  --c-low: #dd7c04;
+  --c-ok: #138463;
+  --c-high: #c68b0d;
+  --c-hypo-bg: #fff0f0;
+  --c-low-bg: #fff4e5;
+  --c-ok-bg: #e3f7ef;
+  --c-high-bg: #fff7df;
+  --c-hypo-text: #ad1929;
+  --c-low-text: #934400;
+  --c-high-text: #805000;
+  --c-ok-text: #0c674d;
+  --c-hypo-border: #f2b0b6;
+  --c-low-border: #f7ca91;
+  --c-high-border: #edd18c;
+  --c-ok-border: #8ed6bd;
+  --shadow-card: 0 2px 8px #1638640a, 0 0 0 1px #183c6710;
+  --radius: 18px;
+  --app-tabbar-gap: 6px;
   --van-primary-color: var(--c-primary);
-  --van-step-active-color: var(--c-primary);
-  --van-step-finish-line-color: var(--c-primary);
-  /* iOS 点进字号小于 16px 的输入框会把整页放大，所以输入框一律 16px */
-  --van-stepper-input-font-size: 16px;
-  font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Helvetica Neue', Arial, sans-serif;
-  font-size: 16px;
-  line-height: 1.5;
+  --van-text-color: var(--c-text);
+  --van-text-color-2: var(--c-text-2);
+  --van-text-color-3: var(--c-text-3);
+  --van-danger-color: var(--c-hypo-text);
+  --van-border-color: var(--c-border);
+  --van-font-size-sm: 15px;
+  --van-font-size-md: 17px;
+  --van-font-size-lg: 18px;
+  --van-line-height-md: 1.55;
+  --van-cell-line-height: 26px;
+  --van-cell-label-font-size: 16px;
+  --van-cell-horizontal-padding: 14px;
+  --van-field-label-color: var(--c-text);
+  --van-field-placeholder-text-color: var(--c-text-3);
+  --van-button-radius: 12px;
+  --van-button-small-font-size: 16px;
+  --van-button-large-height: 56px;
+  --van-button-default-height: 50px;
+  --van-button-default-border-color: var(--c-field);
+  --van-checkbox-size: 24px;
+  --van-radio-size: 24px;
+  --van-radio-label-line-height: 1.5;
+  --van-checkbox-label-line-height: 1.5;
+  --van-stepper-input-height: 46px;
+  --van-stepper-input-width: 64px;
+  --van-stepper-input-font-size: 21px;
+  --van-stepper-button-icon-color: var(--c-primary);
+  --van-stepper-background: var(--c-primary-bg);
+  --van-tabbar-height: 64px;
+  --van-tabbar-item-font-size: 15px;
+  --van-tabbar-item-text-color: var(--c-text-2);
+  --van-toast-font-size: 17px;
+  --van-dialog-message-font-size: 17px;
+  --van-dialog-message-line-height: 1.6;
+  --van-action-sheet-description-font-size: 16px;
+  font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif;
+  font-size: 17px;
+  line-height: 1.55;
   color: var(--c-text);
   background: var(--c-bg);
 }
 * { box-sizing: border-box; }
-.van-field__control, input, select, textarea { font-size: 16px; }
+button, input, select, textarea { font-family: inherit; }
+button, a, [role=button] { touch-action: manipulation; }
+button, a { cursor: pointer; }
+:focus-visible { outline: 3px solid var(--c-primary); outline-offset: 2px; }
+.van-field__control, input, select, textarea { font-size: 17px; color: var(--c-text); }
+.van-field__control { min-height: 44px; }
+.van-cell.van-field { align-items: center; padding-block: 6px; }
+.van-field .van-field__label--top { margin-block: 4px; }
+.van-field:focus-within { box-shadow: inset 3px 0 var(--c-primary); }
+.van-button { min-height: 48px; height: auto; line-height: 1.4; padding-block: 9px; font-weight: 600; }
+.van-button--large { min-height: 56px; font-size: 19px; }
+.van-button--primary.van-button--disabled:not(.van-button--loading) {
+  color: #475e79; background: #dbe4f0; border-color: #d0dceb; opacity: 1;
+}
+.van-stepper { white-space: nowrap; }
+.van-stepper__plus, .van-stepper__minus, .van-stepper__input { border-radius: 10px; font-weight: 600; }
+.van-stepper__input { background: white; border: 1px solid var(--c-field); margin-inline: 5px; }
+.van-stepper__plus::before, .van-stepper__minus::before { height: 2px; width: 40%; }
+.van-stepper__plus::after { width: 2px; height: 40%; }
+.van-radio, .van-checkbox { min-height: 44px; }
+.van-radio__label, .van-checkbox__label { line-height: 1.5; }
+.van-radio__icon .van-icon, .van-checkbox__icon .van-icon { border-color: var(--c-field); }
+.van-dialog { max-width: calc(100% - 28px); }
+.van-dialog .van-dialog__message { font-size: 17px; line-height: 1.6; text-align: left; }
+.van-dialog__footer .van-button { border-radius: 0; }
+.van-popup--bottom { max-height: 90vh; max-height: 90dvh; overscroll-behavior: contain; }
+.van-popup__close-icon { padding: 12px; margin: -12px; }
 html, body { margin: 0; min-height: 100%; }
-#app { min-height: 100vh; }
-/* 带 placeholder 时 class 落在外层占位 div 上，真正固定在底部的是里面的 .van-tabbar */
-.app-tabbar.van-tabbar, .app-tabbar .van-tabbar { padding-bottom: calc(var(--app-tabbar-gap) + env(safe-area-inset-bottom)); }
-/* viewport-fit=cover 之后横屏时页面会铺到刘海下面：页面、标签栏和底部弹出的表单左右都让开 */
+html { scroll-padding-bottom: calc(var(--van-tabbar-height) + 20px + env(safe-area-inset-bottom)); }
+#app { min-height: 100vh; background: linear-gradient(165deg, #e0edff, transparent 320px); }
+.app-tabbar.van-tabbar, .app-tabbar .van-tabbar {
+  padding-bottom: calc(var(--app-tabbar-gap) + env(safe-area-inset-bottom));
+  box-shadow: 0 -4px 18px #1d44740c;
+}
+.app-tabbar .van-tabbar-item { font-weight: 500; }
+.app-tabbar .van-tabbar-item--active { font-weight: 700; }
+.app-tabbar .van-tabbar-item--active .van-tabbar-item__icon { background: var(--c-primary-bg); border-radius: 16px; padding: 2px 14px; }
+.app-tabbar .van-tabbar-item__icon { padding: 2px 0; margin-bottom: 5px; }
+.app-tabbar svg { display: block; width: 25px; height: 25px; }
 #app, .app-tabbar.van-tabbar, .app-tabbar .van-tabbar, .van-popup--bottom {
   padding-left: env(safe-area-inset-left);
   padding-right: env(safe-area-inset-right);
 }
-.page { padding: 16px 16px 72px; max-width: 640px; margin: 0 auto; }
-.card { background: var(--c-card); border-radius: var(--radius); box-shadow: var(--shadow-card); padding: 14px 16px; margin-bottom: 12px; }
-.section-title { font-size: 16px; font-weight: 600; color: var(--c-text); }
+.page { padding: max(14px, env(safe-area-inset-top)) 16px 28px; max-width: 640px; margin: 0 auto; overflow-wrap: anywhere; }
+.card { background: var(--c-card); border-radius: var(--radius); box-shadow: var(--shadow-card); padding: 18px 16px; margin-bottom: 16px; }
+.section-title { font-size: 19px; font-weight: 650; color: var(--c-text); }
+@media (max-width: 359px) {
+  .page { padding-inline: 12px; }
+  .card { padding-inline: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; }
+}
+.van-field__control[type=time], .van-field__control[type=datetime-local] { min-height: 44px; }
+.seg {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 6px;
+  margin-block: 4px;
+}
+.seg button {
+  min-height: 48px;
+  padding: 6px 3px;
+  border: 1px solid var(--c-field);
+  border-radius: 10px;
+  background: white;
+  color: var(--c-text);
+  font-size: 16px;
+  line-height: 1.4;
+}
+.seg button.on { background: var(--c-primary); border-color: var(--c-primary); color: white; font-weight: 600; }
+.seg.kinds { grid-auto-flow: row; }

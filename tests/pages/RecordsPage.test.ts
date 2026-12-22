@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { routeLocationKey } from 'vue-router'
 import Vant from 'vant'
 import { setRepository, useRepository } from '../../src/data/repo'
 import { useProfileStore } from '../../src/stores/profile'
@@ -40,6 +41,26 @@ const byLabel = (w: ReturnType<typeof mount>, label: string) => w.find(`button[a
 beforeEach(() => { dialog.show.mockReset(); dialog.fail.mockReset(); dialog.toast.mockReset(); dialog.show.mockResolvedValue('confirm'); document.body.innerHTML = '' })
 
 describe('RecordsPage', () => {
+  it('从风险提示进入时，能找到超过三天的独立实测或试算卡片内的读数', async () => {
+    const pinia = await setup()
+    const repo = useRepository()
+    const time = at(1, 10, 0)
+    await repo.saveBg({ id: 'low', time, value: 3.5, source: 'manual' })
+    const open = async () => {
+      const w = mount(RecordsPage, { global: { plugins: [pinia, Vant], provide: { [routeLocationKey as symbol]: { query: { at: String(time) } } } } })
+      await settle()
+      return w
+    }
+    const separate = await open()
+    expect(separate.get('.focused').text()).toContain('3.5 mmol/L')
+    separate.unmount()
+    await repo.saveTrial({ id:'trial', createdAt:time, paramVersionId:'v', targets:useProfileStore().targets, warnings:[],
+      form:{bg:3.5, trend:'flat', insulinId:'aspart',units:0,mealOffsetMin:0,absorptionMin:180}, prediction:[], bgId:'low' })
+    const combined = await open()
+    expect(combined.get('.occasion.focused').text()).toContain('3.5 mmol/L')
+    combined.unmount()
+  })
+
   it('lists the three kinds with exact row copy', async () => {
     const pinia = await setup()
     const repo = useRepository()
@@ -467,4 +488,91 @@ describe('RecordsPage eat form', () => {
       expect(m.absorptionMin).toBeCloseTo(60, 6)
     })
   }
+})
+
+it('读取失败时不显示没有记录，用户能重试', async () => {
+  const pinia = await setup()
+  const repo = useRepository()
+  await repo.saveBg({ id: 'b', time: NOW, value: 6.8, source: 'manual' })
+  vi.spyOn(repo, 'listBg').mockRejectedValueOnce(new Error('读取失败'))
+  const w = await mountPage(pinia)
+  expect(w.text()).not.toContain('还没有记录')
+  await btn(w, '重新读取')!.trigger('click')
+  await settle()
+  expect(w.text()).toContain('6.8 mmol/L')
+  expect(w.text()).not.toContain('重新读取')
+})
+
+it('复盘时间按当时的试算显示，当前改成 3 小时不影响早先 2.5 小时的记录', async () => {
+  const pinia = await setup()
+  const repo = useRepository()
+  const start = at(4, 20, 0)
+  await repo.saveBg({ id: 'b', time: start, value: 8, source: 'trial' })
+  await repo.saveTrial({
+    id: 't', createdAt: start, bgId: 'b', prediction: [],
+    review: { dueAt: at(4, 22, 30), actualBg: 7 },
+  } as never)
+  const w = await mountPage(pinia)
+  expect(w.text()).toContain('2.5 小时后实际 7.0')
+})
+
+it('删除后重读失败，不再提供已删除记录的编辑按钮', async () => {
+  const pinia = await setup()
+  const repo = useRepository()
+  await repo.saveBg({ id: 'old', time: NOW, value: 6.8, source: 'manual' })
+  const w = await mountPage(pinia)
+  vi.spyOn(repo, 'listTrials').mockRejectedValueOnce(new Error('重新读取失败'))
+  await w.get('.item-delete').trigger('click')
+  await settle()
+  expect(w.text()).toContain('重新读取')
+  expect(w.find('.item-edit').exists()).toBe(false)
+  expect(await repo.listBg(0, NOW)).toEqual([])
+})
+
+it('关联手记按实测时刻展示，只算一次，改动后不沿用原数值', async () => {
+  const pinia = await setup()
+  const repo = useRepository()
+  const start = at(4, 17, 0), measured = at(4, 19, 57)
+  const b = { id: 'r', time: measured, value: 8.1, source: 'manual' as const }
+  await repo.saveBg({ id: 'b', time: start, value: 8, source: 'trial' })
+  await repo.saveBg(b)
+  await repo.saveTrial({
+    id: 't', createdAt: start, bgId: 'b', prediction: [{ t: start, bg: 8 }, { t: at(4, 20, 0), bg: 14 }],
+    review: { dueAt: at(4, 20, 0), measuredAt: measured, bgId: 'r', actualBg: b.value },
+  } as never)
+  const w = await mountPage(pinia)
+  expect(w.get('.day-sum').text()).toContain('血糖 2 次')
+  expect(w.get('.occ-review').text()).toContain('19:57')
+  expect(w.get('.occ-review').text()).toContain('13.9')
+  expect(w.get('.occ-review').attributes('href')).toEqual('#/review?trial=t')
+  await repo.saveBg({ ...b, value: 7 })
+  const changed = await mountPage(pinia)
+  expect(changed.get('.occ-review').text()).toContain('已修改或删除')
+  expect(changed.get('.occ-review').text()).not.toContain('8.1')
+  expect(changed.get('.day-sum').text()).toContain('血糖 2 次')
+})
+
+it('记录页补记已有的同一分钟同值血糖只保留一条', async () => {
+  const pinia = await setup()
+  const repo = useRepository()
+  await repo.saveBg({ id: 'old', time: NOW, value: 6.8, source: 'manual' })
+  const w = await mountPage(pinia)
+  await btn(w, '补记')!.trigger('click')
+  await btn(w, '血糖')!.trigger('click')
+  await w.get('.f-bg').setValue('6.8')
+  await w.get('.save-btn').trigger('click')
+  await settle()
+  expect(await repo.listBg(0, NOW)).toHaveLength(1)
+})
+
+it('未调整时间时保留手记的秒数，避免核对后原复盘失效', async () => {
+  const pinia = await setup()
+  const repo = useRepository()
+  const time = NOW - 42632
+  await repo.saveBg({ id: 'old', time, value: 6.8, source: 'manual' })
+  const w = await mountPage(pinia)
+  await w.get('.record-row').trigger('click')
+  await w.get('.save-btn').trigger('click')
+  await settle()
+  expect((await repo.listBg(0, NOW))[0]?.time).toBe(time)
 })

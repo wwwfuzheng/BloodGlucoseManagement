@@ -15,6 +15,13 @@ const paramsAt = (o: any, i: number) =>
   o.series.map((s: any) => ({ seriesName: s.name, value: s.data[i], dataIndex: i }))
 
 describe('chartOptions', () => {
+  it('手机试算图为单位和「现在」各留一行，并减少密集的时间刻度', () => {
+    for (const o of [bgChartOption(pts, DEFAULT_TARGETS, pts[3]), insulinChartOption(rows, planned, T0)]) {
+      expect(o.yAxis.nameGap).toBeGreaterThanOrEqual(26)
+      expect(o.grid.top - o.yAxis.nameGap).toBeGreaterThanOrEqual(o.yAxis.nameTextStyle.fontSize)
+      expect(o.xAxis.splitNumber).toBeLessThanOrEqual(4)
+    }
+  })
   it('bg option draws the safe-low line and a now line', () => {
     const o = bgChartOption(pts, { ...DEFAULT_TARGETS, safeLow: 5.0 }, pts[0]) as any
     const lines = o.series[0].markLine.data
@@ -229,7 +236,8 @@ describe('curveChartOption', () => {
       ],
     })
     const ev = o.series.find((s: any) => s.name === '事件')
-    expect(ev.data.map((d: any) => d.label.distance)).toEqual([2, 16, 2, 2])
+    expect(ev.label.fontSize).toBeGreaterThanOrEqual(14)
+    expect(ev.data.map((d: any) => d.label.distance)).toEqual([2, 20, 2, 2])
     expect(ev.label.formatter({ dataIndex: 1 })).toBe('门冬 4 · 吃 40 克')
   })
   it('curve: markers sit on the bottom edge with their text; exercise and bands reused', () => {

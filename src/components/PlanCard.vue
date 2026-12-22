@@ -19,11 +19,13 @@ const hasAdjust = computed(() => {
       <div class="section-title">怎么调</div>
       <div v-for="t in summary.alerts" :key="t" class="alert-line" role="alert">{{ t }}</div>
       <div v-if="summary.adjustments.length" class="btns">
-        <van-button
-          v-for="a in summary.adjustments" :key="a.kind" plain type="primary" class="adj-btn" @click="emit('apply', a)"
-        >{{ a.label }}</van-button>
+        <div class="apply-hint">{{ summary.adjustments.length > 1 ? '两种办法选一种。' : '' }}点按钮只会重新试算，不会保存。</div>
+        <div v-for="a in summary.adjustments" :key="a.kind" class="choice">
+          <div v-if="summary.adjustmentHints[a.kind]">{{ summary.adjustmentHints[a.kind] }}</div>
+          <van-button block plain type="primary" class="adj-btn" @click="emit('apply', a)">{{ a.label }}</van-button>
+          <div v-if="a.kind === 'carbs' && summary.portion" class="portion">{{ summary.portion }}</div>
+        </div>
       </div>
-      <div v-if="summary.portion" class="portion">{{ summary.portion }}</div>
       <div v-for="t in summary.inRange" :key="t" class="in-range">{{ t }}</div>
       <div v-for="n in summary.notes" :key="n" class="note">{{ n }}</div>
     </div>
@@ -45,14 +47,15 @@ const hasAdjust = computed(() => {
 .t-hypo { color: var(--c-hypo-text); }
 .t-low { color: var(--c-low-text); }
 .t-high { color: var(--c-high-text); }
-.alert-line { margin-top: 8px; color: var(--c-hypo-text); font-size: 15px; font-weight: 600; }
-.stats { margin-top: 4px; color: var(--c-text-2); font-size: 14px; }
-.exercise-line { margin-top: 4px; color: var(--c-text-2); font-size: 14px; }
+.alert-line { margin-top: 8px; color: var(--c-hypo-text); font-size: 17px; font-weight: 600; }
+.stats { margin-top: 4px; color: var(--c-text-2); font-size: 16px; }
+.exercise-line { margin-top: 4px; color: var(--c-text-2); font-size: 16px; }
 .adjust { margin-top: 12px; }
-.btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-.adj-btn { min-height: 44px; flex: 1 1 auto; }
-.portion { margin-top: 8px; color: var(--c-text-2); font-size: 14px; }
-.in-range { margin-top: 6px; color: var(--c-ok-text); font-size: 14px; }
-.note { margin-top: 6px; color: var(--c-high-text); font-size: 14px; }
-.foot { margin-top: 12px; font-size: 12px; color: var(--c-text-2); }
+.apply-hint { color: var(--c-text-2); font-size: 16px; margin: 6px 0; }
+.choice { margin-top: 12px; }
+.adj-btn { margin-top: 6px; }
+.portion { margin-top: 8px; color: var(--c-text-2); font-size: 16px; }
+.in-range { margin-top: 6px; color: var(--c-ok-text); font-size: 16px; }
+.note { margin-top: 6px; color: var(--c-high-text); font-size: 16px; }
+.foot { margin-top: 12px; font-size: 16px; color: var(--c-text-2); }
 </style>

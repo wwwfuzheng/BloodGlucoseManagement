@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { toRaw } from 'vue'
 import type { DoseEvent, EpochMs, ExerciseKind, InsulinId } from '../engine/types'
-import { bolusIob } from '../engine/insulinCurve'
+import { bolusIob, durationMin } from '../engine/insulinCurve'
 import { runTrial, type TrialContext, type TrialForm, type TrialResult } from '../engine/trial'
 import { formatHHmm } from '../engine/time'
 import { habitDoseFor } from '../engine/params'
@@ -10,8 +10,11 @@ import { mealFromItems } from '../data/foods'
 import { EXERCISE_LABEL } from '../ui/exerciseLabel'
 import { newId, useRepository } from '../data/repo'
 import type { BgReading, DoseRecord, ExerciseRecord, Food, MealRecord, TrialRecord } from '../data/schema'
-import { useProfileStore } from './profile'
+import { candidateKey } from '../ui/candidate'
+import { useProfileStore, validSource } from './profile'
 import { useRecordsStore } from './records'
+
+export class OutdatedTrialError extends Error {}
 
 const MIN = 60_000
 const HOUR = 3_600_000
@@ -254,10 +257,21 @@ export const useTrialStore = defineStore('trial', {
           ...(carbs > 0 ? { carbs } : {}),
           ...(eff.exercise ? { exercise: { kind: eff.exercise.kind, durationMin: eff.exercise.durationMin, offsetMin: eff.exercise.offsetMin } } : {}),
         }
+        const p = profile.profile
+        const ctx = this.context!
+        const contextKey = candidateKey(p)
         const trialId = newId()
         const trial: TrialRecord = {
           id: trialId, createdAt: now, form, paramVersionId: profile.params.id, targets: plain(profile.targets),
           prediction: plain(result.prediction.points),
+          context: {
+            durationMin: durationMin(ctx.catalog[form.insulinId].model), iob: result.iob,
+            curveOverrides: plain(p.curveOverrides), basalHabit: plain(p.basalHabit), exerciseScale: profile.exerciseScale,
+            basalDismissedOn: ctx.basalDismissedOn, contextKey,
+            // 原预测包含的前餐和运动，之后修改历史也不能消除它们对原预测的影响。
+            priorMeal: ctx.history.meals.some(m => m.carbs > 0 && m.time + m.absorptionMin * MIN > now),
+            recentExercise: this.countedExercises.length > 0,
+          },
           warnings: result.warnings.map(w => w.code), bgId: newId(),
         }
         if (result.carbAdvice) trial.carbAdvice = plain(result.carbAdvice)
@@ -292,9 +306,24 @@ export const useTrialStore = defineStore('trial', {
         // 血糖记在填的那一刻（最多早 15 分钟），不是点确认的时刻：曲线页拿它和动态血糖仪对比
         const bgAt = this.bgEnteredAt !== undefined && this.bgEnteredAt <= now ? this.bgEnteredAt : now
         const reading: BgReading = { id: trial.bgId as string, time: bgAt, value: bg, trend: form.trend, source: 'trial' }
-        if (role === 'bolus') trial.review = { dueAt: now + profile.profile.reviewDelayMin * MIN }
+        if (role === 'bolus' && (units > 0 || carbs > 0)) trial.review = { dueAt: now + p.reviewDelayMin * MIN }
         const repo = useRepository()
         await repo.transaction(async () => {
+          const stored = await repo.getProfile()
+          const version = await repo.getParamVersion(trial.paramVersionId)
+          if (!stored || stored.currentParamVersionId !== trial.paramVersionId || candidateKey(stored) !== contextKey
+            || version?.icr !== ctx.params.icr || version.isf !== ctx.params.isf) {
+            throw new OutdatedTrialError('设置已变化，请重新打开后再试算')
+          }
+          // 只在确认时用同一份输入多算一遍。候选结果只留预测点，不进入建议或表单。
+          if (trial.review && p.candidate) {
+            const c = stored.candidate
+            if (c && c.id === p.candidate.id && c.createdAt < now && c.insulinId === form.insulinId
+                && c.baseVersionId === trial.paramVersionId && c.contextKey === contextKey && await validSource(stored, c)) {
+              const shadow = runTrial(eff, { ...ctx, params: c })
+              if (shadow.status === 'ok') trial.shadow = { candidateId: c.id, prediction: shadow.prediction.points }
+            }
+          }
           if (dose) await repo.saveDose(plain(dose))
           if (meal) await repo.saveMeal(plain(meal))
           if (exercise) await repo.saveExercise(plain(exercise))

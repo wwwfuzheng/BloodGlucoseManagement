@@ -18,6 +18,11 @@ describe('review', () => {
     expect(s).toMatchObject({ filled: 3, clean: 2, meanError: -0.5, mae: 1.5 })
     expect(s.pairs).toEqual([{ predicted: 6, actual: 7 }, { predicted: 6, actual: 4 }])
   })
+  it('按真实测量时间统计并保留旧版到期时刻', () => {
+    const prediction = [{t: 0, bg: 6}, {t: 300000, bg: 8}]
+    const r = reviewStats([{prediction, review: {dueAt: 300000, actualBg: 7, measuredAt: 150000}}])
+    expect(r.mae).toBe(0)
+  })
   it('returns 0 (not NaN) when nothing is clean', () => {
     const s = reviewStats([])
     expect(s).toEqual({ filled: 0, clean: 0, meanError: 0, mae: 0, pairs: [] })

@@ -4,8 +4,12 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import Vant from 'vant'
 import { newId, setRepository, useRepository } from '../../src/data/repo'
+import { DEFAULT_TARGETS } from '../../src/engine/params'
+import type { TrialRecord } from '../../src/data/schema'
 import { useRecordsStore } from '../../src/stores/records'
 import { useProfileStore } from '../../src/stores/profile'
+import { useReviewBadge } from '../../src/stores/reviewBadge'
+import { useTrialStore } from '../../src/stores/trial'
 import CurveChart from '../../src/components/CurveChart.vue'
 import CurvePage from '../../src/pages/CurvePage.vue'
 import { freshRepo } from '../helpers'
@@ -33,7 +37,7 @@ async function setup(opts: { beforeMount?: () => void | Promise<void>; noFlush?:
   }, NOW - 2 * DAY)
   await opts.beforeMount?.()
   const wrapper = mount(CurvePage, {
-    global: { plugins: [pinia, Vant], stubs: { CurveChart: true, InsulinChart: true } },
+    global: { plugins: [pinia, Vant], stubs: { CurveChart: true, InsulinChart: true, Echarts: true } },
   })
   if (!opts.noFlush) await flushPromises()
   return { wrapper, pinia }
@@ -54,13 +58,13 @@ async function openImport(w: Wrapper) {
   await btnExact(w, '导入血糖仪')!.trigger('click'); await flushPromises()
 }
 async function openSheet(w: Wrapper) {
-  await btn(w, '订正血糖')!.trigger('click'); await flushPromises()
+  await btn(w, '记血糖')!.trigger('click'); await flushPromises()
 }
 
 describe('CurvePage', () => {
   it('no reading in 24 h → empty-state copy, insulin chart shown', async () => {
     const { wrapper } = await setup()
-    expect(wrapper.text()).toContain('最近 24 小时没有血糖。导入血糖仪数据，或点「订正血糖」填一个读数，就能开始推算')
+    expect(wrapper.text()).toContain('最近 24 小时没有血糖。导入血糖仪数据，或点「记血糖」填一个读数，就能开始推算')
     expect(wrapper.findComponent({ name: 'InsulinChart' }).exists()).toBe(true)
   })
   it('estimate card from the latest reading', async () => {
@@ -77,7 +81,7 @@ describe('CurvePage', () => {
   it('over 4 h → greyed with the stale hint', async () => {
     const { wrapper } = await setup({ beforeMount: () => saveBg(NOW - 300 * MIN, 7.5) })
     expect(wrapper.find('.est-value').classes()).toContain('stale')
-    expect(wrapper.text()).toContain('隔得越久越不准，导入血糖仪数据或订正一下')
+    expect(wrapper.text()).toContain('隔得越久越不准，请重新测量并记血糖')
   })
   it('estimate under the safe low → low class and hint', async () => {
     const { wrapper } = await setup({ beforeMount: () => saveBg(NOW - 5 * MIN, 4.4) })
@@ -109,7 +113,7 @@ describe('CurvePage', () => {
       const { wrapper } = await setup({ beforeMount: () => useRepository().putCgm([{ time: NOW - 300 * MIN, value: 7 }]) })
       expect(wrapper.find('.est-from').exists()).toBe(true)
       expect(wrapper.find('.est-value').classes()).toContain('stale')
-      expect(wrapper.text()).toContain('隔得越久越不准，导入血糖仪数据或订正一下')
+      expect(wrapper.text()).toContain('隔得越久越不准，请重新测量并记血糖')
     })
     it('visibilitychange to visible reloads CGM readings', async () => {
       const { wrapper } = await setup()
@@ -153,7 +157,7 @@ describe('CurvePage', () => {
     it('both buttons show in the empty state', async () => {
       const { wrapper } = await setup()
       expect(btnExact(wrapper, '导入血糖仪')!.classes()).toContain('import-btn')
-      expect(btnExact(wrapper, '订正血糖')).toBeTruthy()
+      expect(btnExact(wrapper, '记血糖')).toBeTruthy()
     })
     it('imports pasted lines, closes the sheet, toasts, switches the card to the CGM', async () => {
       const { wrapper } = await setup({ beforeMount: () => saveBg(NOW - 200 * MIN, 7) })
@@ -250,7 +254,7 @@ describe('CurvePage', () => {
     const { wrapper } = await setup({ beforeMount: () => saveBg(NOW - 300 * MIN, 4.4) })
     const cls = wrapper.find('.est-value').classes()
     expect(cls).toContain('stale'); expect(cls).toContain('low')
-    expect(wrapper.text()).toContain('隔得越久越不准，导入血糖仪数据或订正一下')
+    expect(wrapper.text()).toContain('隔得越久越不准，请重新测量并记血糖')
     expect(wrapper.text()).toContain('估计偏低，看一下动态血糖仪')
   })
   it('no reading: insulin tab by default, BG tab shows the placeholder', async () => {
@@ -298,11 +302,11 @@ describe('CurvePage', () => {
 
   it('saves a manual reading with time and trend, then recomputes', async () => {
     const { wrapper } = await setup()
-    await btn(wrapper, '订正血糖')!.trigger('click'); await flushPromises()
+    await btn(wrapper, '记血糖')!.trigger('click'); await flushPromises()
     await wrapper.find('.c-bg').setValue('6.2')
     await wrapper.find('button[aria-label="下降"]').trigger('click')
     await btn(wrapper, '保存')!.trigger('click'); await flushPromises()
-    await vi.waitFor(() => expect(ui.success).toHaveBeenCalledWith('已订正'))
+    await vi.waitFor(() => expect(ui.success).toHaveBeenCalledWith('已记血糖'))
     await flushPromises()
     expect(popup(wrapper, 'correct-sheet').props('show')).toBe(false)
     const saved = await useRepository().listBg(NOW - DAY, NOW + DAY)
@@ -314,13 +318,13 @@ describe('CurvePage', () => {
     ['0.5', null, '血糖应在 1.1–33.3 之间'],
     ['', null, '血糖应在 1.1–33.3 之间'],
     ['6', '2026-01-05T12:10', '时间不能晚于现在'],
-    ['6', '2026-01-04T11:59', '只能订正 24 小时以内的血糖'],
-    ['6', '2026-01-04T12:00', '只能订正 24 小时以内的血糖'],
+    ['6', '', '请选择测量时间'],
+    ['0x8', null, '血糖应在 1.1–33.3 之间'],
   ])('rejects bg %s at %s', async (bg, time, message) => {
     const { wrapper } = await setup()
     await openSheet(wrapper)
     await wrapper.find('.c-bg').setValue(bg)
-    if (time) await wrapper.find('.c-time').setValue(time)
+    if (time !== null) await wrapper.find('.c-time').setValue(time)
     await btn(wrapper, '保存')!.trigger('click'); await flushPromises()
     expect(ui.fail).toHaveBeenCalledWith(message)
     expect(ui.success).not.toHaveBeenCalled()
@@ -336,8 +340,9 @@ describe('CurvePage', () => {
     await openSheet(wrapper)
     await wrapper.find('.c-bg').setValue('3.2')
     await btn(wrapper, '保存')!.trigger('click'); await flushPromises()
-    await vi.waitFor(() => expect(ui.success).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() => expect(wrapper.get('.correct-sheet [role="alert"]').text()).toContain('3.2 mmol/L'))
     await flushPromises()
+    expect(ui.confirm).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('6.2') }))
     const saved = await useRepository().listBg(NOW - DAY, NOW + DAY)
     expect(saved.map(r => r.time).sort()).toEqual([NOW, NOW + 10_000])
     expect(wrapper.text()).toContain('的 3.2 推算')
@@ -399,12 +404,256 @@ describe('CurvePage', () => {
   })
   it('a failed save keeps the sheet open and shows the error', async () => {
     const { wrapper } = await setup()
-    vi.spyOn(useRecordsStore(), 'addBg').mockRejectedValue(new Error('boom'))
+    vi.spyOn(useRecordsStore(), 'addUniqueBg').mockRejectedValue(new Error('boom'))
     await openSheet(wrapper)
     await wrapper.find('.c-bg').setValue('6.2')
     await btn(wrapper, '保存')!.trigger('click'); await flushPromises()
-    expect(ui.fail).toHaveBeenCalledWith('boom')
+    await vi.waitFor(() => expect(ui.fail).toHaveBeenCalledWith('boom'))
     expect(popup(wrapper, 'correct-sheet').props('show')).toBe(true)
     expect(ui.success).not.toHaveBeenCalled()
+  })
+})
+
+it('记血糖和导入都能用文字按钮退出，退出不写入记录', async () => {
+  const { wrapper: w } = await setup()
+  for (const [open, cls] of [[openSheet, '.correct-sheet'], [openImport, '.import-sheet']] as const) {
+    await open(w)
+    const cancel = w.get(cls).findAll('button').find(b => b.text() === '取消')
+    expect(cancel).toBeDefined()
+    await cancel!.trigger('click')
+    await flushPromises()
+    expect(popup(w, cls.slice(1)).props('show')).toBe(false)
+  }
+  expect(await useRepository().listBg(0, NOW)).toEqual([])
+  expect(await useRepository().listCgm(0, NOW)).toEqual([])
+})
+
+function trial(id: string, createdAt: number, over: Partial<TrialRecord> = {}): TrialRecord {
+  return {
+    id, createdAt, paramVersionId: 'old', targets: DEFAULT_TARGETS,
+    form: { bg: 8, trend: 'flat', insulinId: 'aspart', units: 3, mealOffsetMin: 0, carbs: 45, absorptionMin: 180 },
+    prediction: [{ t: createdAt, bg: 8 }, { t: createdAt + 180 * MIN, bg: 5 }], warnings: [],
+    review: { dueAt: createdAt + 180 * MIN }, ...over,
+  }
+}
+async function submitBg(w: Wrapper, value: string, time?: string) {
+  await openSheet(w)
+  await w.get('.c-bg').setValue(value)
+  if (time) await w.get('.c-time').setValue(time)
+  await w.get('.c-save').trigger('click')
+}
+
+describe('记血糖', () => {
+  const confirm = '和计划一样，完成复盘'
+  const plan = trial('plan&1', NOW - 180 * MIN)
+
+  it('记完实测先核对原计划，点一次才完成复盘，沿用实测时间并刷新角标', async () => {
+    const { wrapper: w } = await setup({ beforeMount: () => useRepository().saveTrial(plan) })
+    const badge = useReviewBadge()
+    await badge.loadDue(NOW)
+    expect(badge.count).toBe(1)
+    await submitBg(w, '6.7', '2026-01-05T11:57')
+    await vi.waitFor(() => expect(btnExact(w, confirm)).toBeDefined())
+    const sheet = w.get('.correct-sheet')
+    for (const part of ['11:57', '6.7 mmol/L', '09:00', '门冬胰岛素 3 单位', '碳水 45 克']) {
+      expect(sheet.text()).toContain(part)
+    }
+    expect(sheet.get('a').text()).toContain('详细复盘')
+    expect(sheet.get('a').attributes('href')).toBe('#/review?trial=plan%261')
+    const repo = useRepository()
+    expect((await repo.getTrial(plan.id))?.review).toEqual(plan.review)
+    const button = btnExact(w, confirm)!
+    void button.trigger('click')
+    void button.trigger('click')
+    await vi.waitFor(() => expect(badge.count).toBe(0))
+    expect(ui.success).toHaveBeenCalledWith('已完成复盘')
+    expect(ui.fail).not.toHaveBeenCalled()
+    expect(popup(w, 'correct-sheet').props('show')).toBe(false)
+    const saved = await repo.listBg(0, NOW)
+    expect(saved).toHaveLength(1)
+    expect((await repo.getTrial(plan.id))?.review).toMatchObject({
+      actualBg: 6.7, measuredAt: NOW - 3 * MIN, bgId: saved[0]!.id, interfered: false,
+    })
+  })
+
+  it('有一键确认时也可跳过，只保存血糖', async () => {
+    const { wrapper: w } = await setup({ beforeMount: () => useRepository().saveTrial(plan) })
+    await submitBg(w, '6.7')
+    await vi.waitFor(() => expect(btnExact(w, confirm)).toBeDefined())
+    await btnExact(w, '以后再说')!.trigger('click')
+    expect(popup(w, 'correct-sheet').props('show')).toBe(false)
+    expect((await useRepository().getTrial(plan.id))?.review).toEqual(plan.review)
+    expect(await useRepository().listBg(0, NOW)).toHaveLength(1)
+  })
+
+  it('测到低血糖时先提示风险，保留详细复盘入口', async () => {
+    const { wrapper: w } = await setup({ beforeMount: () => useRepository().saveTrial(plan) })
+    await submitBg(w, '3.4')
+    await vi.waitFor(() => expect(w.find('.correct-sheet a').exists()).toBe(true))
+    expect(w.get('.correct-sheet').text()).toContain('低血糖')
+    expect(btnExact(w, confirm)).toBeUndefined()
+    expect((await useRepository().getTrial(plan.id))?.review).toEqual(plan.review)
+  })
+
+  it.each(['没有匹配', '待办未到期', '待办已清理', '待办读取失败'])('%s时独立提醒低血糖，关闭不影响试算和已记血糖', async mode => {
+    const { wrapper: w } = await setup()
+    const repo = useRepository()
+    if (mode === '待办未到期') await repo.saveTrial({ ...plan, review: { dueAt: NOW + MIN } })
+    if (mode === '待办已清理') await repo.saveTrial({ ...plan, review: undefined })
+    if (mode === '待办读取失败') vi.spyOn(repo, 'listDueReviews').mockRejectedValue(new Error('读取失败'))
+    const current = useTrialStore()
+    current.form.bg = 7.2
+    current.bgEnteredAt = NOW - 3 * MIN
+    await submitBg(w, '3.5', '2026-01-05T11:58')
+    await vi.waitFor(() => expect(w.find('.correct-sheet [role="alert"]').exists()).toBe(true))
+    const sheet = w.get('.correct-sheet')
+    expect(popup(w, 'correct-sheet').props('show')).toBe(true)
+    for (const part of ['11:58', '3.5 mmol/L', '低血糖']) expect(sheet.get('[role="alert"]').text()).toContain(part)
+    expect(sheet.text()).not.toContain('复盘')
+    expect(sheet.find('a').exists()).toBe(false)
+    await btnExact(w, '关闭')!.trigger('click')
+    expect(popup(w, 'correct-sheet').props('show')).toBe(false)
+    expect(current.form.bg).toBe(7.2)
+    expect(current.bgEnteredAt).toBe(NOW - 3 * MIN)
+    expect((await repo.listBg(0, NOW)).map(b => b.value)).toEqual([3.5])
+    expect(ui.fail).not.toHaveBeenCalled()
+  })
+
+  it('读取待办失败时也检查其他页面上调过的低血糖线', async () => {
+    const { wrapper: w } = await setup()
+    const repo = useRepository()
+    const stored = (await repo.getProfile())!
+    await repo.saveProfile({ ...stored, targets: { ...stored.targets, hypo: 4.2 } })
+    vi.spyOn(repo, 'listDueReviews').mockRejectedValue(new Error('读取失败'))
+    await submitBg(w, '4.1')
+    await vi.waitFor(() => expect(w.get('.correct-sheet [role="alert"]').text()).toContain('低血糖'))
+    expect(w.get('.correct-sheet').text()).not.toContain('复盘')
+  })
+
+  it('另一个页面上调了低血糖线，提示和确认都按较高的线核对', async () => {
+    const { wrapper: w } = await setup({ beforeMount: () => useRepository().saveTrial(plan) })
+    await submitBg(w, '4.1')
+    await vi.waitFor(() => expect(btnExact(w, confirm)).toBeDefined())
+    const repo = useRepository()
+    const profile = (await repo.getProfile())!
+    await repo.saveProfile({ ...profile, targets: { ...profile.targets, hypo: 4.2 } })
+    await btnExact(w, confirm)!.trigger('click')
+    await vi.waitFor(() => expect(w.get('.correct-sheet').text()).toContain('记录有变化'))
+    await btnExact(w, '以后再说')!.trigger('click')
+    await submitBg(w, '4.1')
+    await vi.waitFor(() => expect(w.get('.correct-sheet').text()).toContain('低血糖'))
+    expect(btnExact(w, confirm)).toBeUndefined()
+    expect((await repo.getTrial(plan.id))?.review).toEqual(plan.review)
+    expect(await repo.listBg(0, NOW)).toHaveLength(1)
+  })
+
+  it('核对期间多了一条读数，提示另行核对，保留原血糖和待办', async () => {
+    const { wrapper: w } = await setup({ beforeMount: () => useRepository().saveTrial(plan) })
+    await submitBg(w, '6.7')
+    await vi.waitFor(() => expect(btnExact(w, confirm)).toBeDefined())
+    await saveBg(NOW - MIN, 7.1)
+    await btnExact(w, confirm)!.trigger('click')
+    await vi.waitFor(() => expect(w.get('.correct-sheet').text()).toContain('记录有变化'))
+    expect(btnExact(w, confirm)).toBeUndefined()
+    expect(w.get('.correct-sheet a').attributes('href')).toBe('#/review')
+    expect((await useRepository().getTrial(plan.id))?.review).toEqual(plan.review)
+    expect(await useRepository().listBg(0, NOW)).toHaveLength(2)
+  })
+
+  it('已有的同分钟同值不重记，原时间和趋势不变。只提示 5 分钟内已到期的复盘，可直接跳过', async () => {
+    const { wrapper: w } = await setup({
+      beforeMount: async () => {
+        const repo = useRepository()
+        const measured = NOW - 2 * DAY + 20_000
+        await repo.saveBg({ id: 'existing', time: measured, value: 6.4, trend: 'down', source: 'trial' })
+        await repo.saveTrial(trial('a&b', measured - 175 * MIN))
+        await repo.saveTrial(trial('old', measured - 185 * MIN - 1))
+        await repo.saveTrial(trial('deleted', measured - 180 * MIN, { review: undefined }))
+        await repo.saveTrial(trial('done', measured - 180 * MIN, { review: { dueAt: measured, actualBg: 6.1 } }))
+      },
+    })
+    await submitBg(w, '6.4', '2026-01-03T12:00')
+    await vi.waitFor(() => expect(w.findAll('.correct-sheet a')).toHaveLength(1))
+    expect(w.get('.correct-sheet').text()).toContain('已记过')
+    expect(w.get('.correct-sheet a').attributes('href')).toBe('#/review?trial=a%26b')
+    await btnExact(w, '以后再说')!.trigger('click')
+    expect(popup(w, 'correct-sheet').props('show')).toBe(false)
+    expect(await useRepository().listBg(0, NOW)).toEqual([
+      { id: 'existing', time: NOW - 2 * DAY + 20_000, value: 6.4, trend: 'down', source: 'trial' },
+    ])
+    expect((await useRepository().getTrial('a&b'))!.review!.actualBg).toBeUndefined()
+    expect(w.find('.est-value').exists()).toBe(false)
+  })
+  it('同分钟不同数值先询问，取消后保留原读数', async () => {
+    const { wrapper: w } = await setup({ beforeMount: () => saveBg(NOW, 7.7) })
+    ui.confirm.mockRejectedValueOnce('cancel')
+    await submitBg(w, '6.8')
+    await vi.waitFor(() => expect(ui.confirm).toHaveBeenCalled())
+    expect(popup(w, 'correct-sheet').props('show')).toBe(true)
+    expect((await useRepository().listBg(0, NOW)).map(b => b.value)).toEqual([7.7])
+  })
+  it('成功记录后，查询待复盘失败也不会误报保存失败', async () => {
+    const { wrapper: w } = await setup()
+    vi.spyOn(useRepository(), 'listDueReviews').mockRejectedValue(new Error('读取失败'))
+    await submitBg(w, '6，8')
+    await vi.waitFor(() => expect(ui.success).toHaveBeenCalled())
+    expect(ui.fail).not.toHaveBeenCalled()
+    expect((await useRepository().listBg(0, NOW)).map(b => b.value)).toEqual([6.8])
+  })
+})
+
+describe('回看原预测', () => {
+  it('按本地试算日切换，近 7 天可选择每次试算，按实测时刻对照原预测，排除 CGM 和窗口外的手记', async () => {
+    const { wrapper: w } = await setup({
+      beforeMount: async () => {
+        const repo = useRepository()
+        const start = NOW - 6 * DAY - 12 * 60 * MIN
+        await repo.saveTrial(trial('last', start))
+        await repo.saveTrial(trial('too-old', start - 1))
+        await repo.saveTrial(trial('yesterday', NOW - 13 * 60 * MIN, { review: undefined }))
+        await repo.saveTrial(trial('today', NOW - 3 * 60 * MIN))
+        await saveBg(NOW - 120 * MIN, 9.3)
+        await repo.putCgm([{ time: NOW - 60 * MIN, value: 14.7 }])
+        await saveBg(start + 30 * MIN, 7.2)
+        await saveBg(start + 181 * MIN, 15.6)
+      },
+    })
+    await btnExact(w, '回看原预测')!.trigger('click')
+    await vi.waitFor(() => expect(w.find('.comparison select').exists()).toBe(true))
+    const card = () => w.get('.comparison')
+    expect(card().text()).toContain('09:00')
+    expect(card().text()).toContain('10:00')
+    expect(card().text()).toContain('约 7.0')
+    expect(card().text()).toContain('9.3')
+    expect(card().text()).not.toContain('14.7')
+    expect(card().get('a').attributes('href')).toBe('#/review?trial=today')
+    expect(w.find('.estimate').exists()).toBe(false)
+    await btnExact(w, '昨天')!.trigger('click')
+    expect(card().text()).toContain('23:00')
+    expect(card().find('a').exists()).toBe(false)
+    await btnExact(w, '近 7 天')!.trigger('click')
+    expect(card().findAll('option')).toHaveLength(3)
+    await card().get('select').setValue('last')
+    expect(card().text()).toContain('约 7.5')
+    expect(card().text()).toContain('7.2')
+    expect(card().text()).not.toContain('15.6')
+    await submitBg(w, '6.8', '2025-12-30T02:00')
+    await vi.waitFor(() => expect(card().text()).toContain('6.8'))
+    expect(card().text()).toContain('约 6.0')
+    await btnExact(w, '最新推算')!.trigger('click')
+    expect(w.find('.estimate').exists()).toBe(true)
+    expect(w.get('.est-from').text()).toContain('14.7')
+  })
+  it('没有试算时说明原因，过去已完成复盘仍允许补记，空预测不编造数字', async () => {
+    const { wrapper: w } = await setup({
+      beforeMount: () => useRepository().saveTrial(trial('done', NOW - DAY, {
+        prediction: [], review: { dueAt: NOW - DAY + 180 * MIN, actualBg: 6 },
+      })),
+    })
+    await btnExact(w, '回看原预测')!.trigger('click')
+    await vi.waitFor(() => expect(w.text()).toContain('这段时间没有试算记录'))
+    await btnExact(w, '昨天')!.trigger('click')
+    expect(w.get('.comparison').text()).toContain('没有保存预测曲线')
+    expect(w.get('.comparison a').attributes('href')).toBe('#/review?trial=done')
   })
 })

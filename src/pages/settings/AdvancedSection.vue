@@ -76,8 +76,8 @@ watch(() => curveIds.value.join('|'), initCurves)
 </template>
 
 <style scoped>
-.hint { margin: 0 0 8px; font-size: 14px; color: var(--c-text-2); }
+.hint { margin: 0 0 8px; font-size: 16px; color: var(--c-text-2); }
 .row { display: flex; gap: 8px; margin-top: 12px; }
 .warn { color: var(--c-hypo-text); }
-h3 { margin: 12px 0 4px; font-size: 15px; }
+h3 { margin: 16px 0 8px; font-size: 18px; }
 </style>

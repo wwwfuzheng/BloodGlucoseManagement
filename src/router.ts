@@ -1,4 +1,5 @@
 import { createRouter, createWebHashHistory, type Router } from 'vue-router'
+import { useLocalDataStore } from './stores/localData'
 import { useProfileStore } from './stores/profile'
 
 // 新版本部署后，旧页面引用的分包已不存在：动态 import 失败
@@ -29,6 +30,7 @@ export function reloadOnceForChunkError(e: unknown, reload: () => void = () => l
 export function createAppRouter(opts: { reload?: () => void } = {}): Router {
   const router = createRouter({
     history: createWebHashHistory(),
+    scrollBehavior: () => ({ top: 0, left: 0 }),
     routes: [
       { path: '/', redirect: '/trial' },
       { path: '/setup', component: () => import('./pages/SetupWizard.vue'), meta: { title: '首次设置' } },
@@ -37,10 +39,12 @@ export function createAppRouter(opts: { reload?: () => void } = {}): Router {
       { path: '/records', component: () => import('./pages/RecordsPage.vue'), meta: { title: '记录' } },
       { path: '/review', component: () => import('./pages/ReviewPage.vue'), meta: { title: '复盘' } },
       { path: '/settings', component: () => import('./pages/SettingsPage.vue'), meta: { title: '设置' } },
-      { path: '/calibrate', component: () => import('./pages/CalibratePage.vue'), meta: { title: '快速校准' } },
+      { path: '/calibrate', component: () => import('./pages/CalibratePage.vue'), meta: { title: '专项校准' } },
     ],
   })
-  router.beforeEach(async (to) => {
+  router.beforeEach(async (to, from) => {
+    if (useLocalDataStore().applying) return false
+    if (to.path === '/calibrate' && from.path === '/review') to.meta.reviewOrigin = from.fullPath
     const profile = useProfileStore()
     if (!profile.loaded) await profile.load()
     if (to.path !== '/setup' && !profile.isSetup) return '/setup'

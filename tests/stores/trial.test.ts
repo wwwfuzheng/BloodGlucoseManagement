@@ -31,6 +31,17 @@ beforeEach(async () => {
 })
 
 describe('trial store', () => {
+  it('确认时记住尚在吸收的前餐和近期运动，之后删除原记录也不会丢掉这些影响', async () => {
+    const repo = useRepository()
+    await repo.saveMeal({id:'previous',time:NOW-30*MIN,items:[],totalCarbs:10,absorptionMin:120})
+    await repo.saveExercise({id:'walk',time:NOW-2*HOUR,durationMin:15,kind:'walk',source:'manual'})
+    await records.loadRecent(NOW)
+    trial.form = { ...trial.form, bg:8, units:4, carbs:40 }
+    const id = (await trial.confirm(NOW))!
+    await repo.deleteMeal('previous')
+    await repo.deleteExercise('walk')
+    expect((await repo.getTrial(id))?.context).toMatchObject({ priorMeal:true, recentExercise:true })
+  })
   it('resetForm uses habit dose, flat trend, 180 absorption', () => {
     expect(trial.form).toMatchObject({ insulinId: 'aspart', units: 6, trend: 'flat', mealOffsetMin: 0, absorptionMin: 180 })
     expect(trial.result.status).toBe('needBg')
@@ -73,6 +84,20 @@ describe('trial store', () => {
     const doses = await useRepository().listDoses(0, Infinity)
     expect(doses.find(d => d.id === t2.doseId)).toMatchObject({ role: 'basal', insulinId: 'glargineU300', units: 20, source: 'trial' })
     expect(t2.mealId).toBeUndefined()
+  })
+
+  it('only a bolus or meal schedules review, and freezes settings for each original prediction', async () => {
+    const profile = useProfileStore()
+    await profile.updateProfile({ curveOverrides: { aspart: { type: 'exponential', tp: 70, td: 270 } }, exerciseLevel: 'high' })
+    const repo = useRepository()
+    for (const carbs of [0, 30]) {
+      trial.form = { ...trial.form, bg: 7, units: 0, carbs }
+      const t = (await repo.getTrial((await trial.confirm(NOW))!))!
+      expect(!!t.review).toBe(carbs > 0)
+      expect(t.context).toMatchObject({ durationMin: 270, iob: 0, exerciseScale: 1.5,
+        basalHabit: profile.profile!.basalHabit, curveOverrides: profile.profile!.curveOverrides, contextKey: expect.any(String) })
+      expect(t.shadow).toBeUndefined()
+    }
   })
 
   it('confirm stamps the glucose reading at the time it was entered, not at confirm', async () => {
@@ -376,6 +401,7 @@ describe('trial store', () => {
       expect(await repo.listMeals(0, Infinity)).toHaveLength(0)
       expect(await repo.listExercises(0, Infinity)).toHaveLength(1)
       expect((await repo.getTrial(id!))!.exerciseId).toBeDefined()
+      expect((await repo.getTrial(id!))!.review).toBeUndefined()
     })
 
     for (const offset of [0, 30, 60] as const) {
@@ -500,4 +526,11 @@ describe('trial store', () => {
       expect(trial.form.exercise).toEqual({ kind: 'jog', durationMin: 45, offsetMin: 30 })
     })
   })
+})
+
+it('页面开着时本机已全部清空，不得写入旧版本试算', async () => {
+  trial.form = { ...trial.form, bg: 7, units: 6, carbs: 60 }
+  await useRepository().clearLocalData('all')
+  await expect(trial.confirm(NOW)).rejects.toThrow('重新打开')
+  expect(await useRepository().listTrials()).toEqual([])
 })

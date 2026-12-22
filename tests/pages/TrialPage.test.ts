@@ -643,8 +643,9 @@ describe('TrialPage', () => {
       await btn(wrapper, '走路')!.trigger('click')
       await btn(wrapper, '30 分后')!.trigger('click')
       expect(wrapper.text()).toContain('和已记录的 12:30 慢跑时间重叠，会算两次')
-      await btn(wrapper, '现在')!.trigger('click')
-      await btn(wrapper, '15')!.trigger('click')
+      const exerciseButton = (text: string) => wrapper.findAll('.exercise button').find(b => b.text() === text)!
+      await exerciseButton('现在').trigger('click')
+      await exerciseButton('15').trigger('click')
       expect(wrapper.text()).not.toContain('会算两次')
     })
 
@@ -850,7 +851,7 @@ describe('TrialPage', () => {
         beforeMount: () => { vi.spyOn(useRecordsStore(), 'loadRecent').mockRejectedValueOnce(new Error('idb')) },
       })
       await fillBg(wrapper, '3.5')
-      expect(wrapper.text()).toContain('记录加载失败，请刷新')
+      expect(wrapper.text()).toContain('近期记录读取失败')
       expect(wrapper.text()).toContain('当前低血糖：先吃 15 克快糖，15 分钟后复测')
       expect(wrapper.text()).toContain('预测仅供参考，不能替代医生建议')
       expect(wrapper.find('.plan-card').exists()).toBe(false)
@@ -858,22 +859,37 @@ describe('TrialPage', () => {
       expect(btn(wrapper, '确认并记录')!.attributes('disabled')).toBeDefined()
     })
 
-    it('history load failure: error, no advice, confirm disabled', async () => {
+    it('读取失败时不显示未经核对的预填剂量或建议，不能记录', async () => {
       const { wrapper } = await setup({
         beforeMount: () => { vi.spyOn(useRecordsStore(), 'loadRecent').mockRejectedValueOnce(new Error('idb')) },
       })
-      expect(wrapper.text()).toContain('记录加载失败，请刷新')
+      expect(wrapper.text()).toContain('近期记录读取失败')
       await fillBg(wrapper, '7')
-      await fillCarbs(wrapper, '60')
+      expect(wrapper.find('.dose-row').exists()).toBe(false)
       expect(useTrialStore().result.status).toBe('ok')
       expect(wrapper.find('.plan-card').exists()).toBe(false)
-    expect(wrapper.text()).not.toContain('怎么调')
+      expect(wrapper.text()).not.toContain('怎么调')
       expect(wrapper.text()).not.toContain('参考')
       expect(wrapper.text()).not.toContain('短效剩余')
       expect(btn(wrapper, '确认并记录')!.attributes('disabled')).toBeDefined()
       await btn(wrapper, '确认并记录')!.trigger('click')
       await flushPromises()
       expect(await useRepository().listTrials()).toHaveLength(0)
+    })
+
+    it('点重新读取会保留有效的血糖，读到刚记过的短效后才预填 0', async () => {
+      const { wrapper } = await setup({
+        async beforeMount() {
+          await useRepository().saveDose({ id: 'b', time: NOW - 3600_000, insulinId: 'aspart', units: 4, role: 'bolus', source: 'manual' })
+          vi.spyOn(useRecordsStore(), 'loadRecent').mockRejectedValueOnce(new Error('idb'))
+        },
+      })
+      await fillBg(wrapper, '7.5')
+      await btn(wrapper, '重新读取')!.trigger('click')
+      await vi.waitFor(() => expect(wrapper.find('.plan-card').exists()).toBe(true))
+      expect(wrapper.text()).not.toContain('近期记录读取失败')
+      expect(useTrialStore().form).toMatchObject({ bg: 7.5, units: 0 })
+      expect(wrapper.text()).toContain('短效剩余')
     })
   })
 
@@ -966,4 +982,156 @@ describe('TrialPage', () => {
       expect(sheet.text().match(/约 35\.3 克碳水/g)).toHaveLength(1) // 总量只显示在底部
     })
   })
+})
+
+describe('手机试算指引', () => {
+  it('查看和关闭本页帮助保留输入，且不保存试算', async () => {
+    const { wrapper: w } = await setup()
+    await fillBg(w, '7.2')
+    const help = btn(w, '怎么用')
+    expect(help).toBeDefined()
+    await help!.trigger('click')
+    expect(w.get('.page-guide').text()).toContain('小数点')
+    expect(w.get('.page-guide').text()).toContain('确认并记录')
+    await btn(w, '知道了')!.trigger('click')
+    expect(w.find('.page-guide').exists()).toBe(false)
+    expect(useTrialStore().form.bg).toBe(7.2)
+    expect(await useRepository().listTrials()).toHaveLength(0)
+  })
+})
+
+describe('手机试算核对', () => {
+  it('当前低血糖时隐藏打针、吃饭表单，改回正常实测值不丢之前的计划', async () => {
+    const { wrapper: w } = await setup()
+    await fillCarbs(w, '43')
+    await fillBg(w, '3.5')
+    expect(w.find('.dose-row').exists()).toBe(false)
+    expect(w.text()).not.toContain('填克数')
+    expect(w.get('[role=alert]').text()).toContain('当前低血糖')
+    await fillBg(w, '7')
+    expect(w.find('.dose-row').exists()).toBe(true)
+    expect(w.get('.verify-plan').text()).toContain('43 克')
+  })
+  it('常吃主食可以直接加，核对区跟随剂量、食物和运动更新，点看结果不保存', async () => {
+    const { wrapper: w } = await setup()
+    expect(w.text()).toContain('预填')
+    await fillBg(w, '7.1')
+    await btn(w, '米饭')!.trigger('click')
+    await w.get('.dose-row .van-stepper__plus').trigger('click')
+    await btn(w, '走路')!.trigger('click')
+    await btn(w, '看试算结果')!.trigger('click')
+    const check = w.get('.verify-plan').text()
+    expect(check).toContain('7.1 mmol/L')
+    expect(check).toContain('门冬')
+    expect(check).toContain('7 单位')
+    expect(check).toContain('38.9 克')
+    expect(check).toContain('走路 30 分钟')
+    expect(await useRepository().listTrials()).toHaveLength(0)
+    await w.get('.picked .del').trigger('click')
+    expect(w.get('.verify-plan').text()).not.toContain('38.9 克')
+  })
+  it('血糖过时后在输入旁持续提示重新测量，重新填写后消失', async () => {
+    const { wrapper: w } = await setup()
+    await fillBg(w, '7.1')
+    vi.setSystemTime(NOW + 16 * 60_000)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(w.text()).toContain('血糖已过时')
+    await fillBg(w, '7.5')
+    expect(w.text()).not.toContain('血糖已过时')
+  })
+})
+
+it('计划碳水超限时仍优先显示当前低血糖和补糖入口，实测值恢复后再改碳水', async () => {
+  const { wrapper: w } = await setup()
+  await fillCarbs(w, '500')
+  await fillBg(w, '3.2')
+  expect(w.text()).toContain('当前低血糖：先吃 15 克快糖')
+  expect(w.find('.low-btn').exists()).toBe(true)
+  expect(w.find('.dose-row').exists()).toBe(false)
+  expect(w.find('.exercise').exists()).toBe(false)
+  await fillBg(w, '7')
+  expect(w.text()).toContain('碳水应在 0–300 克之间')
+  expect(w.find('.low-btn').exists()).toBe(false)
+  expect(btn(w, '确认并记录')!.attributes('disabled')).toBeDefined()
+})
+
+it('等待历史记录时先拦截低血糖，直到读取完成才显示建议、提醒或允许记录', async () => {
+  let finish!: () => void
+  const wait = new Promise<void>(resolve => { finish = resolve })
+  const { wrapper: w } = await setup({
+    beforeMount() { vi.spyOn(useRecordsStore(), 'loadRecent').mockReturnValueOnce(wait) },
+  })
+  await fillBg(w, '7.5')
+  expect(w.find('.plan-card').exists()).toBe(false)
+  expect(w.find('.verify-plan').exists()).toBe(false)
+  expect(w.text()).not.toContain('的长效打了吗')
+  expect(btn(w, '确认并记录')!.attributes('disabled')).toBeDefined()
+  await fillBg(w, '3.2')
+  expect(w.find('.low-btn').exists()).toBe(true)
+  await fillBg(w, '7.5')
+  finish()
+  await flushPromises()
+  expect(w.find('.plan-card').exists()).toBe(true)
+  expect(btn(w, '确认并记录')!.attributes('disabled')).toBeUndefined()
+})
+
+it('读屏可区分打针、食物和运动的加减按钮与数字框', async () => {
+  const { wrapper: w } = await setup()
+  await btn(w, '米饭')!.trigger('click')
+  await btn(w, '走路')!.trigger('click')
+  for (const name of ['胰岛素单位数', '米饭份数', '运动分钟数']) {
+    expect(w.find('button[aria-label="减少' + name + '"]').exists()).toBe(true)
+    expect(w.find('input[aria-label="' + name + '"]').exists()).toBe(true)
+    expect(w.find('button[aria-label="增加' + name + '"]').exists()).toBe(true)
+  }
+})
+
+it.each(['3.2', '6.8'])('新记的血糖 %s 与试算不一致时停止旧建议，必须重新核对当前实测', async value => {
+  const { wrapper: w } = await setup()
+  await fillBg(w, '9.0')
+  await fillCarbs(w, '50')
+  expect(w.find('.plan-card').exists()).toBe(true)
+  vi.setSystemTime(NOW + 60_000)
+  await btn(w, '记血糖')!.trigger('click')
+  await w.get('.c-bg').setValue(value)
+  await w.get('.c-save').trigger('click')
+  await vi.waitFor(() => expect(w.text()).toContain('刚记的血糖'))
+  expect(useTrialStore().form.bg).toBeUndefined()
+  expect(w.find('.plan-card').exists()).toBe(false)
+  expect(w.find('.verify-plan').exists()).toBe(false)
+  expect(btn(w, '确认并记录')!.attributes('disabled')).toBeDefined()
+  if (value === '3.2') {
+    expect(w.find('.dose-row').exists()).toBe(false)
+    await w.get('.correct-sheet button').trigger('click')
+    expect(w.text()).toContain('低血糖')
+  }
+  await w.get('#bg-field').setValue('7.2')
+  await flushPromises()
+  expect(w.text()).not.toContain('刚记的血糖')
+  expect(w.find('.plan-card').exists()).toBe(true)
+  expect(await useRepository().listTrials()).toHaveLength(0)
+})
+
+it('记血糖与当前试算分开，可取消、补记历史，不填回当前血糖也不延长有效期', async () => {
+  const { wrapper: w } = await setup()
+  const trial = useTrialStore()
+  await btn(w, '记血糖')!.trigger('click')
+  await w.get('.c-bg').setValue('5.2')
+  await w.get('.correct-sheet button').trigger('click')
+  expect(await useRepository().listBg(0, NOW)).toEqual([])
+  expect(trial.form.bg).toBeUndefined()
+  await w.get('.bg-input input').setValue('7.2')
+  vi.setSystemTime(NOW + 60_000)
+  await btn(w, '记血糖')!.trigger('click')
+  expect((w.get('.c-bg').element as HTMLInputElement).value).toBe('')
+  await w.get('.c-bg').setValue('6.3')
+  await w.get('.c-time').setValue('2026-01-03T11:00')
+  await w.get('.c-save').trigger('click')
+  await vi.waitFor(() => expect(dialog.success).toHaveBeenCalled())
+  expect(trial.form.bg).toBe(7.2)
+  expect(trial.bgEnteredAt).toBe(NOW)
+  expect(await useRepository().listBg(0, NOW)).toEqual([
+    expect.objectContaining({ value: 6.3, time: new Date(2026, 0, 3, 11).getTime(), source: 'manual' }),
+  ])
+  expect(await useRepository().listTrials()).toEqual([])
 })

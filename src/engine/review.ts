@@ -2,7 +2,7 @@ import type { EpochMs, PredictionPoint } from './types'
 
 export type ReviewInput = {
   prediction: PredictionPoint[]
-  review?: { dueAt: EpochMs; actualBg?: number; interfered?: boolean }
+  review?: { dueAt: EpochMs; measuredAt?: EpochMs; actualBg?: number; interfered?: boolean }
 }
 
 /** 线性插值；超出范围取端点；空数组返回 NaN */
@@ -28,7 +28,7 @@ export function reviewStats(trials: ReviewInput[]): {
     if (!r || typeof r.actualBg !== 'number' || !Number.isFinite(r.actualBg)) continue
     filled++
     if (r.interfered) continue
-    const predicted = predictedAt(t.prediction, r.dueAt)
+    const predicted = predictedAt(t.prediction, r.measuredAt ?? r.dueAt)
     if (!Number.isFinite(predicted)) continue
     pairs.push({ predicted, actual: r.actualBg })
   }

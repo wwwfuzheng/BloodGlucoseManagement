@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { Food } from '../data/schema'
+import { vStepperLabel } from './ui/stepperLabel'
 import ActionIcon from './ui/ActionIcon.vue'
 
 interface Item { food: Food; portions: number }
 // quick：搜索框为空时直接列出这些食物（低血糖时不用打字就能点选）
-const props = defineProps<{ foods: Food[]; modelValue: Item[]; quick?: Food[] }>()
+const props = defineProps<{ foods: Food[]; modelValue: Item[]; quick?: Food[]; staples?: Food[] }>()
 const emit = defineEmits<{ 'update:modelValue': [Item[]] }>()
 
 const query = ref('')
@@ -41,7 +42,7 @@ function add(food: Food) {
     : [...props.modelValue, { food, portions: 1 }])
   query.value = ''
 }
-// 改数量永远不删整条，减到 0 也留着（按没吃算），要去掉点 ×。
+// 改数量永远不删整条，减到 0 也留着（按没吃算），要去掉点「移除」。
 // 键盘输入时步进器会先给出 ''、'0.' 这类还没打完的值：先不改数量，否则步进器会把框里改成「0.0」，接着打不了字；
 // 离开输入框时步进器自己补成数字（清空的补成 0），那时再更新。
 function setPortions(index: number, v: number | string) {
@@ -58,7 +59,12 @@ function remove(index: number) {
 
 <template>
   <div class="food-picker" @touchstart.passive="noop">
-    <van-search v-model="query" placeholder="搜索食物，如 米饭" shape="round" :clearable="true" />
+    <van-search v-model="query" aria-label="搜索食物" placeholder="搜索食物，如 米饭" :clearable="true" />
+    <div v-if="query.trim() && !matches.length" class="more" role="status">没找到这种食物，换个名字或少输几个字试试。</div>
+    <div v-if="!query.trim() && staples?.length" class="staples">
+      <span>常吃</span>
+      <button v-for="f in staples" :key="f.id" type="button" @click="add(f)">＋ {{ f.name }}</button>
+    </div>
     <template v-for="sec in sections" :key="sec">
       <div v-if="sec === 'matches' && groups.length" class="matches">
         <template v-for="g in groups" :key="g.name">
@@ -81,10 +87,11 @@ function remove(index: number) {
             <div v-if="it.food.hint" class="hint">{{ it.food.hint }}</div>
           </div>
           <van-stepper
-            :model-value="it.portions" :step="0.5" :min="0" :decimal-length="1" :integer="false"
+            v-stepper-label="it.food.name + '份数'" :aria-label="it.food.name + '份数'" :long-press="false" :model-value="it.portions" :step="0.5" :min="0" :decimal-length="1" :integer="false"
             @update:model-value="(v: number | string) => setPortions(i, v)"
           />
-          <button type="button" class="del" aria-label="移除" @click="remove(i)">×</button>
+          <span>份</span>
+          <button type="button" class="del" :aria-label="'移除' + it.food.name" @click="remove(i)">移除</button>
         </div>
       </template>
     </template>
@@ -92,30 +99,36 @@ function remove(index: number) {
 </template>
 
 <style scoped>
+.food-picker :deep(.van-search) { padding: 6px 0 8px; --van-search-input-height: 48px; }
+.food-picker :deep(.van-search__content) { border: 1px solid var(--c-field); background: white; border-radius: 10px; align-items: center; }
+.food-picker :deep(.van-field__clear) { padding: 12px; margin: -10px; }
+.staples { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; }
+.staples span { font-size: 16px; color: var(--c-text-2); }
+.staples button { min-height: 46px; border: none; border-radius: 10px; color: var(--c-primary-text); background: var(--c-primary-bg); font-size: 17px; padding: 6px 12px; font-weight: 600; }
 .matches { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
 /* 每条结果整条都是按钮；右边的「＋ 加入」只是让人看出这一条要点 */
 .match {
   display: flex; align-items: center; gap: 8px; text-align: left; min-height: 44px; padding: 8px 8px 8px 12px;
-  border: 1px solid var(--c-border); border-radius: 8px; background: var(--c-card); color: var(--c-text); font-size: 15px;
+  border: 1px solid var(--c-border); border-radius: 8px; background: var(--c-card); color: var(--c-text); font-size: 17px;
   transition: background-color 120ms, border-color 120ms; -webkit-tap-highlight-color: transparent;
 }
 .match-main { flex: 1; min-width: 0; }
 .add-tag {
   display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; white-space: nowrap;
   padding: 4px 10px 4px 8px; border-radius: 999px; background: var(--c-primary-bg); color: var(--c-primary-text);
-  font-size: 14px; font-weight: 500; line-height: 20px; transition: background-color 120ms, color 120ms;
+  font-size: 16px; font-weight: 500; line-height: 20px; transition: background-color 120ms, color 120ms;
 }
 .add-tag .action-icon { width: 16px; height: 16px; }
 .match:active { border-color: var(--c-primary); background: var(--c-primary-bg); }
 .match:active .add-tag { background: var(--c-primary); color: var(--c-card); }
-.group-head { margin-top: 4px; font-size: 13px; color: var(--c-text-2); }
-.hint { margin-top: 2px; font-size: 13px; color: var(--c-high-text); }
-.more { font-size: 13px; color: var(--c-text-3); padding: 2px 4px; }
-.portion { margin-top: 2px; font-size: 12px; color: var(--c-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.name { min-width: 0; }
-.match small { margin-left: 8px; color: var(--c-text-2); font-size: 12px; }
+.group-head { margin-top: 4px; font-size: 16px; color: var(--c-text-2); }
+.hint { margin-top: 2px; font-size: 16px; color: var(--c-high-text); }
+.more { font-size: 16px; color: var(--c-text-3); padding: 2px 4px; }
+.portion { margin-top: 2px; font-size: 16px; color: var(--c-text-2); }
+.match small { margin-left: 8px; color: var(--c-text-2); font-size: 16px; }
 .match small.alias-note { color: var(--c-text-3); }
-.picked { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
-.name { flex: 1; font-size: 15px; }
-.del { border: 0; background: none; font-size: 22px; color: var(--c-text-2); min-width: 44px; min-height: 44px; }
+.picked { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--c-border); }
+.name { width: 100%; font-size: 18px; font-weight: 600; }
+.portion, .hint { font-weight: 400; }
+.del { margin-left: auto; border: 0; background: none; font-size: 16px; color: var(--c-hypo-text); min-width: 44px; min-height: 44px; }
 </style>

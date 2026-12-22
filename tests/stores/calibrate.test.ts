@@ -3,6 +3,8 @@ import { createPinia, setActivePinia } from 'pinia'
 import { setRepository, useRepository } from '../../src/data/repo'
 import type { CalibRecord } from '../../src/data/schema'
 import { useCalibrateStore } from '../../src/stores/calibrate'
+import { useTrialStore } from '../../src/stores/trial'
+import { runTrial } from '../../src/engine/trial'
 import { useProfileStore } from '../../src/stores/profile'
 import { useRecordsStore } from '../../src/stores/records'
 import type { InsulinId } from '../../src/engine/types'
@@ -189,17 +191,126 @@ describe('calibrate store', () => {
     expect(calib.blocks('basal', NOW)).toEqual([{ code: 'basalOff' }])
   })
 
-  it('save stores a calibrated version once; the same tests do not move it again', async () => {
-    const { calib, profile, repo } = await withBasalPass()
-    const corr = (h: number) => done({ kind: 'correction', startedAt: NOW - h * HOUR, startBg: 13, units: 2, endBg: 10.5, minBg: undefined, maxBg: undefined })
-    await repo.saveCalibTest(corr(30)); await repo.saveCalibTest(corr(60))
-    await calib.load(NOW)
+  async function withProposal() {
+    const s = await withBasalPass()
+    for (const h of [60, 30]) {
+      await s.repo.saveCalibTest(done({ id: 'corr' + h, kind: 'correction', startedAt: NOW - h * HOUR, startBg: 13,
+        units: 2, endBg: 10.5, minBg: undefined, maxBg: undefined }))
+    }
+    await s.calib.load(NOW)
+    return s
+  }
+
+  it('专项测试中途补记过低血糖，不能再据此建立候选', async () => {
+    const { calib, repo } = await withProposal()
+    await repo.saveBg({ id: 'low', source: 'manual', time: NOW - 29 * HOUR, value: 3.1 })
+    await expect(calib.observe(NOW)).rejects.toThrow('专项记录')
+  })
+
+  it('专测只保存候选，确认试算时独立对照，原预测和建议不变', async () => {
+    const { calib, profile, repo } = await withProposal()
+    const original = profile.params!
     expect(calib.result(NOW)!.proposal).toMatchObject({ isf: 1.9, limited: ['isf'], changed: true })
-    await calib.save(NOW)
-    expect(profile.params).toMatchObject({ icr: 12.5, isf: 1.9, source: 'calibrated' })
-    expect(calib.result(NOW)!.proposal).toMatchObject({ isf: 1.9, changed: false })
-    await expect(calib.save(NOW)).rejects.toThrow('没有要保存的改动')
-    expect(await repo.listParamVersions()).toHaveLength(2)
+    await calib.observe(NOW)
+    const c = (await repo.getProfile())!.candidate!
+    expect(c).toMatchObject({ baseVersionId: original.id, icr: 12.5, isf: 1.9, createdAt: NOW })
+    expect(c.testIds).toEqual(expect.arrayContaining(['corr30', 'corr60']))
+    await expect(calib.observe(NOW)).rejects.toThrow('观察')
+    expect(profile.params!.id).toBe(original.id)
+    expect(await repo.listParamVersions()).toHaveLength(1)
+
+    const trial = useTrialStore()
+    const later = NOW + 20 * DAY // 核对的是建候选时的 14 天，后续观察不受此限制
+    trial.resetForm(later)
+    trial.form = { ...trial.form, bg: 8, units: 4, carbs: 45 }
+    const result = trial.result
+    const comparison = runTrial(trial.effectiveForm, { ...trial.context!, params: c })
+    if (result.status !== 'ok' || comparison.status !== 'ok') throw new Error('expected ok')
+    const t = (await repo.getTrial((await trial.confirm(later))!))!
+    expect(t.shadow).toEqual({ candidateId: c.id, prediction: comparison.prediction.points })
+    expect(t.shadow!.prediction).not.toEqual(t.prediction)
+    expect(t.prediction).toEqual(result.prediction.points)
+    expect(t.doseAdvice).toEqual(result.doseAdvice)
+    expect(t.carbAdvice).toEqual(result.carbAdvice)
+    expect(t.paramVersionId).toBe(original.id)
+    expect(t.context?.contextKey).toEqual(c.contextKey)
+    expect(profile.params!.id).toBe(original.id)
+  })
+
+  it('设置和版本变化或重新开始时清除候选，普通提醒设置保留候选', async () => {
+    for (const change of ['settings', 'version', 'restart']) {
+      const { calib, profile, repo } = await withProposal()
+      await calib.observe(NOW)
+      await profile.updateProfile({ backupIntervalDays: 14 })
+      expect(profile.profile!.candidate).toBeDefined()
+      if (change === 'version') await profile.setParams(11, 2, 'manual', NOW + MIN)
+      if (change === 'settings') await profile.updateProfile({ exerciseLevel: 'high' })
+      if (change === 'restart') await calib.restart(NOW + MIN)
+      expect(profile.profile!.candidate).toBeUndefined()
+      expect((await repo.getProfile())!.candidate).toBeUndefined()
+    }
+  })
+
+  it('建候选时及之前的试算、另一种短效均不留候选对照', async () => {
+    const { calib, repo } = await withProposal()
+    await calib.observe(NOW)
+    const trial = useTrialStore()
+    for (const at of [NOW - MIN, NOW, NOW + MIN]) {
+      trial.resetForm(at)
+      if (at > NOW) trial.setInsulin('lispro')
+      trial.form = { ...trial.form, units: 2, bg: 9 }
+      const t = (await repo.getTrial((await trial.confirm(at))!))!
+      expect(t.review).toBeDefined()
+      expect(t.shadow).toBeUndefined()
+    }
+  })
+
+  it('实际专项测试的结束血糖有明确关联，改动后不再保存候选对照', async () => {
+    const { calib, repo } = await withBasalPass()
+    for (const at of [NOW, NOW + DAY]) {
+      await calib.start({ kind: 'correction', bg: 13, trend: 'flat', bgAt: at, units: 2 }, at)
+      await calib.finish({ endBg: 9 }, at + 5 * HOUR)
+    }
+    const last = calib.tests.at(-1)!
+    const end = (await repo.listBg(last.dueAt, last.dueAt))[0]!
+    expect(last.endBgId).toBe(end.id)
+    await calib.observe(NOW + 2 * DAY)
+    const trial = useTrialStore()
+    for (const [day, edited] of [[3, false], [4, true]] as const) {
+      if (edited) await repo.saveBg({ ...end, value: 9.5 })
+      const at = NOW + day * DAY
+      trial.resetForm(at)
+      trial.setBg(7, at)
+      const t = (await repo.getTrial((await trial.confirm(at))!))!
+      expect(!!t.shadow).toBe(!edited)
+    }
+  })
+
+  it('来源被删后不能观察，也不能继续写候选对照', async () => {
+    for (const observe of [true, false]) {
+      const { calib, repo } = await withProposal()
+      if (observe) await calib.observe(NOW)
+      await repo.deleteCalibTests(['corr30'])
+      if (!observe) await expect(calib.observe(NOW)).rejects.toThrow()
+      const trial = useTrialStore()
+      trial.resetForm(NOW + MIN)
+      trial.setBg(7, NOW + MIN)
+      const t = (await repo.getTrial((await trial.confirm(NOW + MIN))!))!
+      expect(t.shadow).toBeUndefined()
+    }
+  })
+
+  it('保存失败时不改变候选和当前版本，重新开始失败时不丢失来源', async () => {
+    const { calib, profile, repo } = await withProposal()
+    vi.spyOn(repo, 'saveProfile').mockRejectedValueOnce(new Error('disk'))
+    await expect(calib.observe(NOW)).rejects.toThrow('disk')
+    expect(profile.profile!.candidate).toBeUndefined()
+    await calib.observe(NOW)
+    vi.spyOn(repo, 'saveProfile').mockRejectedValueOnce(new Error('disk'))
+    await expect(calib.restart(NOW)).rejects.toThrow('disk')
+    expect(await repo.listCalibTests()).toHaveLength(3)
+    expect(profile.profile!.candidate).toBeDefined()
+    expect(await repo.listParamVersions()).toHaveLength(1)
   })
 
   it('restart removes earlier tests but keeps a recent low', async () => {
@@ -210,4 +321,17 @@ describe('calibrate store', () => {
     expect((await repo.listCalibTests()).map(t => t.id)).toEqual(['low'])
     expect(calib.tests.map(t => t.id)).toEqual(['low'])
   })
+})
+
+it('专项测试终点已有冲突读数或选中读数已删，保留测试，不能静默写入', async () => {
+  const { calib, repo } = await withBasalPass()
+  await calib.start(meal, NOW)
+  const time = calib.running!.dueAt
+  const b = { time, value: 8.2, id: 'manual', source: 'manual' as const }
+  await repo.saveBg(b)
+  await expect(calib.finish({ endBg: 7.4 }, time)).rejects.toThrow('同一分钟')
+  await repo.deleteBg('manual')
+  await expect(calib.finish({ endBg: b.value, endBgId: b.id }, time)).rejects.toThrow('已变化')
+  expect(calib.running).toBeDefined()
+  expect(await repo.listBg(time, time)).toHaveLength(0)
 })

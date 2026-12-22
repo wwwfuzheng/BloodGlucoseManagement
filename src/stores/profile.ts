@@ -3,13 +3,72 @@ import type { BasalHabit, BolusHabit, EpochMs, InsulinId } from '../engine/types
 import { APP_DEFAULT_TARGETS, effectiveTargets, estimateParams } from '../engine/params'
 import { EXERCISE_SCALE } from '../engine/exercise'
 import { resolveCatalog } from '../engine/insulinCurve'
+import { checkParams } from '../engine/bounds'
+import { CALIB, calibrate, interference } from '../engine/calibrate'
+import { candidateFits, sourceTests } from '../ui/candidate'
 import { INSULINS } from '../engine/insulins'
 import { BUILTIN_FOODS } from '../data/foods'
 import { requestPersistentStorage } from '../data/backup'
 import { useRepository } from '../data/repo'
-import type { Food, ParamVersion, Profile } from '../data/schema'
+import type { Candidate, Food, ParamVersion, Profile } from '../data/schema'
 
 const plain = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T
+
+const MIN = 60_000
+
+/** 按创建时的专项测试重新核对。观察可能超过 14 天，不能让原测试随时间滑出窗口。 */
+export async function validSource(p: Profile, candidate: Candidate): Promise<boolean> {
+  if (!candidateFits(p, candidate) || checkParams(candidate.icr, candidate.isf)) return false
+  const repo = useRepository()
+  const [tests, versions] = await Promise.all([repo.listCalibTests(), repo.listParamVersions()])
+  const current = versions.find(v => v.id === candidate.baseVersionId)
+  const source = sourceTests(tests, candidate)
+  if (!current || current.createdAt > candidate.createdAt || tests.some(t => t.status === 'running') || source.length !== candidate.testIds.length
+      || source.some((t, i) => t.id !== candidate.testIds[i] || (t.finishedAt ?? t.dueAt) > candidate.createdAt)) return false
+  const next = calibrate({ tests, current, versions, now: candidate.createdAt, insulinId: candidate.insulinId }).proposal
+  if (!next?.changed || next.icr !== candidate.icr || next.isf !== candidate.isf) return false
+
+  // 复核专项测试期间的干扰和关联记录。旧测试可能没有结束血糖的 id。
+  const from = Math.min(...source.map(t => t.startedAt)), to = Math.max(...source.map(t => t.dueAt))
+  const [bg, doses, meals, exercises] = await Promise.all([
+    repo.listBg(from - CALIB.tailMin * MIN, to + MIN - 1), repo.listDoses(from, to), repo.listMeals(from, to),
+    repo.listExercises(from - 180 * MIN, to),
+  ])
+  const catalog = resolveCatalog(p.curveOverrides)
+  return source.every(t => {
+    if (t.status !== 'done') return true
+    if ([t.startBg, t.endBg, t.minBg].some(v => v !== undefined && v < p.targets.hypo)
+      || bg.some(b => b.time >= t.startedAt && b.time <= t.dueAt && b.value < p.targets.hypo)) return false
+    if (t.startedAt >= t.dueAt || t.dueAt > (t.finishedAt ?? candidate.createdAt)) return false
+    if (t.kind !== 'basal' && !(t.units && t.units > 0 && catalog[t.insulinId].role === 'bolus')) return false
+    if (t.kind === 'meal' && !(t.carbs && t.carbs >= CALIB.carbsMin && t.carbs <= CALIB.carbsMax)) return false
+    if (t.bgId && !bg.some(b => b.id === t.bgId && b.value === t.startBg
+      && b.time <= t.startedAt && b.time >= t.startedAt - CALIB.tailMin * MIN)) return false
+    if (t.kind !== 'basal' && (t.endBgId || t.bgId) && !bg.some(b =>
+      (!t.endBgId || b.id === t.endBgId) && b.value === t.endBg && Math.floor(b.time / MIN) === Math.floor(t.dueAt / MIN))) return false
+    if (t.doseId && !doses.some(d => d.id === t.doseId && d.units === t.units && d.insulinId === t.insulinId
+      && d.time >= t.startedAt && d.time <= t.startedAt + CALIB.tailMin * MIN)) return false
+    const mealAt = t.startedAt + (catalog[t.insulinId].family === 'regular' ? 30 : 0) * MIN
+    if (t.mealId && !meals.some(m => m.id === t.mealId && m.totalCarbs === t.carbs
+      && m.absorptionMin === CALIB.mealAbsorptionMin && Math.abs(m.time - mealAt) <= CALIB.tailMin * MIN)) return false
+    return !interference(t, {
+      doses: doses.filter(d => d.id !== t.doseId), exercises,
+      meals: meals.filter(m => m.id !== t.mealId).map(m => ({ ...m, carbs: m.totalCarbs })),
+    }, catalog)
+  })
+}
+
+/** 在调用方事务内同时保存版本与指针。提交后调用方再一起更新内存。 */
+export async function writeVersion(p: Omit<Profile, 'currentParamVersionId'>, value: Omit<ParamVersion, 'id'>) {
+  const err = checkParams(value.icr, value.isf)
+  if (err) throw new Error(err)
+  const repo = useRepository()
+  const params = await repo.addParamVersion(value)
+  const profile = { ...p, currentParamVersionId: params.id }
+  delete profile.candidate
+  await repo.saveProfile(profile)
+  return { params, profile }
+}
 
 export interface SetupInput {
   bolusInsulinId: InsulinId; basalHabit: BasalHabit; bolusHabit: BolusHabit
@@ -61,10 +120,9 @@ export const useProfileStore = defineStore('profile', {
         if (!est) throw new Error('无法估算系数，请填写习惯剂量或体重')
         icr = est.icr; isf = est.isf; source = 'estimated'
       }
-      const pv = await repo.addParamVersion({ createdAt: now, icr, isf, source })
       const existing = this.profile ?? await repo.getProfile()
       const prev = existing ? plain(existing) : undefined
-      const profile: Profile = {
+      const profile: Omit<Profile, 'currentParamVersionId'> = {
         // re-running the wizard keeps everything the user already tuned
         ...(prev ?? {
           id: 'me' as const, setupAt: now, disclaimerAcceptedAt: now,
@@ -73,30 +131,42 @@ export const useProfileStore = defineStore('profile', {
           curveOverrides: {},
         }),
         bolusInsulinId: input.bolusInsulinId, basalHabit: plain(input.basalHabit), bolusHabit: plain(input.bolusHabit),
-        penStep: input.penStep, currentParamVersionId: pv.id,
-      } as Profile
+        penStep: input.penStep,
+      }
       if (input.weightKg !== undefined) profile.weightKg = input.weightKg
       else delete profile.weightKg
-      await repo.saveProfile(profile)
-      this.profile = profile
-      this.params = pv
+      const saved = await repo.transaction(() => writeVersion(profile, { createdAt: now, icr, isf, source }))
+      this.profile = saved.profile
+      this.params = saved.params
       this.loaded = true
       await requestPersistentStorage()
     },
-    async updateProfile(patch: Partial<Profile>) {
-      if (!this.profile) throw new Error('尚未完成设置')
-      const next: Profile = plain({ ...this.profile, ...patch, id: 'me' as const })
-      await useRepository().saveProfile(next)
-      this.profile = next
-    },
-    async setParams(icr: number, isf: number, source: ParamVersion['source'], now: EpochMs) {
+    async updateProfile(patch: Partial<Omit<Profile, 'candidate' | 'currentParamVersionId'>>) {
       if (!this.profile) throw new Error('尚未完成设置')
       const repo = useRepository()
-      const pv = await repo.addParamVersion({ createdAt: now, icr, isf, source })
-      const next: Profile = plain({ ...this.profile, currentParamVersionId: pv.id })
-      await repo.saveProfile(next)
-      this.profile = next
-      this.params = pv
+      this.profile = await repo.transaction(async () => {
+        const p = await repo.getProfile()
+        if (!p || p.currentParamVersionId !== this.params?.id) throw new Error('设置已改变，请重新打开')
+        const next: Profile = plain({ ...p, ...patch, id: 'me' as const })
+        if (next.candidate && !candidateFits(next, next.candidate)) delete next.candidate
+        await repo.saveProfile(next)
+        return next
+      })
+    },
+    async setParams(icr: number, isf: number, source: 'manual', now: EpochMs, restoredFrom?: string) {
+      if (!this.profile) throw new Error('尚未完成设置')
+      const repo = useRepository()
+      const saved = await repo.transaction(async () => {
+        const p = await repo.getProfile()
+        if (!p || p.currentParamVersionId !== this.params?.id) throw new Error('设置已改变，请重新打开')
+        if (restoredFrom) {
+          const old = await repo.getParamVersion(restoredFrom)
+          if (!old || old.id === p.currentParamVersionId || old.icr !== icr || old.isf !== isf) throw new Error('原版本已改变，请重新核对')
+        }
+        return writeVersion(p, { createdAt: now, icr, isf, source, ...(restoredFrom ? { restoredFrom } : {}) })
+      })
+      this.profile = saved.profile
+      this.params = saved.params
     },
   },
 })

@@ -248,7 +248,7 @@ export function calibrate(a: {
   const result: CalibResult = {
     basal, icr, isf, unusable: { meal: meals.length - icrs.length, correction: corrections.length - isfs.length },
   }
-  if (basal === 'fail' || (icr.value === undefined && isf.value === undefined)) return result
+  if (basal !== 'pass' || (icr.value === undefined && isf.value === undefined)) return result
 
   const low = (kind: CalibKind) => recent.some(t => t.kind === kind && t.status === 'void' && t.voidReason === 'low')
   const first = recent.find(t => t.kind !== 'basal')
@@ -257,7 +257,8 @@ export function calibrate(a: {
   const settle = (key: 'icr' | 'isf', s: CalibSummary, hadLow: boolean): number => {
     if (s.value === undefined) return a.current[key]
     const floor = hadLow ? before[key] : before[key] * (1 - CALIB.maxTighten)
-    if (s.value >= floor - EPS) return Math.round(s.value * 10) / 10
+    const rounded = Math.round(s.value * 10) / 10
+    if (s.value >= floor - EPS && rounded >= floor - EPS) return rounded
     limited.push(key)
     return Math.ceil(floor * 10 - 1e-6) / 10
   }

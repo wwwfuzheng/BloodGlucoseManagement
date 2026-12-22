@@ -36,14 +36,15 @@ onMounted(() => {
 
 <template>
   <div class="sec" v-if="store.profile">
+    <p>下面的血糖单位都是 mmol/L。低于安全下限会提示偏低，低于低血糖线会暂停试算。修改前请和医生核对。</p>
     <van-cell-group inset>
       <van-field v-for="f in TARGET_FIELDS" :key="f.key" v-model="targetText[f.key]" :name="'t-' + f.key" :label="f.label" type="number" />
     </van-cell-group>
     <van-button class="save" type="primary" block @click="saveTargets">保存目标值</van-button>
     <van-cell-group inset>
-      <van-cell center title="校准期（目标整体上浮，更保守）">
+      <van-cell center :title="store.profile.calibrationMode ? '校准期已开启' : '校准期已关闭'" label="开启时试算目标会稍高一些">
         <template #right-icon>
-          <van-switch :model-value="store.profile.calibrationMode" size="24px" @update:model-value="setCalibration" />
+          <van-switch aria-label="校准期" :model-value="store.profile.calibrationMode" size="40px" @update:model-value="setCalibration" />
         </template>
       </van-cell>
     </van-cell-group>
@@ -51,5 +52,7 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.save { margin-top: 12px; }
+p { margin: 4px 0 12px; color: var(--c-text-2); }
+.save { margin: 12px 0; }
+.van-switch { flex-shrink: 0; margin-left: 8px; }
 </style>

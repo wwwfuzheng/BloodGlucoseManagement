@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { freshRepo, dose, emptyData } from '../helpers'
-import { useRepository, setRepository } from '../../src/data/repo'
+import { DexieRepository, useRepository, setRepository } from '../../src/data/repo'
+import { AppDB } from '../../src/data/db'
 import { DEFAULT_TARGETS } from '../../src/engine/params'
 import type { BackupData, CalibRecord, ExerciseRecord, Food, MealRecord, Profile, TrialRecord } from '../../src/data/schema'
 
@@ -36,7 +37,7 @@ describe('DexieRepository', () => {
   })
   it('getMeta defaults and persists', async () => {
     const repo = freshRepo()
-    expect(await repo.getMeta()).toEqual({ key: 'meta', schemaVersion: 3 })
+    expect(await repo.getMeta()).toEqual({ key: 'meta', schemaVersion: 4 })
     await repo.saveMeta({ key: 'meta', schemaVersion: 1, lastBackupAt: 7 })
     expect((await repo.getMeta()).lastBackupAt).toBe(7)
   })
@@ -106,6 +107,105 @@ describe('DexieRepository', () => {
     bgReadings: [{ id: 'b', time: 1, value: 6, trend: 'up', source: 'manual' }],
     trials: [goodTrial], foods: [food], exercises: [], calibTests: [],
   }
+
+  it('评估记录和候选版本可往返，清记录时移除候选并保留已生效的系数', async () => {
+    const candidate = { id: 'x', createdAt: 2, baseVersionId: 'pv', icr: 13, isf: 2, insulinId: 'aspart', contextKey: 'ctx', testIds: ['test'] } as const
+    const record: TrialRecord = { ...goodTrial,
+      review: { dueAt: 9, bgId: 'b', measuredAt: 9, actualBg: 8, change: 'meal', interfered: true },
+      context: { durationMin: 300, iob: 0, curveOverrides: {}, basalHabit: profile.basalHabit, exerciseScale: 1, contextKey: 'ctx', priorMeal:true, recentExercise:false },
+      shadow: { candidateId: 'x', prediction: [{ t: 1, bg: 6 }] } }
+    const file = { ...full, profile: { ...profile, candidate: { ...candidate, testIds: ['test'] } }, trials: [record] }
+    const repo = freshRepo()
+    await repo.importAll(file, 'replace')
+    expect(await repo.exportAll()).toEqual(file)
+    for (const patch of [
+      { trials: [{ ...record, shadow: { candidateId: 'x', prediction: [{ t: 1, bg: 'bad' }] } }] },
+      { trials: [{ ...record, context: { ...record.context, durationMin: -60 } }] },
+      { trials: [{ ...record, context: { ...record.context, priorMeal:'yes' } }] },
+      { trials: [{ ...record, context: { ...record.context, recentExercise:0 } }] },
+      { trials: [{ ...record, review: { ...record.review, measuredAt: 'xyz' } }] },
+      { trials: [{ ...record, review: { ...record.review, bgId: false } }] },
+      { profile: { ...profile, candidate: { ...candidate, isf: -3 } } },
+      { paramVersions: [{ ...full.paramVersions[0], restoredFrom: false }] },
+      { paramVersions: [{ ...full.paramVersions[0], isf: -3 }] },
+    ]) await expect(repo.importAll({ ...file, ...patch } as BackupData, 'replace')).rejects.toThrow()
+    expect(await repo.exportAll()).toEqual(file)
+    await repo.clearLocalData('records')
+    expect(await repo.getProfile()).toEqual(profile)
+  })
+
+  describe('本机清理', () => {
+    const linked = { ...goodTrial, doseId: 'd', mealId: 'm', exerciseId: 'e', bgId: 'b' }
+    const history: BackupData = {
+      ...full,
+      trials: [linked],
+      exercises: [{ id: 'e', time: 1, kind: 'walk', durationMin: 30, source: 'trial' }],
+      calibTests: [{ id: 'c', kind: 'basal', insulinId: 'aspart', startedAt: 1, dueAt: 2, startBg: 6, status: 'running' }],
+    }
+    const meta = { key: 'meta' as const, schemaVersion: 3, lastBackupAt: 8, basalReminderDismissedOn: '2026-12-21' }
+    const cgm = [{ time: 1, value: 6 }]
+
+    async function populate(repo: DexieRepository) {
+      await repo.importAll(history, 'replace')
+      await repo.saveMeta(meta)
+      await repo.putCgm(cgm)
+    }
+
+    it('只删确认过且到期时间没有变化的待复盘，关联数据、试算和已填复盘都保留', async () => {
+      const repo = freshRepo()
+      await populate(repo)
+      const others = [
+        trial('filled', 2, { dueAt: 7, actualBg: 6 }),
+        trial('future', 3, { dueAt: 10 }),
+        trial('changed', 4, { dueAt: 6 }),
+        trial('notSelected', 6, { dueAt: 8 }),
+        trial('none', 7),
+      ]
+      for (const t of [...others, trial('old', 1, { dueAt: 2 })]) await repo.saveTrial(t)
+      expect((await repo.listDueReviews(9)).map(t => t.id)).toEqual(['t', 'notSelected', 'changed', 'old'])
+      const selection = [
+        { id: 't', dueAt: 9 }, { id: 'old', dueAt: 2 }, { id: 'missing', dueAt: 4 },
+        { id: 'changed', dueAt: 5 }, { id: 'future', dueAt: 10 }, { id: 'filled', dueAt: 7 }, { id: 'none', dueAt: 1 },
+      ]
+      expect(await repo.deleteDueReviews(selection, 9)).toBe(2)
+      expect(await repo.deleteDueReviews(selection, 9)).toBe(0)
+      const { review: _, ...snapshot } = linked
+      expect(await repo.getTrial('t')).toStrictEqual(snapshot)
+      expect(await repo.getTrial('old')).not.toHaveProperty('review')
+      for (const t of others) expect(await repo.getTrial(t.id)).toEqual(t)
+      expect(await repo.exportAll()).toEqual({ ...history, trials: expect.any(Array) })
+      expect(await repo.listCgm(0, Infinity)).toEqual(cgm)
+      expect(await repo.getMeta()).toEqual(meta)
+    })
+
+    it('清记录也清血糖仪读数和长效状态，保留设置、系数、自定义食物与上次备份时间', async () => {
+      const repo = freshRepo()
+      await populate(repo)
+      await repo.clearLocalData('records')
+      expect(await repo.exportAll()).toEqual({ ...emptyData, profile, paramVersions: full.paramVersions, foods: [food] })
+      expect(await repo.listCgm(0, Infinity)).toEqual([])
+      expect(await repo.getMeta()).toEqual({ key: 'meta', schemaVersion: 3, lastBackupAt: 8 })
+    })
+
+    it('全部清空后所有表都为空', async () => {
+      const db = new AppDB('t-' + crypto.randomUUID())
+      const repo = new DexieRepository(db)
+      await populate(repo)
+      await repo.clearLocalData('all')
+      for (const table of db.tables) expect(await table.count(), table.name).toBe(0)
+    })
+
+    it('清理中途写入失败，所有表都回滚', async () => {
+      const db = new AppDB('t-' + crypto.randomUUID())
+      const repo = new DexieRepository(db)
+      await populate(repo)
+      db.meta.hook('updating', () => { throw new Error('写入失败') })
+      await expect(repo.clearLocalData('records')).rejects.toThrow('写入失败')
+      expect(await repo.exportAll()).toEqual(history)
+      expect(await repo.getMeta()).toEqual(meta)
+      expect(await repo.listCgm(0, Infinity)).toEqual(cgm)
+    })
+  })
 
   it('valid full backup round-trips', async () => {
     const repo = freshRepo()

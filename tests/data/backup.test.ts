@@ -34,7 +34,7 @@ describe('backup', () => {
     expect(() => parseBackup(JSON.stringify({ app: 'other' }))).toThrow('不是有效的备份文件')
     expect(() => parseBackup(JSON.stringify({ app: 'bg-trial', schemaVersion: '1', data: emptyData }))).toThrow('不是有效的备份文件')
     expect(() => parseBackup(JSON.stringify({ app: 'bg-trial', schemaVersion: 1, exportedAt: 0, data: { doses: [] } }))).toThrow('不是有效的备份文件')
-    expect(() => parseBackup(JSON.stringify({ app: 'bg-trial', schemaVersion: 4, exportedAt: 0, data: emptyData }))).toThrow('备份来自更新版本的应用，请先升级')
+    expect(() => parseBackup(JSON.stringify({ app: 'bg-trial', schemaVersion: 5, exportedAt: 0, data: emptyData }))).toThrow('备份来自更新版本的应用，请先升级')
     expect(() => parseBackup('{oops')).toThrow(BackupError)
     expect((await repo.listDoses(0, Infinity)).map(d => d.id)).toEqual(['keep'])
   })
