@@ -39,14 +39,14 @@
 
 ## 快速开始
 
-需要 Node.js 22.12 或更高版本。
+推荐使用 Node.js 24 LTS（24.15.0 或更高的 24.x 版本）。如果使用 Node.js 22，请升级到 22.22.2 或更高的 22.x 版本。
 
 ```bash
-npm install
-npm run dev        # 开发服务器
-npm test           # 运行全部测试
-npm run build      # 类型检查 + 构建到 dist/
-npm run preview    # 预览构建结果（端口 4173）
+npm ci --cache .npm-cache   # 按锁文件安装依赖，使用项目本地缓存
+npm run dev                 # 开发服务器
+npm test                    # 运行全部测试
+npm run build               # 类型检查 + 构建到 dist/
+npm run preview             # 预览构建结果（默认端口 4173）
 ```
 
 想在手机上试用：运行 `npm run preview -- --host`，然后在同一 Wi-Fi 下的手机浏览器里打开 `http://电脑的局域网IP:4173`。
@@ -54,9 +54,15 @@ npm run preview    # 预览构建结果（端口 4173）
 只跑一部分测试：
 
 ```bash
-npx vitest run tests/engine/predict.test.ts   # 单个文件
-npx vitest run -t "测试名里的关键词"            # 按名字筛选
+npm test -- tests/engine/predict.test.ts   # 单个文件
+npm test -- -t "测试名里的关键词"           # 按名字筛选
 ```
+
+### 使用 Codex 开发
+
+用 Codex 打开仓库根目录并开始新会话，Codex 会自动读取 [AGENTS.md](AGENTS.md) 中的开发约定和血糖安全规则。Claude Code 通过 [CLAUDE.md](CLAUDE.md) 引入同一份指南。
+
+在 Codex 桌面端选用项目的[本地环境](.codex/environments/environment.toml)后，新建工作树时会自动安装依赖。已有工作区按上面的「快速开始」安装一次即可。环境提供「启动开发服务器」「运行测试」「构建」和「构建并预览」四个操作。
 
 ## 部署
 
@@ -92,9 +98,9 @@ Vue 3 · TypeScript · Vite · Vant 4 · Pinia · Vue Router · ECharts（vue-ec
 src/
   engine/      纯 TypeScript 计算引擎：胰岛素作用曲线、碳水吸收、预测、建议、安全规则、运动、长效偏差
   data/        数据访问层（Repository 接口 + Dexie 实现）、备份、食物库
-  stores/      Pinia：profile（设置与系数）、records（记录）、trial（试算）、cgm（血糖仪数据）
+  stores/      Pinia：profile（设置与系数）、records（记录）、trial（试算）、cgm（血糖仪数据）、calibrate（快速校准）
   ui/          纯函数的展示逻辑：卡片文案、图表配置、记录分组
-  pages/       五个页面 + 首次设置向导
+  pages/       五个主页面、首次设置和快速校准向导
   components/  图表、食物选择、输入组件
   assets/foods.json  内置食物库（每条都有数据来源）
 tests/         与 src 对应的单元测试和页面测试
@@ -129,4 +135,3 @@ docs/
 - `src/engine/` 的每个函数、每条安全规则都要有单元测试。
 - 界面文案用简单直白的中文，推算出来的数一律写「约」「估计」。
 - 提交信息用英文 conventional commits，例如 `feat(records): ...`、`fix(cgm): ...`。
-- 给 Claude Code 的项目说明在 [CLAUDE.md](CLAUDE.md)。

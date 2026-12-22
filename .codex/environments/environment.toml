@@ -1,0 +1,25 @@
+version = 1
+name = "血糖试算"
+
+[setup]
+script = "npm ci --cache .npm-cache --prefer-offline --no-audit --no-fund"
+
+[[actions]]
+name = "启动开发服务器"
+icon = "run"
+command = "npm run dev"
+
+[[actions]]
+name = "运行测试"
+icon = "test"
+command = "npm test"
+
+[[actions]]
+name = "构建"
+icon = "tool"
+command = "npm run build"
+
+[[actions]]
+name = "构建并预览"
+icon = "run"
+command = "npm run build && npm run preview"
