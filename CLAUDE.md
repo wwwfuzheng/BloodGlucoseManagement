@@ -44,12 +44,13 @@ engine/              纯 TS 计算引擎：无 Vue、无 IO、无 Date.now()，�
 - **长效是「偏差模型」**（basal.ts）：按时打的长效对预测的影响为 0，只有漏打、晚打、多打才让曲线偏移。没记录的长效默认按习惯时间打过（`withAssumedBasal`）。只有用户当天点了「还没打」（`meta.basalReminderDismissedOn`）才按漏打计算。
 - **运动 = 胰岛素作用放大**（exercise.ts）：运动期间和结束后，把身上胰岛素的作用乘上一个倍率，倍率随时间衰减。没有「消耗了多少克糖」这种模型。
 - **timeline.ts** 给曲线页用：最近 24 小时里每条血糖记录都是一个锚点，从每个锚点用 `predict` 推到下一个锚点，再拿推算值和实际值比误差。导入的动态血糖仪（CGM）最新读数会成为最后一个锚点，但它不参与「记的血糖」那一套误差统计。
+- **calibrate.ts** 是快速校准向导（`/calibrate`）的计算：查长效、定量餐、单独纠正三种测试，算出系数的范围和建议值。测试剂量要先在两个系数都放大 1.5 倍的假设下通过 `predict` 的低血糖校验。系数往小改（多打胰岛素）一次最多 25%，幅度以这批测试开始前的版本为准。
 - 胰岛素目录在 insulins.ts，用户在设置里改的曲线参数通过 `resolveCatalog(overrides)` 叠加上去。判断一针是短效还是长效，一律看 `catalog[id].role`。
 
 ### 数据层（src/data）
 
 - 页面和 store 只通过 `useRepository()` 访问数据。`main.ts` 用 `setRepository(new DexieRepository(new AppDB()))` 注入，测试里注入 `freshRepo()`。不要在页面里直接 import Dexie 表。
-- 有两套版本号，别混：Dexie 的 `this.version(n)`（db.ts，目前到 3）管 IndexedDB 结构；`SCHEMA_VERSION`（schema.ts，目前是 2）管备份文件格式。
+- 有两套版本号，别混：Dexie 的 `this.version(n)`（db.ts，目前到 4）管 IndexedDB 结构；`SCHEMA_VERSION`（schema.ts，目前是 3）管备份文件格式。
 - 给记录加字段时，要一起改：`schema.ts` 的类型、需要索引时 `db.ts` 加新 version、`repo.ts` 里导入备份用的 `isXxxRecord` 校验（旧备份没有这个字段也必须能导入）、对应的备份测试。
 - CGM 读数（`cgm` 表）**不进备份**，也不出现在记录页、复盘、试算里，只在曲线页用。
 - 一次「确认并记录」会在一个 `repo.transaction` 里写入剂量、餐、运动、血糖和试算快照（TrialRecord）。TrialRecord 用 doseId / mealId / bgId / exerciseId 关联这几条记录，记录页靠这些 id 把同一次试算的记录归成一张卡片。
@@ -59,6 +60,7 @@ engine/              纯 TS 计算引擎：无 Vue、无 IO、无 Date.now()，�
 
 - `profile`：设置、当前系数版本、胰岛素目录。`targets` getter 已经加上了校准期的上浮，要用就用这个，不要直接读 `profile.targets`。
 - `records`：只加载 [now − 72h, now + 60min] 的记录，作为预测的历史输入。往后 60 分钟是为了包含「15/30 分钟后吃」的计划餐。
+- `calibrate`：快速校准的测试记录（`calibTests` 表，进备份）。开始一次测试时，血糖、剂量、餐和测试在一个事务里写入。
 - `trial`：试算表单。`result` getter 实时调用 `runTrial`。血糖填了超过 15 分钟（`BG_STALE_MS`）后整张表单清空。
 - 路由用 hash 模式，页面懒加载。`beforeEach` 在用户还没完成设置时跳到 `/setup`。分包加载失败时自动刷新一次（为了部署新版本后旧页面还能用）。
 
