@@ -37,6 +37,7 @@ export function createAppRouter(opts: { reload?: () => void } = {}): Router {
       { path: '/records', component: () => import('./pages/RecordsPage.vue'), meta: { title: '记录' } },
       { path: '/review', component: () => import('./pages/ReviewPage.vue'), meta: { title: '复盘' } },
       { path: '/settings', component: () => import('./pages/SettingsPage.vue'), meta: { title: '设置' } },
+      { path: '/calibrate', component: () => import('./pages/CalibratePage.vue'), meta: { title: '快速校准' } },
     ],
   })
   router.beforeEach(async (to) => {

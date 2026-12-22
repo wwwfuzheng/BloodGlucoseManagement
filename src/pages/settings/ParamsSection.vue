@@ -56,6 +56,9 @@ onMounted(async () => {
       <van-field v-model="isfText" name="isf" label="敏感系数：1 单位胰岛素降多少 mmol/L" label-align="top" type="number" />
     </van-cell-group>
     <van-button class="save" type="primary" block @click="saveParams">保存系数</van-button>
+    <van-cell-group inset class="calibrate">
+      <van-cell class="calibrate-entry" title="快速校准" label="分三步把两个系数测出来，约 3–5 天" is-link to="/calibrate" />
+    </van-cell-group>
     <h3>版本历史</h3>
     <ul class="history">
       <li v-for="v in versions" :key="v.id">{{ fmtTime(v.createdAt) }}　碳水系数 {{ v.icr }} · 敏感系数 {{ v.isf }}　{{ SOURCE_LABEL[v.source] }}</li>
@@ -64,7 +67,7 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.save { margin-top: 12px; }
+.save, .calibrate { margin-top: 12px; }
 .history { padding-left: 0; list-style: none; font-size: 14px; color: var(--c-text-2); }
 h3 { margin: 12px 0 4px; font-size: 15px; }
 </style>
