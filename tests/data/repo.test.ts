@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { freshRepo, dose, emptyData } from '../helpers'
 import { useRepository, setRepository } from '../../src/data/repo'
 import { DEFAULT_TARGETS } from '../../src/engine/params'
-import type { BackupData, ExerciseRecord, Food, MealRecord, Profile, TrialRecord } from '../../src/data/schema'
+import type { BackupData, CalibRecord, ExerciseRecord, Food, MealRecord, Profile, TrialRecord } from '../../src/data/schema'
 
 function trial(id: string, createdAt: number, review?: TrialRecord['review']): TrialRecord {
   return {
@@ -36,7 +36,7 @@ describe('DexieRepository', () => {
   })
   it('getMeta defaults and persists', async () => {
     const repo = freshRepo()
-    expect(await repo.getMeta()).toEqual({ key: 'meta', schemaVersion: 2 })
+    expect(await repo.getMeta()).toEqual({ key: 'meta', schemaVersion: 3 })
     await repo.saveMeta({ key: 'meta', schemaVersion: 1, lastBackupAt: 7 })
     expect((await repo.getMeta()).lastBackupAt).toBe(7)
   })
@@ -104,7 +104,7 @@ describe('DexieRepository', () => {
     paramVersions: [{ id: 'pv', createdAt: 1, icr: 10, isf: 2, source: 'manual' }],
     doses: [dose('d')], meals: [meal],
     bgReadings: [{ id: 'b', time: 1, value: 6, trend: 'up', source: 'manual' }],
-    trials: [goodTrial], foods: [food], exercises: [],
+    trials: [goodTrial], foods: [food], exercises: [], calibTests: [],
   }
 
   it('valid full backup round-trips', async () => {
@@ -267,8 +267,61 @@ describe('DexieRepository', () => {
       for (const b of badOnes) await expect(repo.importAll(b, 'replace')).rejects.toThrow()
     })
   })
-})
 
+  describe('calibration tests', () => {
+    const t: CalibRecord = {
+      id: 'c1', kind: 'meal', insulinId: 'aspart', startedAt: 1000, dueAt: 2000, startBg: 8, units: 4, carbs: 50,
+      status: 'done', finishedAt: 2100, endBg: 8.4, doseId: 'd', mealId: 'm', bgId: 'b',
+    }
+    it('save, list by start time, delete', async () => {
+      const repo = freshRepo()
+      await repo.saveCalibTest({ ...t, id: 'late', startedAt: 5000 }); await repo.saveCalibTest(t)
+      expect((await repo.listCalibTests()).map(x => x.id)).toEqual(['c1', 'late'])
+      await repo.deleteCalibTests(['late'])
+      expect(await repo.listCalibTests()).toEqual([t])
+    })
+    it('round-trips through a backup; replace clears, merge keeps', async () => {
+      const repo = freshRepo()
+      await repo.saveCalibTest(t)
+      const data = await repo.exportAll()
+      expect(data.calibTests).toEqual([t])
+      const other = freshRepo()
+      await other.saveCalibTest({ ...t, id: 'mine' })
+      await other.importAll(data, 'merge')
+      expect((await other.listCalibTests()).map(x => x.id).sort()).toEqual(['c1', 'mine'])
+      await other.importAll(data, 'replace')
+      expect((await other.listCalibTests()).map(x => x.id)).toEqual(['c1'])
+    })
+    it('a version-2 backup without calibTests imports in both modes', async () => {
+      const { calibTests: _c, ...v2 } = full
+      for (const mode of ['merge', 'replace'] as const) {
+        const repo = freshRepo()
+        await repo.importAll(v2, mode)
+        expect(await repo.listCalibTests()).toEqual([])
+      }
+    })
+    it('rejects malformed rows and imports nothing', async () => {
+      const bad: unknown[] = [
+        { ...t, kind: 'x' }, { ...t, status: 'x' }, { ...t, startBg: '8' }, { ...t, insulinId: 'nope' }, { ...t, units: NaN },
+        { ...t, units: undefined }, { ...t, carbs: undefined }, { ...t, endBg: undefined },
+        { ...t, status: 'void' }, { ...t, kind: 'basal' }, { ...t, dueAt: null }, { ...t, id: '' },
+      ]
+      for (const row of bad) {
+        const repo = freshRepo()
+        await expect(repo.importAll({ ...full, calibTests: [row as CalibRecord] }, 'replace')).rejects.toThrow('calibTests')
+        expect(await repo.listDoses(0, Infinity)).toEqual([])
+      }
+      const good: CalibRecord[] = [
+        t, { ...t, id: 'v', status: 'void', voidReason: 'low', endBg: undefined }, { ...t, id: 'r', status: 'running', endBg: undefined, finishedAt: undefined },
+        { id: 'b', kind: 'basal', insulinId: 'aspart', startedAt: 1, dueAt: 2, startBg: 8, status: 'done', minBg: 7, maxBg: 9, finishedAt: 3 },
+        { id: 'k', kind: 'correction', insulinId: 'regular', startedAt: 1, dueAt: 2, startBg: 12, units: 1, status: 'done', endBg: 9, finishedAt: 3 },
+      ]
+      const repo = freshRepo()
+      await repo.importAll({ ...full, calibTests: good }, 'replace')
+      expect(await repo.listCalibTests()).toHaveLength(5)
+    })
+  })
+})
 
 describe('newId fallback', () => {
   it('returns a v4 uuid without crypto.randomUUID', async () => {

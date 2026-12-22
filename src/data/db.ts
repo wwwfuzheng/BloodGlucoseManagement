@@ -1,7 +1,7 @@
 import Dexie, { type Table } from 'dexie'
 import type { CgmPoint } from '../engine/cgm'
 import type {
-  BgReading, DoseRecord, ExerciseRecord, Food, MealRecord, Meta, ParamVersion, Profile, TrialRecord,
+  BgReading, CalibRecord, DoseRecord, ExerciseRecord, Food, MealRecord, Meta, ParamVersion, Profile, TrialRecord,
 } from './schema'
 
 export class AppDB extends Dexie {
@@ -15,6 +15,7 @@ export class AppDB extends Dexie {
   meta!: Table<Meta, string>
   exercises!: Table<ExerciseRecord, string>
   cgm!: Table<CgmPoint, number>
+  calibTests!: Table<CalibRecord, string>
 
   constructor(name = 'bg-trial') {
     super(name)
@@ -50,6 +51,19 @@ export class AppDB extends Dexie {
       meta: 'key',
       exercises: 'id, time',
       cgm: 'time',
+    })
+    this.version(4).stores({
+      profile: 'id',
+      paramVersions: 'id, createdAt',
+      doses: 'id, time',
+      meals: 'id, time',
+      bgReadings: 'id, time',
+      trials: 'id, createdAt, review.dueAt',
+      foods: 'id',
+      meta: 'key',
+      exercises: 'id, time',
+      cgm: 'time',
+      calibTests: 'id, startedAt',
     })
   }
 }

@@ -6,8 +6,9 @@ import type { TrialForm } from '../engine/trial'
 import type { CarbAdvice, DoseAdvice } from '../engine/advise'
 import type { WarningCode } from '../engine/safety'
 import type { ExerciseEffectLevel } from '../engine/exercise'
+import type { CalibTest } from '../engine/calibrate'
 
-export const SCHEMA_VERSION = 2
+export const SCHEMA_VERSION = 3
 
 export interface Profile {
   id: 'me'; setupAt: EpochMs; disclaimerAcceptedAt: EpochMs
@@ -29,6 +30,8 @@ export interface TrialRecord {
   doseId?: string; mealId?: string; bgId?: string; exerciseId?: string
   review?: { dueAt: EpochMs; actualBg?: number; interfered?: boolean; filledAt?: EpochMs }
 }
+/** 快速校准的一次测试；doseId / mealId / bgId 是开始时一起记下的那几条记录 */
+export interface CalibRecord extends CalibTest { id: string; doseId?: string; mealId?: string; bgId?: string }
 export type FoodCategory = '快速升糖' | '主食' | '菜' | '水果' | '奶' | '零食' | '调料'
 export interface Food extends FoodPortion {
   id: string; portionDesc: string; absorptionMin: 60 | 120 | 180 | 270; builtin: boolean; source?: string
@@ -40,4 +43,5 @@ export interface BackupData {
   profile?: Profile; paramVersions: ParamVersion[]; doses: DoseRecord[]; meals: MealRecord[]
   bgReadings: BgReading[]; trials: TrialRecord[]; foods: Food[]
   exercises?: ExerciseRecord[] // 第 1 版备份没有
+  calibTests?: CalibRecord[] // 第 1、2 版备份没有
 }

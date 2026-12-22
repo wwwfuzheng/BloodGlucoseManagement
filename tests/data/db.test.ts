@@ -36,4 +36,20 @@ describe('AppDB upgrade', () => {
     await repo.putCgm([{ time: 60000, value: 6 }])
     expect(await repo.listCgm(0, Infinity)).toEqual([{ time: 60000, value: 6 }])
   })
+  it('opens a version-3 database without losing data', async () => {
+    const name = 't-' + crypto.randomUUID()
+    const old = new Dexie(name)
+    old.version(3).stores({
+      profile: 'id', paramVersions: 'id, createdAt', doses: 'id, time', meals: 'id, time',
+      bgReadings: 'id, time', trials: 'id, createdAt, review.dueAt', foods: 'id', meta: 'key',
+      exercises: 'id, time', cgm: 'time',
+    })
+    await old.table('doses').put(dose('old', 1000))
+    await old.table('cgm').put({ time: 60000, value: 6 })
+    old.close()
+    const repo = new DexieRepository(new AppDB(name))
+    expect((await repo.listDoses(0, Infinity)).map(d => d.id)).toEqual(['old'])
+    expect(await repo.listCgm(0, Infinity)).toEqual([{ time: 60000, value: 6 }])
+    expect(await repo.listCalibTests()).toEqual([])
+  })
 })

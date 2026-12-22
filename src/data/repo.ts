@@ -7,7 +7,7 @@ import { EXERCISE } from '../engine/exercise'
 import type { CurveModel } from '../engine/types'
 import {
   SCHEMA_VERSION,
-  type BackupData, type BgReading, type DoseRecord, type ExerciseRecord, type Food, type MealRecord,
+  type BackupData, type BgReading, type CalibRecord, type DoseRecord, type ExerciseRecord, type Food, type MealRecord,
   type Meta, type ParamVersion, type Profile, type TrialRecord,
 } from './schema'
 
@@ -27,6 +27,8 @@ export interface Repository {
   listCgm(from: EpochMs, to: EpochMs): Promise<CgmPoint[]> // inclusive, ascending
   deleteCgmBefore(t: EpochMs): Promise<void> // deletes time < t
   clearCgm(): Promise<void>
+  saveCalibTest(t: CalibRecord): Promise<void>; deleteCalibTests(ids: string[]): Promise<void>
+  listCalibTests(): Promise<CalibRecord[]> // 按开始时间升序
   getMeta(): Promise<Meta>; saveMeta(m: Meta): Promise<void>
   exportAll(): Promise<BackupData>; importAll(d: BackupData, mode: 'replace' | 'merge'): Promise<void>
   transaction<T>(fn: () => Promise<T>): Promise<T>
@@ -90,6 +92,16 @@ const isFood = (x: unknown): x is Food =>
   && (x.category === undefined || isOneOf(x.category, ['快速升糖', '主食', '菜', '水果', '奶', '零食', '调料']))
   && (x.rich === undefined || typeof x.rich === 'boolean') && (x.hint === undefined || typeof x.hint === 'string')
   && (x.aliases === undefined || isStrArray(x.aliases))
+// 做完的必须有算结果要用的数，作废的必须有原因
+const isCalibRecord = (x: unknown): x is CalibRecord =>
+  isObj(x) && isStr(x.id) && isOneOf(x.kind, ['basal', 'meal', 'correction']) && isInsulinId(x.insulinId)
+  && isNum(x.startedAt) && isNum(x.dueAt) && isNum(x.startBg)
+  && (x.kind === 'basal' ? isOptNum(x.units) : isNum(x.units)) && (x.kind === 'meal' ? isNum(x.carbs) : isOptNum(x.carbs))
+  && isOneOf(x.status, ['running', 'done', 'void'])
+  && (x.status === 'void' ? isOneOf(x.voidReason, ['low', 'interfered', 'cancelled']) : x.voidReason === undefined)
+  && isOptNum(x.finishedAt) && isOptNum(x.endBg) && isOptNum(x.minBg) && isOptNum(x.maxBg)
+  && (x.status !== 'done' || (x.kind === 'basal' ? isNum(x.minBg) && isNum(x.maxBg) : isNum(x.endBg)))
+  && [x.doseId, x.mealId, x.bgId].every(id => id === undefined || typeof id === 'string')
 // 'HH:mm'，00:00–23:59
 const isHabitTime = (x: unknown) => typeof x === 'string' && /^\d{2}:\d{2}$/.test(x)
   && Number(x.slice(0, 2)) <= 23 && Number(x.slice(3)) <= 59
@@ -175,6 +187,10 @@ export class DexieRepository implements Repository {
   async deleteCgmBefore(t: EpochMs) { await this.db.cgm.where('time').below(t).delete() }
   clearCgm() { return this.db.cgm.clear() }
 
+  async saveCalibTest(t: CalibRecord) { await this.db.calibTests.put(t) }
+  deleteCalibTests(ids: string[]) { return this.db.calibTests.bulkDelete(ids) }
+  listCalibTests() { return this.db.calibTests.orderBy('startedAt').toArray() }
+
   async getMeta(): Promise<Meta> {
     return (await this.db.meta.get('meta')) ?? { key: 'meta', schemaVersion: SCHEMA_VERSION }
   }
@@ -190,6 +206,7 @@ export class DexieRepository implements Repository {
       trials: await this.db.trials.toArray(),
       foods: await this.db.foods.toArray(),
       exercises: await this.db.exercises.toArray(),
+      calibTests: await this.db.calibTests.toArray(),
     }))
   }
 
@@ -203,6 +220,7 @@ export class DexieRepository implements Repository {
       const trials = checkAll(d.trials, isTrialRecord, 'trials')
       const foods = checkAll(d.foods, isFood, 'foods')
       const exercises = checkAll(d.exercises ?? [], isExerciseRecord, 'exercises')
+      const calibTests = checkAll(d.calibTests ?? [], isCalibRecord, 'calibTests')
       if (d.profile !== undefined && !isProfile(d.profile)) throw new Error('备份数据无效：profile')
       if (d.profile) {
         // 当前系数版本必须存在：覆盖时在备份里，合并时在备份或本地已有的版本里
@@ -212,7 +230,7 @@ export class DexieRepository implements Repository {
       }
       // 合并时保留本地已有的个人设置，只在本地没有时用备份里的
       const keepLocalProfile = mode === 'merge' && (await db.profile.get('me')) !== undefined
-      if (mode === 'replace') await Promise.all([db.profile, db.paramVersions, db.doses, db.meals, db.bgReadings, db.trials, db.foods, db.exercises].map(t => t.clear()))
+      if (mode === 'replace') await Promise.all([db.profile, db.paramVersions, db.doses, db.meals, db.bgReadings, db.trials, db.foods, db.exercises, db.calibTests].map(t => t.clear()))
       if (d.profile && !keepLocalProfile) await db.profile.put(d.profile)
       await db.paramVersions.bulkPut(paramVersions)
       await db.doses.bulkPut(doses)
@@ -221,6 +239,7 @@ export class DexieRepository implements Repository {
       await db.trials.bulkPut(trials)
       await db.foods.bulkPut(foods)
       await db.exercises.bulkPut(exercises)
+      await db.calibTests.bulkPut(calibTests)
     })
   }
 
