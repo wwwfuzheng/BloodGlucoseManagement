@@ -43,6 +43,7 @@
   --van-cell-horizontal-padding: 14px;
   --van-field-label-color: var(--c-text);
   --van-field-placeholder-text-color: var(--c-text-3);
+  --van-search-input-height: 48px;
   --van-button-radius: 12px;
   --van-button-small-font-size: 16px;
   --van-button-large-height: 56px;
@@ -78,6 +79,8 @@ button, a { cursor: pointer; }
 .van-field__control, input, select, textarea { font-size: 17px; color: var(--c-text); }
 .van-field__control { min-height: 44px; }
 .van-cell.van-field { align-items: center; padding-block: 6px; }
+/* 搜索框高度固定，再加上下边距会把 44px 高的输入框往下挤 */
+.van-cell.van-search__field { padding-block: 0; }
 .van-field .van-field__label--top { margin-block: 4px; }
 .van-field:focus-within { box-shadow: inset 3px 0 var(--c-primary); }
 .van-button { min-height: 48px; height: auto; line-height: 1.4; padding-block: 9px; font-weight: 600; }

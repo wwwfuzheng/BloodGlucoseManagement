@@ -145,7 +145,7 @@ function remove(index: number) {
 </template>
 
 <style scoped>
-.food-picker :deep(.van-search) { padding: 6px 0 8px; --van-search-input-height: 48px; }
+.food-picker :deep(.van-search) { padding: 6px 0 8px; }
 .food-picker :deep(.van-search__content) { border: 1px solid var(--c-field); background: white; border-radius: 10px; align-items: center; }
 .food-picker :deep(.van-field__clear) { padding: 12px; margin: -10px; }
 .staples { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; }

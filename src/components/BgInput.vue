@@ -31,11 +31,13 @@ function onInput(e: Event) {
 .line { display: flex; align-items: center; gap: 6px; padding: 6px 12px; min-height: 70px; border: 1.5px solid var(--c-field); border-radius: 12px; background: #f7faff; }
 .line:focus-within { outline: 2px solid var(--c-primary); }
 .num {
-  flex: 1; min-width: 0; border: 0; background: transparent;
+  flex: 1; min-width: 0; height: 54px; border: 0; background: transparent;
   font-size: 36px; font-weight: 650; line-height: 1.4; padding: 0; color: var(--c-text);
   font-variant-numeric: tabular-nums; outline: none;
 }
-.num::placeholder { color: var(--c-text-3); font-size: 22px; font-weight: 500; }
+/* 没填时整个输入框用小字号。只改提示字的字号，它会按大数字的基线对齐，沉到下面 */
+.num:placeholder-shown { font-size: 22px; font-weight: 500; }
+.num::placeholder { color: var(--c-text-3); }
 .suffix { color: var(--c-text-2); font-size: 16px; }
 .zone { margin-left: 3px; padding: 4px 8px; border-radius: 9px; font-size: 16px; font-weight: 600; white-space: nowrap; }
 .z-hypo { background: var(--c-hypo-bg); color: var(--c-hypo-text); }
