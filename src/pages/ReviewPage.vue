@@ -18,6 +18,7 @@ import { hasMealOrBolus, periodFacts } from '../ui/reviewPeriod'
 import { quickMatches, usedReadings } from '../ui/reviewQueue'
 import ReviewEntry from '../components/ReviewEntry.vue'
 import ReviewInsights from '../components/ReviewInsights.vue'
+import ParamMeaning from '../components/ParamMeaning.vue'
 import CandidatePanel from '../components/CandidatePanel.vue'
 
 const router = useRouter()
@@ -198,14 +199,15 @@ const signed = (x: number) => (Math.abs(x) < 0.05 ? '0.0' : (x > 0 ? '+' : '') +
     <template v-else>
       <template v-if="params">
         <ReviewInsights :rows="rows" :now="now" :trials="trials" :bg="history.bg"
-          :ready-id="readyId" :pending-id="ordered[0]?.id" />
-        <CandidatePanel v-if="profile.profile?.candidate" :rows="comparison" />
-        <section class="card">
-          <h2 class="section-title">试算正在用的系数</h2>
-          <p>碳水系数 {{ profile.params?.icr }} 克/单位<br>敏感系数 {{ profile.params?.isf }} mmol/L/单位</p>
-          <p>复盘不会自动改系数。若多次偏差较大，请和医生核对记录，商量是否需要专项测试。</p>
-          <a class="settings" href="#/settings?section=params">去设置查看系数版本</a>
-        </section>
+          :ready-id="readyId" :pending-id="ordered[0]?.id">
+          <section v-if="profile.params" class="card">
+            <h2 class="section-title">现在用的系数</h2>
+            <ParamMeaning :icr="profile.params.icr" :isf="profile.params.isf" />
+            <p>复盘不会自动改系数。若多次偏差较大，请和医生核对记录，商量是否需要专项测试。</p>
+            <a class="settings" href="#/settings?section=params">去设置查看系数版本</a>
+          </section>
+          <CandidatePanel v-if="profile.profile?.candidate" :rows="comparison" />
+        </ReviewInsights>
       </template>
       <div v-show="!params" class="daily">
         <p v-if="lastLowAt != null" class="daily-risk" role="status">

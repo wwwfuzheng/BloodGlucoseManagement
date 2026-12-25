@@ -9,39 +9,83 @@ import type { CalibCause } from '../stores/calibrate'
 const MIN = 60_000
 const LOW_NOW = '当前低血糖：先吃 15 克快糖，15 分钟后复测'
 
-export const KIND_NAME: Record<CalibKind, string> = { basal: '查长效', meal: '定量餐', correction: '单独纠正' }
+export const KIND_NAME: Record<CalibKind, string> = { basal: '看长效稳不稳', meal: '测碳水系数', correction: '测敏感系数' }
+/** 为什么要测这一步 */
 export const KIND_PURPOSE: Record<CalibKind, string> = {
-  basal: '不吃不打时血糖要是平的，后面两步才测得准',
-  meal: '用一顿克数准确的饭，测碳水系数',
-  correction: '血糖偏高时只打针不吃，测敏感系数',
+  basal: '不吃东西也不打短效时，血糖应该基本不动。先确认这一点，后面两步才测得准。',
+  meal: '吃一顿碳水克数准确的饭，看血糖最后回到哪里，算出 1 单位短效能抵多少克碳水。',
+  correction: '血糖自己偏高时只打一针、不吃东西，看降了多少，算出 1 单位短效能让血糖降多少。',
 }
+export const OBSERVE_TEXT = '点下面的按钮只是开始比较。试算仍用现在的系数，同时拿新系数另算一遍，看哪个更接近之后的实测。'
 export const LOW_STOP_TEXT = '测试已停止。先吃 15 克快糖，15 分钟后复测。吃了什么到试算页记一下。'
 /** 剂量是先打后记的：没能开始时，这一针可能已经打了却没有记录 */
 export const INJECTED_TEXT = '如果针已经打了，请到「记录」里补记，不要再打一针。'
 export const BASAL_FAIL_TEXT = '不吃不打时血糖也在变，可能是长效的问题，这时测系数不准。请带着这个结果找医生，先不要改系数。如果当天有特殊情况，可以换一天再测。'
 export const SCATTERED_TEXT = '测了 5 次还是对不上，说明波动主要不是系数造成的。先不要再测，也不要按这些结果改系数，请和医生商量。'
 
-/** 每一步怎么做。hours = 这一步要等几小时，mealDelay = 打完多少分钟再吃 */
-export function guide(kind: CalibKind, hours: number, mealDelay: number): string[] {
-  if (kind === 'basal') {
-    return [
-      `不吃东西、不打短效，长效照常打，等 ${hours} 小时。最方便的是不吃早饭，从早上等到中午`,
-      '可以喝水，不要喝带糖或带奶的饮料，不要运动',
-      `到时间后看动态血糖仪，填这段时间的最低和最高。离起点都不超过 ${CALIB.basalDriftMax} 就通过`,
-    ]
-  }
-  if (kind === 'meal') {
-    return [
-      '吃包装上写明碳水克数、油少的食物，40–50 克碳水，比如白面包。不要配油多肉多的菜',
-      `先打针，${mealDelay > 0 ? `打完 ${mealDelay} 分钟后吃` : '打完马上吃'}，然后 ${hours} 小时不吃东西、不打短效、不运动`,
-      '要测 2 次，最好都在同一顿，比如都是午饭',
-    ]
-  }
-  return [
-    `等血糖自然偏高（${CALIB.corrStartMin.toFixed(1)}–${CALIB.corrStartMax.toFixed(1)}）时再做，不要为了测试故意升高血糖`,
-    `只打针，不吃东西，等 ${hours} 小时。要在 ${CALIB.dayEndHour}:00 前结束，别拖到睡觉时`,
-    '要测 2 次',
+/** 8 → '8:00'，17.5 → '17:30' */
+function clock(hour: number): string {
+  const min = Math.round(hour * 60)
+  return `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`
+}
+
+export interface CalibGuideText { steps: string[]; result: string; stop: string[] }
+/** 每一步怎么测。hours = 这一步要等几小时，bolusHours = 短效多久起完作用，mealDelay = 打完多少分钟再吃 */
+export function guide(kind: CalibKind, a: { hours: number; bolusHours: number; mealDelay: number; targets: Targets }): CalibGuideText {
+  const { hours, bolusHours } = a
+  const { min, max } = startRange(kind, a.targets)
+  const range = `${min.toFixed(1)}–${max.toFixed(1)}`
+  const fasted = `开始前 ${CALIB.mealGapMin / 60} 小时没吃东西（油多肉多的要隔更久），上一针短效已过 ${bolusHours} 小时，${CALIB.exerciseGapMin / 60} 小时内没运动，${CALIB.lowGapMin / 60} 小时内没有低血糖。`
+  const example = (start: number) => `比如 ${clock(start)} 开始，${clock(start + hours)} 回来`
+  // 不舒服不一定是低血糖：血糖高的时候不能引导去吃糖，所以分成两条
+  const stop = [
+    `血糖低于 ${a.targets.safeLow.toFixed(1)}：马上点「偏低了，停止并补糖」。`,
+    `没偏低但觉得不舒服，或者高于 ${CALIB.ketoneBg} 还在往上走：点「取消这次」，查酮体，按医生教的办法处理。`,
   ]
+  if (kind === 'basal') {
+    const drift = CALIB.basalDriftMax, from = 8
+    return {
+      steps: [
+        `选一个上午，早饭先不吃，长效照平时的时间和剂量打。${fasted}`,
+        `看血糖仪，血糖在 ${range} 之间、走势平稳，就填进来，点「开始计时」。`,
+        `接下来 ${hours} 小时不吃东西、不打短效、不运动。可以喝白水，不要喝带糖或带奶的饮料。每小时看一次血糖。`,
+        `${example(8)}，在血糖仪的历史曲线里找出这段时间的最低和最高血糖，填进来。`,
+      ],
+      result: `最低和最高离开始时的血糖都不超过 ${drift}，就算稳。比如开始是 ${from.toFixed(1)}，中间一直在 ${(from - drift).toFixed(1)}–${(from + drift).toFixed(1)}。测 1 次就够。超过了先不要改系数，带着结果找医生。`,
+      stop,
+    }
+  }
+  const watch = '不打短效、不运动，每小时看一次血糖。'
+  if (kind === 'meal') {
+    // 短效作用久的往后推，早饭那一针不用赶在天亮前打；再久就只保证 23:00 前结束，不举早饭的例子
+    const start = Math.min(Math.max(12, 7 + bolusHours), CALIB.dayEndHour - hours)
+    const breakfast = start - bolusHours >= 7 ? `比如 ${clock(start)} 测，早饭那一针要在 ${clock(start - bolusHours)} 以前打。` : ''
+    return {
+      steps: [
+        `挑一顿午饭来测。${fasted}${breakfast}`,
+        '准备包装上写着碳水克数的食物，比如白面包，吃 40–50 克碳水。看包装上的碳水，不是食物的重量。不配菜、肉和油多的东西。',
+        `看血糖仪，血糖在 ${range} 之间、走势平稳，就填进来，再填这顿的碳水克数。`,
+        `从页面列出的剂量里选一档，打针，点「针打好了，开始计时」，${a.mealDelay > 0 ? `等 ${a.mealDelay} 分钟再吃` : '然后马上吃'}。`,
+        `吃完这一顿就不再吃别的，${watch}从开始算起一共等 ${hours} 小时。`,
+        `${example(start)}，填 ${clock(start + hours)} 那一刻的血糖。`,
+      ],
+      result: `页面会按打的剂量和血糖变化算出碳水系数。要测 ${CALIB.needed} 次，换一天、还在同一顿再测一次。两次差得多，会请你再加测。`,
+      stop,
+    }
+  }
+  const latest = CALIB.dayEndHour - hours, start = Math.min(14, latest)
+  return {
+    steps: [
+      `等血糖自己偏高到 ${range} 再测。没碰上就先不测，不要为了测试故意吃多。`,
+      `${fasted}最晚 ${clock(latest)} 开始，因为要在 ${CALIB.dayEndHour}:00 前结束，睡着了没法看血糖。`,
+      `看血糖仪，走势平稳才填进来。高于 ${CALIB.ketoneBg} 先查酮体，有酮体就不测，按医生教的办法处理。`,
+      `从页面列出的剂量里选一档，最多 ${CALIB.corrUnitsMax} 单位，打针，点「针打好了，开始计时」。`,
+      `接下来 ${hours} 小时不吃东西、${watch}`,
+      `${example(start)}，填 ${clock(start + hours)} 那一刻的血糖。`,
+    ],
+    result: `敏感系数 = 降了多少 ÷ 打了几单位。比如打 2 单位，从 14.0 降到 9.0，降了 5.0，敏感系数就是 2.5。要测 ${CALIB.needed} 次。`,
+    stop,
+  }
 }
 
 /** 今天只写时间，明天写「明天」，再往后写日期 */
@@ -60,7 +104,7 @@ export function durationText(ms: number): string {
 
 export function blockText(b: CalibBlock, now: EpochMs): string {
   switch (b.code) {
-    case 'needBasal': return '先做完第 1 步「查长效」并通过'
+    case 'needBasal': return `先做完第 1 步「${KIND_NAME.basal}」并通过`
     case 'basalOff': return '长效今天漏打了，或者最近打的时间、剂量和平时不一样，等恢复正常再测'
     case 'overnight': return `现在开始要到${localDateKey(b.until) === localDateKey(now) ? ' ' : ''}${untilText(b.until, now)} 才结束，睡着后没法看血糖，换白天测`
     case 'bolusActive': return `还有短效没起完作用，${untilText(b.until, now)} 以后再测`

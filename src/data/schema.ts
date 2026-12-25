@@ -27,7 +27,8 @@ export interface Profile {
 export interface ParamVersion { id: string; createdAt: EpochMs; icr: number; isf: number; source: 'estimated' | 'manual' | 'calibrated'; restoredFrom?: string; candidateId?: string }
 export interface DoseRecord extends DoseEvent { id: string; role: 'bolus' | 'basal'; source: 'trial' | 'manual'; note?: string }
 export interface ExerciseRecord extends ExerciseEvent { id: string; source: 'trial' | 'manual'; note?: string }
-export interface MealItem { foodId?: string; name: string; portions: number; carbs: number }
+/** grams：按克重填的食物，用户填的克数；portions 始终是换算好的份数 */
+export interface MealItem { foodId?: string; name: string; portions: number; carbs: number; grams?: number }
 export interface MealRecord { id: string; time: EpochMs; items: MealItem[]; totalCarbs: number; absorptionMin: number; note?: string }
 export interface BgReading { id: string; time: EpochMs; value: number; trend?: Trend; source: 'trial' | 'review' | 'manual' }
 export interface TrialRecord {
@@ -45,13 +46,15 @@ export interface TrialRecord {
   }
   shadow?: { candidateId: string; prediction: PredictionPoint[] }
 }
-/** 快速校准的一次测试；doseId / mealId / bgId 是开始时一起记下的那几条记录 */
+/** 专项校准的一次测试；doseId / mealId / bgId 是开始时一起记下的那几条记录 */
 export interface CalibRecord extends CalibTest { id: string; endBgId?: string; doseId?: string; mealId?: string; bgId?: string }
 export type FoodCategory = '快速升糖' | '主食' | '菜' | '水果' | '奶' | '零食' | '调料'
 export interface Food extends FoodPortion {
   id: string; portionDesc: string; absorptionMin: 60 | 120 | 180 | 270; builtin: boolean; source?: string
   category?: FoodCategory; rich?: boolean; hint?: string
   aliases?: string[] // 其他叫法与菜里的主要原料，仅用于搜索
+  gramsPerPortion?: number // 每份多少克；没有就只能按份填
+  weighNote?: string // 按克填时称的是什么（生重还是熟重、去不去皮），填错会差几倍
 }
 export interface Meta { key: 'meta'; schemaVersion: number; lastBackupAt?: EpochMs; basalReminderDismissedOn?: string }
 export interface BackupData {

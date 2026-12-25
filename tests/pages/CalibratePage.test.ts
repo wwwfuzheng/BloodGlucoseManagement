@@ -86,13 +86,20 @@ describe('CalibratePage', () => {
     expect(w.find('.step-correction .start-btn').exists()).toBe(false)
     expect(w.find('.step-meal').text()).toContain('先做完第 1 步')
     expect(w.text()).toContain('开始前先和医生确认')
+    // 还没轮到的步骤也能先看怎么测
+    expect(w.find('.step-meal .how summary').text()).toBe('怎么测（每次 5 小时，测 2 次）')
+    expect(w.find('.step-meal .how').text()).toContain('12:00 开始，17:00 回来')
+    expect(w.find('.step-basal .how summary').text()).toBe('怎么测（4 小时，测 1 次）')
     expect(w.find('.result').exists()).toBe(false)
     expect(w.find('.restart').exists()).toBe(false)
   })
 
   it('basal: start needs a fitting glucose and every box ticked, then shows the running card', async () => {
     const { w, repo } = await setup()
+    expect(w.find('.step-basal .start-btn').text()).toBe('开始测')
     await click(w, '.step-basal .start-btn')
+    expect(w.find('.step-basal .how').exists()).toBe(false) // 填表时步骤直接展开，不用再点
+    expect(w.find('.step-basal .guide').text()).toContain('8:00 开始，12:00 回来')
     const go = () => w.find('.start-form .go')
     expect(go().attributes('disabled')).toBeDefined()
     await w.find('.start-form .num').setValue('6')
@@ -103,7 +110,7 @@ describe('CalibratePage', () => {
     await tickAll(w)
     expect(go().attributes('disabled')).toBeUndefined()
     await click(w, '.start-form .go')
-    expect(w.find('.running').text()).toContain('查长效')
+    expect(w.find('.running').text()).toContain('看长效稳不稳')
     expect(w.find('.running').text()).toContain('16:00')
     expect(w.find('.running').text()).toContain('还要 4 小时')
     expect(w.find('.start-btn').exists()).toBe(false)
@@ -127,6 +134,8 @@ describe('CalibratePage', () => {
     await settle()
     expect(w.findAll('.units button').map(b => b.text())).toEqual(['3', '4'])
     expect(w.find('.units button.on').exists()).toBe(false) // never picks one for the user
+    expect(w.find('.pick-label').text()).toContain('预计不低于 5.0')
+    expect(w.find('.pick-label').text()).toContain('仍要每小时看血糖')
     await tickAll(w)
     expect(w.find('.start-form .go').attributes('disabled')).toBeDefined()
     await w.findAll('.units button')[0]!.trigger('click')
@@ -194,6 +203,7 @@ describe('CalibratePage', () => {
   it('running: the low button stops the test and says what to do', async () => {
     const { w, repo } = await setup([done({}), running()])
     expect(w.find('.running').text()).toContain('低于 5.0')
+    expect(w.find('.running .rules').text()).toContain('没偏低但觉得不舒服，点「取消这次」')
     expect(w.find('.running .finish').exists()).toBe(false)
     await click(w, '.running .stop-low')
     expect(ui.confirm).not.toHaveBeenCalled() // nothing in the way when low
@@ -246,6 +256,7 @@ describe('CalibratePage', () => {
     const { w, profile, repo } = await setup([done({}), corr(60), corr(30)]) // ISF 2.0
     expect(w.find('.result').text()).toContain('敏感系数约 1.8–2.2（现在 2.5）')
     expect(w.find('.result').text()).toContain('碳水系数还没测完，先保持 12.5')
+    expect(w.find('.result').text()).toContain('试算仍用现在的系数')
     ui.confirm.mockRejectedValueOnce('cancel')
     await click(w, '.result .save')
     expect(profile.params!.isf).toBe(2.5)
@@ -300,6 +311,8 @@ describe('entry points', () => {
     await settle()
     await s.findAll('.van-collapse-item__title').find(t => t.text().startsWith('计算系数'))!.trigger('click')
     await settle()
+    expect(s.find('.calibrate-entry').text()).toContain('专项校准')
+    expect(s.text()).not.toContain('快速校准')
     await s.find('.calibrate-entry').trigger('click')
     await settle()
     expect(router.currentRoute.value.path).toBe('/calibrate')
@@ -309,10 +322,10 @@ describe('entry points', () => {
     await useRecordsStore().loadRecent(NOW)
     const b = mount(Banners, { props: { now: NOW }, global: { plugins: [pinia, Vant] } })
     await settle()
-    expect(b.find('.calib').text()).toContain('快速校准（定量餐）进行中：16:00 之前不要再吃东西、打短效')
+    expect(b.find('.calib').text()).toContain('专项校准（测碳水系数）进行中：16:00 之前不要再吃东西、打短效')
     expect(b.find('.calib a').attributes('href')).toBe('#/calibrate')
     await b.setProps({ now: NOW + 5 * HOUR })
-    expect(b.find('.calib').text()).toContain('快速校准（定量餐）到时间了')
+    expect(b.find('.calib').text()).toContain('专项校准（测碳水系数）到时间了')
   })
   it('no banner without a running test', async () => {
     const { pinia } = await setup([done({})])
@@ -365,6 +378,9 @@ describe('候选系数核对', () => {
     await click(w, '.van-checkbox')
     ui.confirm.mockRejectedValueOnce('cancel')
     await click(w, '.adopt')
+    expect(ui.confirm.mock.lastCall![0].message.split('\n')).toEqual([
+      '碳水系数 12.5 → 12.5', '敏感系数 2.5 → 2', '将新建版本，之后的试算立即按新系数算。历史试算不变。',
+    ])
     expect(profile.params?.isf).toBe(2.5)
     vi.spyOn(repo, 'saveProfile').mockRejectedValueOnce(new Error('disk'))
     await click(w, '.adopt')

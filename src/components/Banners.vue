@@ -18,7 +18,7 @@ const records = useRecordsStore()
 const trial = useTrialStore()
 const meta = ref<Meta | undefined>()
 const busy = ref(false)
-/** 进行中的快速校准：提醒别吃东西、别打针，到时间后提醒去填结果 */
+/** 进行中的专项校准：提醒别吃东西、别打针，到时间后提醒去填结果 */
 const calib = ref<CalibRecord | undefined>()
 
 // 读取失败时按「没备份过、今天没点还没打」处理：提醒照常出现，不会悄悄消失
@@ -29,7 +29,7 @@ onMounted(async () => {
 const calibText = computed(() => {
   const t = calib.value
   if (!t) return ''
-  const name = `快速校准（${KIND_NAME[t.kind]}）`
+  const name = `专项校准（${KIND_NAME[t.kind]}）`
   return props.now >= t.dueAt
     ? `${name}到时间了`
     : `${name}进行中：${untilText(t.dueAt, props.now)} 之前不要${t.kind === 'meal' ? '再' : ''}吃东西、打短效。低于 ${profile.targets.safeLow.toFixed(1)} 时先补糖`

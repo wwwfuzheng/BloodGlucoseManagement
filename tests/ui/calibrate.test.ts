@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   bgHint, blockText, causeText, durationText, guide, KIND_NAME, paramLine, saveLabel, stepStatus, testLine, untilText,
 } from '../../src/ui/calibrate'
-import type { CalibResult, CalibTest } from '../../src/engine/calibrate'
+import type { CalibKind, CalibResult, CalibTest } from '../../src/engine/calibrate'
 import { APP_DEFAULT_TARGETS } from '../../src/engine/params'
 
 const NOW = new Date(2026, 0, 5, 12, 0).getTime(), MIN = 60_000, HOUR = 60 * MIN
@@ -67,13 +67,74 @@ describe('calibrate copy', () => {
   it('causeText', () => {
     for (const c of ['dose', 'meal', 'exercise', 'record', 'user'] as const) expect(causeText(c)).toContain('这次不算')
   })
-  it('names and guides exist for each step, and no guide mentions how much basal to take', () => {
-    for (const k of ['basal', 'meal', 'correction'] as const) {
-      expect(KIND_NAME[k]).toBeTruthy()
-      expect(guide(k, 5, 0).length).toBeGreaterThan(1)
-    }
-    expect(guide('meal', 7, 30).join('')).toContain('打完 30 分钟后吃')
-    expect(guide('meal', 5, 0).join('')).toContain('打完马上吃')
-    expect(guide('correction', 7, 30).join('')).toContain('7 小时')
+  describe('每一步怎么测', () => {
+    const rapid = { hours: 5, bolusHours: 5, mealDelay: 0, targets: T }
+    const regular = { hours: 7, bolusHours: 7, mealDelay: 30, targets: T }
+    const steps = (k: CalibKind, a: Parameters<typeof guide>[1]) => guide(k, a).steps.join('\n')
+
+    it('名字直接说出测什么', () => {
+      expect(KIND_NAME).toEqual({ basal: '看长效稳不稳', meal: '测碳水系数', correction: '测敏感系数' })
+      expect(blockText({ code: 'needBasal' }, NOW)).toBe('先做完第 1 步「看长效稳不稳」并通过')
+    })
+    it('都有带钟点的例子、怎么算结果、什么时候停', () => {
+      expect(steps('basal', { ...rapid, hours: 4 })).toContain('8:00 开始，12:00 回来')
+      expect(steps('meal', rapid)).toContain('12:00 开始，17:00 回来')
+      expect(steps('meal', regular)).toContain('14:00 开始，21:00 回来')
+      expect(steps('correction', rapid)).toContain('14:00 开始，19:00 回来')
+      expect(steps('meal', { ...rapid, hours: 5.5, bolusHours: 5.5 })).toContain('12:30 开始，18:00 回来')
+      for (const k of ['basal', 'meal', 'correction'] as const) {
+        const g = guide(k, rapid)
+        expect(g.steps.length, k).toBeGreaterThanOrEqual(4)
+        expect(g.result, k).toMatch(/测 [12] 次/)
+      }
+    })
+    it('偏低才去补糖；没偏低但不舒服或一直往高走是取消，不会叫人吃糖', () => {
+      for (const k of ['basal', 'meal', 'correction'] as const) {
+        const { stop } = guide(k, rapid)
+        const sugar = stop.filter(s => s.includes('偏低了，停止并补糖')), cancel = stop.filter(s => s.includes('取消这次'))
+        expect(sugar, k).toHaveLength(1)
+        expect(sugar[0], k).toContain('低于 5.0')
+        expect(sugar[0], k).not.toContain('不舒服')
+        expect(cancel, k).toHaveLength(1)
+        expect(cancel[0], k).toContain('不舒服')
+        expect(cancel[0], k).toContain('高于 13.9')
+        expect(cancel[0], k).not.toMatch(/补糖|快糖/)
+      }
+    })
+    it('测碳水系数的例子不会要人天没亮就打针，也不会排到 23:00 以后', () => {
+      expect(steps('meal', rapid)).toContain('早饭那一针要在 7:00 以前打')
+      expect(steps('meal', regular)).toContain('早饭那一针要在 7:00 以前打')
+      const long = steps('meal', { ...rapid, hours: 10, bolusHours: 10 })
+      expect(long).toContain('13:00 开始，23:00 回来')
+      expect(long).not.toContain('早饭那一针')
+    })
+    it('开始条件写全：没吃东西、上一针过了多久、血糖范围跟着设置走', () => {
+      for (const k of ['basal', 'meal', 'correction'] as const) {
+        expect(steps(k, rapid), k).toContain('3 小时没吃东西')
+        expect(steps(k, rapid), k).toContain('上一针短效已过 5 小时')
+        expect(steps(k, rapid), k).toContain('24 小时内没有低血糖')
+        expect(steps(k, regular), k).toContain('上一针短效已过 7 小时')
+      }
+      expect(steps('basal', rapid)).toContain('6.5–10.0')
+      expect(steps('meal', { ...rapid, targets: { ...T, safeLow: 5.5 } })).toContain('7.0–10.0')
+      expect(steps('correction', rapid)).toContain('11.0–16.0')
+    })
+    it('测碳水系数：打完什么时候吃按短效种类，并提醒不是食物重量', () => {
+      expect(steps('meal', rapid)).toContain('然后马上吃')
+      expect(steps('meal', regular)).toContain('等 30 分钟再吃')
+      expect(steps('meal', rapid)).toContain('不是食物的重量')
+    })
+    it('测敏感系数：最晚几点开始按时长算，例子不会超过 23:00', () => {
+      expect(steps('correction', rapid)).toContain('最晚 18:00 开始')
+      expect(steps('correction', regular)).toContain('最晚 16:00 开始')
+      expect(steps('correction', { ...rapid, hours: 10, bolusHours: 10 })).toContain('13:00 开始，23:00 回来')
+      expect(steps('correction', rapid)).toContain('不要为了测试故意吃多')
+    })
+    it('长效那一步不提该打多少，没通过先找医生', () => {
+      const g = guide('basal', { ...rapid, hours: 4 })
+      expect(g.steps.join('') + g.result).not.toMatch(/加量|减量|\d+ 单位/)
+      expect(g.result).toContain('比如开始是 8.0，中间一直在 6.9–9.1')
+      expect(g.result).toContain('找医生')
+    })
   })
 })

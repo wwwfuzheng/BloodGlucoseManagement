@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest'
-import { BUILTIN_FOODS, mealFromItems } from '../../src/data/foods'
+import {
+  addPortion, BUILTIN_FOODS, byGrams, byPortions, mealFromItems, mealItemText, pickedFromMeal,
+} from '../../src/data/foods'
+import type { Food } from '../../src/data/schema'
 
 describe('foods', () => {
   it('builtin food library is sane', () => {
@@ -273,5 +276,80 @@ describe('foods', () => {
       expect(f.rich, id).toBeUndefined()
       expect(f.absorptionMin, id).toBe(270)
     }
+  })
+})
+
+describe('按克重填写', () => {
+  const get = (id: string) => BUILTIN_FOODS.find(f => f.id === id)!
+  const plain: Food = { id: 'p', name: '自己加的', unit: '个', portionDesc: '每个', carbsPerPortion: 20, absorptionMin: 180, builtin: false }
+
+  it('200 克米饭按每份 150 克换算，克数跟着记进这一餐', () => {
+    const m = mealFromItems([byGrams(get('rice'), 200)])
+    expect(m.totalCarbs).toBe(51.9)
+    expect(m.items[0]).toMatchObject({ foodId: 'rice', name: '米饭', grams: 200, carbs: 51.9 })
+    expect(mealFromItems([{ food: get('rice'), portions: 1 }]).items[0]).not.toHaveProperty('grams')
+  })
+  it('克重和份数可以混在一餐里', () => {
+    expect(mealFromItems([byGrams(get('rice'), 150), { food: get('mantou'), portions: 1 }]).totalCarbs).toBe(85.9)
+  })
+  it('0 克等于没吃', () => {
+    expect(byGrams(get('rice'), 0)).toMatchObject({ portions: 0, grams: 0 })
+  })
+  it('切回按份时保留一位小数并去掉克数', () => {
+    expect(byPortions(get('rice'), 200 / 150)).toEqual({ food: get('rice'), portions: 1.3 })
+  })
+  it('再加一份：按份的加 1，按克的加一份的克数', () => {
+    expect(addPortion({ food: get('rice'), portions: 1 })).toEqual({ food: get('rice'), portions: 2 })
+    expect(addPortion(byGrams(get('rice'), 100))).toMatchObject({ grams: 250, portions: 250 / 150 })
+  })
+  it('记录再打开时还是按克；食物没有每份克数时退回份数', () => {
+    const items = mealFromItems([byGrams(get('rice'), 200), { food: get('mantou'), portions: 1 }]).items
+    expect(pickedFromMeal(items, BUILTIN_FOODS)).toEqual([byGrams(get('rice'), 200), { food: get('mantou'), portions: 1 }])
+    const weighed = mealFromItems([byGrams({ ...plain, gramsPerPortion: 80 }, 120)]).items
+    expect(pickedFromMeal(weighed, [plain])).toEqual([{ food: plain, portions: 1.5 }])
+  })
+  it('有找不到的食物，或没选过食物时，不能按食物打开', () => {
+    expect(pickedFromMeal([{ foodId: 'gone', name: '旧食物', portions: 1, carbs: 10 }], BUILTIN_FOODS)).toBeUndefined()
+    expect(pickedFromMeal([{ name: '手动记录', portions: 1, carbs: 10 }], BUILTIN_FOODS)).toBeUndefined()
+    expect(pickedFromMeal([], BUILTIN_FOODS)).toBeUndefined()
+  })
+  it('记录里写出克重', () => {
+    expect(mealItemText({ name: '米饭', portions: 1.33, carbs: 51.9, grams: 200 })).toBe('米饭 200 克')
+    expect(mealItemText({ name: '米饭', portions: 1, carbs: 38.9 })).toBe('米饭')
+  })
+  it('内置食物都有每份克数，和份量说明、出处一致', () => {
+    for (const f of BUILTIN_FOODS) {
+      expect(f.gramsPerPortion, f.id).toBeGreaterThan(0)
+      expect(f.portionDesc, f.id).toMatch(new RegExp(`(^|\\D)${f.gramsPerPortion} 克`))
+      const cited = f.source!.match(/份量按 ([\d.]+) (?:g|mL)/)
+      if (cited) expect(f.gramsPerPortion, f.id).toBe(Number(cited[1]))
+      // 碳水不可能比食物本身还重
+      expect(f.carbsPerPortion, f.id).toBeLessThanOrEqual(f.gramsPerPortion!)
+    }
+  })
+  it('生熟、带骨、带皮会填错的食物都写明称的是什么', () => {
+    for (const id of ['noodles', 'dried-noodles']) {
+      expect(get(id).weighNote, id).toContain('没煮的')
+      expect(get(id).weighNote, id).toContain('别直接填')
+    }
+    expect(get('oatmeal').weighNote).toContain('干')
+    expect(get('instant-noodles').weighNote).toContain('没泡')
+    expect(get('rice').weighNote).toContain('煮熟')
+    expect(get('corn').weighNote).toContain('不算棒子')
+    expect(get('corn-ribs-soup').weighNote).toContain('不算玉米棒子') // 出处只算了玉米粒
+    expect(get('jiaozi-pork-cabbage').weighNote).toContain('没写明是煮前还是煮后')
+    expect(get('strawberry').weighNote).toBe('填去蒂后的重量')
+    expect(get('sugar-water').weighNote).toContain('不算水')
+    for (const f of BUILTIN_FOODS) {
+      if (/可食部|去皮|去壳/.test(f.portionDesc)) expect(f.weighNote, f.id).toMatch(/去皮|去核|去壳|去蒂|能吃的|不算棒子/)
+      if (/带骨/.test(f.portionDesc)) expect(f.weighNote, f.id).toContain('连骨头')
+      if (/鱼骨/.test(f.portionDesc)) expect(f.weighNote, f.id).toContain('不算骨头')
+      if (/汤/.test(f.portionDesc) && f.category === '菜') expect(f.weighNote, f.id).toContain('连汤')
+      if (f.category === '菜') expect(f.weighNote, f.id).toMatch(/做好|去皮|去壳/)
+    }
+  })
+  it('生重和做好后都写了的菜，用做好后的重量', () => {
+    expect(['sweet-sour-ribs', 'cola-chicken-wings', 'ribs-potato-stew', 'corn-ribs-soup'].map(id => get(id).gramsPerPortion))
+      .toEqual([130, 130, 240, 300])
   })
 })

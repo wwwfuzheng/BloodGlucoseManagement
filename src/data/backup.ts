@@ -42,7 +42,7 @@ export function parseBackup(text: string): BackupFile {
   const d = o.data
   if (typeof d !== 'object' || d === null || Array.isArray(d)) throw invalid()
   for (const k of DATA_ARRAYS) if (!Array.isArray((d as Record<string, unknown>)[k])) throw invalid()
-  // 第 1 版备份没有运动，第 1、2 版没有快速校准
+  // 第 1 版备份没有运动，第 1、2 版没有专项校准
   for (const k of ['exercises', 'calibTests']) {
     const rows = (d as Record<string, unknown>)[k]
     if (rows !== undefined && !Array.isArray(rows)) throw invalid()

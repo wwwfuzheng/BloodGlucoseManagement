@@ -6,7 +6,7 @@ import { durationMin } from './insulinCurve'
 import { predict, type PredictInput } from './predict'
 
 /**
- * 快速校准：分开测，一次只测一个数（docs/superpowers/specs/2026-12-22-quick-calibration-design.md）。
+ * 专项校准：分开测，一次只测一个数（docs/superpowers/specs/2026-12-22-quick-calibration-design.md）。
  * 查长效（不吃不打）→ 定量餐（碳水系数）→ 单独纠正（敏感系数）。
  */
 export type CalibKind = 'basal' | 'meal' | 'correction'

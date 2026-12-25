@@ -14,7 +14,7 @@ import PageHeader from '../components/ui/PageHeader.vue'
 import EmptyState from '../components/ui/EmptyState.vue'
 import ActionIcon from '../components/ui/ActionIcon.vue'
 import EatForm, { type EatValue } from '../components/EatForm.vue'
-import type { Food } from '../data/schema'
+import { mealItemText, pickedFromMeal, type PickedFood } from '../data/foods'
 import { daySummary, type SummaryItem } from '../ui/daySummary'
 import { shortInsulinName } from '../ui/insulinLabel'
 import { buildOccasions, type Occasion, type Single } from '../ui/occasions'
@@ -144,8 +144,8 @@ const singleRow = (s: Single): Row => ({ kind: s.type, time: s.time, id: s.rec.i
 const TREND_LABEL: Record<string, string> = { upFast: '快升', up: '上升', flat: '平稳', down: '下降', downFast: '快降' }
 const doseText = (d: DoseRecord) => `${INSULINS[d.insulinId] ? shortInsulinName(INSULINS[d.insulinId]) : d.insulinId} ${d.units} 单位`
 const mealText = (m: MealRecord) => {
-  const names = m.items.map(i => i.name).join('、')
-  return `${m.totalCarbs} 克${names ? `（${names}）` : ''}`
+  const names = m.items.map(mealItemText).join('、')
+  return `${m.totalCarbs} 克碳水${names ? `（${names}）` : ''}`
 }
 const exerciseText = (e: ExerciseRecord) => `${EXERCISE_LABEL[e.kind]} ${e.durationMin} 分钟`
 const bgText2 = (b: BgReading) => `${b.value.toFixed(1)} mmol/L${b.trend ? ' ' + (TREND_LABEL[b.trend] ?? '') : ''}`
@@ -180,7 +180,7 @@ function label(r: Row): string {
   const hm = formatHHmm(r.time)
   if (r.kind === 'dose') return `${hm} ${(INSULINS[r.rec.insulinId] ? shortInsulinName(INSULINS[r.rec.insulinId]) : r.rec.insulinId)} ${r.rec.units} 单位`
   if (r.kind === 'meal') {
-    const names = r.rec.items.map(i => i.name).join('、')
+    const names = r.rec.items.map(mealItemText).join('、')
     return `${hm} ${r.rec.totalCarbs} 克碳水${names ? `（${names}）` : ''}`
   }
   if (r.kind === 'exercise') return `${hm} ${exerciseText(r.rec)}`
@@ -196,7 +196,7 @@ const insulinId = ref<InsulinId>('aspart')
 const unitsText = ref('')
 const eatValue = ref<EatValue | undefined>()
 const eatKey = ref(0) // 每次打开表单重建 EatForm
-const eatInitial = ref<{ items: { food: Food; portions: number }[] } | { grams: number } | undefined>()
+const eatInitial = ref<{ items: PickedFood[] } | { grams: number } | undefined>()
 const bgText = ref('')
 const exKind = ref<ExerciseRecord['kind']>('walk')
 const durationText = ref('30')
@@ -240,11 +240,8 @@ function openEdit(r: Row) {
   timeText.value = toLocalInput(r.time)
   if (r.kind === 'dose') { insulinId.value = r.rec.insulinId; unitsText.value = String(r.rec.units) }
   else if (r.kind === 'meal') {
-    const all = profile.allFoods
-    const picked = r.rec.items.map(i => ({ food: all.find(f => f.id === i.foodId), portions: i.portions }))
-    if (picked.length > 0 && r.rec.items.every(i => i.foodId) && picked.every(p => p.food)) {
-      eatInitial.value = { items: picked as { food: Food; portions: number }[] }
-    } else eatInitial.value = { grams: r.rec.totalCarbs }
+    const picked = pickedFromMeal(r.rec.items, profile.allFoods)
+    eatInitial.value = picked ? { items: picked } : { grams: r.rec.totalCarbs }
   }
   else if (r.kind === 'exercise') { exKind.value = r.rec.kind; durationText.value = String(r.rec.durationMin) }
   else bgText.value = String(r.rec.value)
@@ -281,7 +278,7 @@ async function save() {
       else await records.addDose({ time, insulinId: insulinId.value, units, role, source: 'manual' }, now)
     } else if (kind.value === 'meal') {
       const v = eatValue.value
-      if (!v) { formError.value = '请填写碳水克数或选择食物'; showFailToast(formError.value); return }
+      if (!v) { formError.value = '请选择食物，或直接填碳水克数'; showFailToast(formError.value); return }
       if (e?.kind === 'meal') {
         // 以克数打开：保留原来的吸收时间；克数没改时连明细一起保留
         // 只按保存时表单所处的模式判断（克数模式发出的是单条「手动记录」），不看打开时的模式

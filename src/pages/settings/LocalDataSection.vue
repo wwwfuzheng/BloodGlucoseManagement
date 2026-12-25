@@ -9,7 +9,7 @@ defineEmits<{ backup: [] }>()
 const router = useRouter()
 const local = useLocalDataStore()
 const begin = useDataDialogs()
-const history = '打针、饮食、运动、血糖、试算和复盘、快速校准测试、观察中的候选系数、导入的血糖仪读数及长效提醒状态'
+const history = '打针、饮食、运动、血糖、试算和复盘、专项校准测试、观察中的候选系数、导入的血糖仪读数及长效提醒状态'
 const settings = '个人设置、所有系数版本和自定义食物'
 const warning = '清理后，预测无法计入近期打针、饮食和运动，可能不准确。请先补记近期情况。'
 

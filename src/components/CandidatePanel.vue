@@ -48,7 +48,7 @@ async function adopt() {
   try {
     await showConfirmDialog({
       title: '确认启用候选系数',
-      message: `碳水系数 ${current.icr} → ${c.icr}\\n敏感系数 ${current.isf} → ${c.isf}\\n将新建版本，之后的试算立即按新系数算。历史试算不变。`,
+      message: `碳水系数 ${current.icr} → ${c.icr}\n敏感系数 ${current.isf} → ${c.isf}\n将新建版本，之后的试算立即按新系数算。历史试算不变。`,
       confirmButtonText: '确认启用',
     })
   } catch { return }
@@ -88,7 +88,7 @@ async function adopt() {
     <template v-else>
       <h2>候选系数</h2>
       <p>日常复盘只做核对，不会改系数。和医生商量后，可用专项测试结果建立候选，再用之后的日常试算对照。</p>
-      <router-link to="/calibrate">查看快速校准</router-link>
+      <router-link to="/calibrate">查看专项校准</router-link>
     </template>
   </section>
 </template>

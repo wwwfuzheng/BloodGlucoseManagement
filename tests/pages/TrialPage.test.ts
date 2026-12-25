@@ -6,6 +6,7 @@ import Vant from 'vant'
 import { setRepository, useRepository } from '../../src/data/repo'
 import { useProfileStore } from '../../src/stores/profile'
 import { useRecordsStore } from '../../src/stores/records'
+import { BUILTIN_FOODS } from '../../src/data/foods'
 import { useTrialStore } from '../../src/stores/trial'
 import TrialPage from '../../src/pages/TrialPage.vue'
 import { freshRepo } from '../helpers'
@@ -47,7 +48,7 @@ async function fillBg(w: Awaited<ReturnType<typeof setup>>['wrapper'], v: string
 }
 async function fillCarbs(w: Awaited<ReturnType<typeof setup>>['wrapper'], v: string) {
   const grams = () => w.findAll('input').find(i => i.attributes('placeholder') === '克，可不填')
-  if (!grams()) { await w.findAll('.seg button').find(b => b.text() === '填克数')!.trigger('click'); await flushPromises() }
+  if (!grams()) { await w.find('.to-grams').trigger('click'); await flushPromises() }
   const input = grams()!
   await input.setValue(v)
   await flushPromises()
@@ -91,7 +92,6 @@ describe('TrialPage', () => {
     await fillBg(wrapper, '7')
     const trial = useTrialStore()
     trial.form = { ...trial.form, units: 5 }
-    await btn(wrapper, '选食物')!.trigger('click')
     await wrapper.find('input[type="search"]').setValue('猪肉包子')
     await wrapper.find('.match').trigger('click')
     await flushPromises()
@@ -109,7 +109,6 @@ describe('TrialPage', () => {
   it('shows the slow-meal cue only when a rich item makes the meal slow', async () => {
     const { wrapper } = await setup()
     await fillBg(wrapper, '7')
-    await btn(wrapper, '选食物')!.trigger('click')
     const search = wrapper.find('input[type="search"]')
     await search.setValue('米饭')
     await wrapper.findAll('.match').find(b => b.text().startsWith('米饭'))!.trigger('click')
@@ -124,7 +123,6 @@ describe('TrialPage', () => {
   it('a rich food turned down to 0 portions stays in the list but no longer slows the meal', async () => {
     const { wrapper } = await setup()
     await fillBg(wrapper, '7')
-    await btn(wrapper, '选食物')!.trigger('click')
     await wrapper.find('input[type="search"]').setValue('红烧肉')
     await wrapper.findAll('.match').find(b => b.text().startsWith('红烧肉'))!.trigger('click')
     await flushPromises()
@@ -494,7 +492,7 @@ describe('TrialPage', () => {
       await flushPromises()
       expect(trial.form.carbs).toBeUndefined()
       expect(trial.suggestedCarbs).toBeUndefined()
-      // 没切到填克数，也没填克数
+      // 没切到直接填碳水，也没填克数
       expect(wrapper.findAll('input').find(i => i.attributes('placeholder') === '克，可不填')).toBeUndefined()
       expect(dialog.show).not.toHaveBeenCalled()
       expect(await useRepository().listTrials()).toHaveLength(0)
@@ -543,11 +541,36 @@ describe('TrialPage', () => {
       expect(useTrialStore().form.exercise).toEqual({ kind: 'elliptical', durationMin: 30, offsetMin: 0 })
     })
 
-    it('the meal block opens on 选食物', async () => {
+    it('准备吃什么先选食物，直接填碳水克数只是一行小字，切换时清掉另一种填法', async () => {
       const { wrapper } = await setup()
-      const seg = wrapper.findAll('.seg button').find(b => b.text() === '选食物')!
-      expect(seg.classes()).toContain('on')
-      expect(wrapper.findAll('input').find(i => i.attributes('placeholder') === '克，可不填')).toBeUndefined()
+      await fillBg(wrapper, '7')
+      const trial = useTrialStore()
+      const carbs = () => wrapper.findAll('input').find(i => i.attributes('placeholder') === '克，可不填')
+      expect(carbs()).toBeUndefined()
+      expect(wrapper.findAll('.meal .seg')).toHaveLength(0)
+      expect(wrapper.find('.to-grams').text()).toBe('知道碳水克数？直接填')
+      trial.mealItems = [{ food: BUILTIN_FOODS.find(f => f.id === 'rice')!, portions: 1 }]
+      await wrapper.find('.to-grams').trigger('click')
+      expect(trial.mealItems).toEqual([])
+      expect(wrapper.text()).toContain('不要填食物总重量')
+      await carbs()!.setValue('43')
+      expect(trial.effectiveForm.carbs).toBe(43)
+      expect(wrapper.find('.to-food').text()).toBe('改回选食物')
+      await wrapper.find('.to-food').trigger('click')
+      expect(trial.effectiveForm.carbs).toBeUndefined()
+      expect(carbs()).toBeUndefined()
+      expect(wrapper.find('.to-grams').exists()).toBe(true)
+    })
+
+    it('按克重选的食物，核对时写出碳水克数', async () => {
+      const { wrapper } = await setup()
+      await fillBg(wrapper, '7')
+      await wrapper.find('input[type="search"]').setValue('米饭')
+      await wrapper.findAll('.match').find(b => b.text().startsWith('米饭'))!.trigger('click')
+      await wrapper.findAll('.picked .unit-toggle button').find(b => b.text() === '克')!.trigger('click')
+      await wrapper.find('.picked .f-grams').setValue('200')
+      expect(wrapper.text()).toContain('约 51.9 克碳水')
+      expect(useTrialStore().effectiveForm.carbs).toBe(51.9)
     })
 
     it('duration presets, offsets and an emptied stepper never put NaN into the store', async () => {
@@ -940,7 +963,7 @@ describe('TrialPage', () => {
     it('grams in the low sheet are saved as 60-minute absorption', async () => {
       const { wrapper } = await setup()
       await openSheet(wrapper)
-      await wrapper.findAll('.seg button').filter(b => b.text() === '填克数').at(-1)!.trigger('click')
+      await wrapper.find('.low-sheet .to-grams').trigger('click')
       await wrapper.find('.low-sheet .f-carbs').setValue('15')
       await exact(wrapper, '记录')!.trigger('click')
       await vi.waitFor(async () => expect(await useRepository().listMeals(0, NOW + 1e9)).toHaveLength(1), { timeout: 5000 })
@@ -1006,7 +1029,7 @@ describe('手机试算核对', () => {
     await fillCarbs(w, '43')
     await fillBg(w, '3.5')
     expect(w.find('.dose-row').exists()).toBe(false)
-    expect(w.text()).not.toContain('填克数')
+    expect(w.find('.to-grams').exists()).toBe(false)
     expect(w.get('[role=alert]').text()).toContain('当前低血糖')
     await fillBg(w, '7')
     expect(w.find('.dose-row').exists()).toBe(true)

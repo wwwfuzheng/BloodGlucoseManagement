@@ -23,6 +23,7 @@ const cgm = useCgmStore()
 
 const now = ref(Date.now())
 const history = ref(false)
+const wide = ref(false) // 看过去 12 小时；不记住，每次打开都把宽度留给预测
 const revision = ref(0)
 function refreshComparison() {
   now.value = Date.now()
@@ -72,6 +73,10 @@ onUnmounted(() => {
   document.removeEventListener('visibilitychange', onVisible)
 })
 
+const futureMin = computed(() => {
+  const id = profile.profile?.bolusInsulinId
+  return id && profile.catalog[id].family === 'regular' ? TIMELINE.futureRegularMin : TIMELINE.futureMin
+})
 const timeline = computed(() => {
   const p = profile.profile
   const params = profile.params
@@ -83,15 +88,16 @@ const timeline = computed(() => {
     catalog: profile.catalog,
     doses: records.history.doses, meals: records.history.meals, exercises: records.history.exercises,
     exerciseScale: profile.exerciseScale,
-    cgm: cgm.points,
+    cgm: cgm.points, futureMin: futureMin.value,
     basalHabit: p.basalHabit, basalDismissedOn: basalDismissedOn.value,
   })
 })
 const current = computed(() => timeline.value?.current)
 const stats = computed(() => timeline.value?.stats)
 const cgmStats = computed(() => timeline.value?.cgmStats)
-const from = computed(() => now.value - TIMELINE.pastMin * MIN)
-const to = computed(() => now.value + TIMELINE.futureMin * MIN)
+const from = computed(() => now.value - (wide.value ? TIMELINE.pastMin : TIMELINE.recentMin) * MIN)
+const to = computed(() => now.value + futureMin.value * MIN)
+const insulinSeries = computed(() => timeline.value?.insulinSeries.filter(r => r.t >= from.value) ?? [])
 const exerciseSpans = computed(() => records.exercises
   .filter(e => e.time + e.durationMin * MIN >= from.value && e.time <= to.value)
   .map(e => ({ from: e.time, to: e.time + e.durationMin * MIN, label: EXERCISE_LABEL[e.kind] })))
@@ -189,7 +195,8 @@ const activeTab = computed(() => chartTab.value ?? (current.value ? 'bg' : 'insu
           />
           <div v-else class="empty">还没有可推算的血糖</div>
         </template>
-        <InsulinChart v-else :series="timeline.insulinSeries" :now="now" />
+        <InsulinChart v-else :series="insulinSeries" :now="now" />
+        <button v-if="activeTab === 'insulin' || current" type="button" class="text-link range" @click="wide = !wide">{{ wide ? '只看最近 3 小时' : '看过去 12 小时' }}</button>
       </section>
 
       <section v-if="stats || cgmStats" class="card stats">

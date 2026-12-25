@@ -54,11 +54,12 @@ async function finish() {
     <p class="sub">{{ started }}</p>
 
     <template v-if="!due">
-      <p class="left"><strong>{{ untilText(test.dueAt, now) }}</strong> 看结果，还要 {{ durationText(test.dueAt - now) }}</p>
+      <p class="left"><strong>{{ untilText(test.dueAt, now) }}</strong> 回来填血糖，还要 {{ durationText(test.dueAt - now) }}</p>
       <ul class="rules">
         <li v-if="test.kind === 'meal'">只吃这一餐，吃完后不再吃东西、不打短效、不运动。</li>
         <li v-else>到时间前不要吃东西、不要打短效、不要运动。</li>
-        <li>每小时看一次血糖，低于 {{ profile.targets.safeLow.toFixed(1) }} 或觉得不舒服就停。</li>
+        <li>每小时看一次血糖，低于 {{ profile.targets.safeLow.toFixed(1) }} 就点下面的「偏低了，停止并补糖」。</li>
+        <li>没偏低但觉得不舒服，点「取消这次」，按医生教的办法处理。</li>
         <li>应用关着时不会提醒，请自己定个闹钟。</li>
       </ul>
       <van-button class="stop-low" block type="danger" :disabled="calib.busy" @click="stopLow">偏低了，停止并补糖</van-button>

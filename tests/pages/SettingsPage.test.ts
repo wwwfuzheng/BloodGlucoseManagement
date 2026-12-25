@@ -271,6 +271,17 @@ describe('SettingsPage', () => {
     expect(w.text()).toContain('手动设置')
   })
 
+  it('计算系数先说明两个系数的意思，保存后跟着变', async () => {
+    const { w } = await setup()
+    await open(w, '计算系数')
+    expect(w.get('.param-meaning').text()).toContain('1 单位短效大约能抵 12.5 克碳水')
+    await field(w, 'icr').setValue('11')
+    expect(w.get('.param-meaning').text()).toContain('12.5') // 没保存就还是现在用的
+    await click(w, '保存系数')
+    await settle()
+    expect(w.get('.param-meaning').text()).toContain('1 单位短效大约能抵 11 克碳水')
+  })
+
   it('先核对再恢复为新版本，失败时保留当前版本和历史', async () => {
     const { w, profile } = await setup()
     const first = profile.params!
@@ -465,6 +476,31 @@ describe('SettingsPage', () => {
     await click(w, '删除')
     expect(await useRepository().listCustomFoods()).toHaveLength(0)
     expect(profile.customFoods).toHaveLength(0)
+  })
+
+  it('自定义食物的每份克数选填，可改可清空，碳水不能比食物还重', async () => {
+    const { w, profile } = await setup()
+    await open(w, '食物')
+    expect(w.text()).toContain('每份碳水和每份重量要按同一种称法')
+    await field(w, 'food-name').setValue('全麦馒头')
+    await field(w, 'food-unit').setValue('个')
+    await field(w, 'food-carbs').setValue('40')
+    for (const bad of ['30', '0', '-5']) {
+      await field(w, 'food-grams').setValue(bad)
+      ui.fail.mockClear()
+      await click(w, '添加食物')
+      expect(ui.fail, bad).toHaveBeenCalled()
+      expect(profile.customFoods, bad).toHaveLength(0)
+    }
+    await field(w, 'food-grams').setValue('90')
+    await click(w, '添加食物')
+    expect(profile.customFoods[0]).toMatchObject({ name: '全麦馒头', carbsPerPortion: 40, gramsPerPortion: 90 })
+    expect(w.text()).toContain('每个 40 克碳水，重 90 克')
+    await click(w, '编辑')
+    expect((field(w, 'food-grams').element as HTMLInputElement).value).toBe('90')
+    await field(w, 'food-grams').setValue('')
+    await click(w, '保存修改')
+    expect(profile.customFoods[0]!.gramsPerPortion).toBeUndefined()
   })
 
   it('custom foods: very fast tier and the 快速升糖 category', async () => {

@@ -89,6 +89,21 @@ it('午餐反复同向偏离，显示同餐前期样本和核对步骤，旧手�
   await w.setProps({ bg:[{ ...b, time:now }] })
   expect(w.get('.risk').text()).toContain('低血糖')
   expect(w.get('.risk a').attributes('href')).toBe('#/records?at=' + now)
+  expect(w.get('.risk').text()).toContain('近 14 天出现过低血糖')
   expect(w.find('.meal-line.high').exists()).toBe(false)
   expect(w.find('.previous').exists()).toBe(false)
+})
+
+it('低血糖只在 8 天前时，看近 7 天不提醒，看近 14 天写明是近 14 天', async () => {
+  const at = now - 8 * 86_400_000
+  const w = mount(ReviewInsights, {
+    props: { rows: [], now, bg: [{ id: 'low', source: 'manual', value: 3.2, time: at }] },
+    slots: { default: '<p class="mine">系数</p>' }, global: { stubs: { ReviewChart: true } },
+  })
+  expect(w.get('.risk').text()).toContain('近 14 天出现过低血糖')
+  expect(w.get('.risk-note').text()).toBe('近 14 天出现过低血糖，先看最上面的提醒。这段时间不判断三餐变化。')
+  await w.findAll('button').find(b => b.text() === '近 7 天')!.trigger('click')
+  expect(w.find('.risk-note').exists()).toBe(false)
+  expect(w.find('.risk').exists()).toBe(false)
+  expect(w.find('.mine').exists()).toBe(true)
 })

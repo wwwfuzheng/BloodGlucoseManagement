@@ -2,17 +2,18 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { showConfirmDialog, showFailToast, showSuccessToast } from 'vant'
-import { recentTests, testDurationMin, type CalibKind } from '../engine/calibrate'
+import { CALIB, recentTests, testDurationMin, type CalibKind } from '../engine/calibrate'
 import { INSULINS } from '../engine/insulins'
 import { habitEstimate } from '../ui/candidate'
 import { useCalibrateStore } from '../stores/calibrate'
 import { useProfileStore } from '../stores/profile'
 import {
-  BASAL_FAIL_TEXT, blockText, guide, KIND_NAME, KIND_PURPOSE, limitedText, LOW_STOP_TEXT, paramLine,
+  BASAL_FAIL_TEXT, blockText, guide, KIND_NAME, KIND_PURPOSE, limitedText, LOW_STOP_TEXT, OBSERVE_TEXT, paramLine,
   SCATTERED_TEXT, stepStatus, testLine,
 } from '../ui/calibrate'
 import { confirmNearEstimate } from './confirmParams'
 import PageHeader from '../components/ui/PageHeader.vue'
+import CalibGuide from '../components/calibrate/CalibGuide.vue'
 import CalibRunning from '../components/calibrate/CalibRunning.vue'
 import CalibStartForm from '../components/calibrate/CalibStartForm.vue'
 
@@ -62,7 +63,10 @@ const steps = computed(() => {
     const status = stepStatus(kind, r)
     return {
       kind, no: i + 1, status, locked, tests: mine.filter(t => t.kind === kind && t.status !== 'running'),
-      guide: guide(kind, hours(kind), insulin.value.family === 'regular' ? 30 : 0),
+      guide: guide(kind, {
+        hours: hours(kind), bolusHours: hours('meal'), mealDelay: insulin.value.family === 'regular' ? 30 : 0, targets: profile.targets,
+      }),
+      effort: kind === 'basal' ? `${hours(kind)} 小时，测 1 次` : `每次 ${hours(kind)} 小时，测 ${CALIB.needed} 次`,
       canStart: !profile.profile?.candidate && !calib.running && !locked && !status.done && open.value !== kind,
       unusable: kind === 'basal' ? 0 : r.unusable[kind],
     }
@@ -124,7 +128,10 @@ async function restart() {
         <p>当前系数不变。照常试算、复盘就可以，不用额外打针或改变进餐。</p>
         <router-link to="/review?tab=params">查看对照或放弃候选</router-link>
       </section>
-      <p v-else-if="!calib.running" class="intro">开始前先和医生确认是否适合测试。日常只需试算和复盘。请勿为测试额外打针、延迟进餐或刻意升高血糖。</p>
+      <div v-else-if="!calib.running" class="intro">
+        <p>一共三步，用来把碳水系数和敏感系数测准。先做第 1 步，通过后第 2、3 步先做哪个都行，一次只做一项。顺利的话 3–5 天做完，测完也不会马上改系数。</p>
+        <p><strong>开始前先和医生确认适不适合你。</strong>测试要空着肚子等几小时，或者单独打一针，没商量好就不要做，也不要为了测试故意升高血糖。平时照常试算和复盘就够了。</p>
+      </div>
 
       <section v-for="s in steps" :key="s.kind" class="card step" :class="`step-${s.kind}`">
         <div class="head">
@@ -138,12 +145,18 @@ async function restart() {
         <p v-if="s.kind === 'basal' && result.basal === 'fail'" class="note">{{ BASAL_FAIL_TEXT }}</p>
         <p v-if="s.locked" class="note">{{ blockText({ code: 'needBasal' }, now) }}</p>
         <template v-if="open === s.kind && !calib.running">
-          <ol class="guide"><li v-for="g in s.guide" :key="g">{{ g }}</li></ol>
+          <CalibGuide :guide="s.guide" />
           <CalibStartForm :kind="s.kind" :now="now" @close="open = undefined" />
         </template>
-        <van-button v-else-if="s.canStart" class="start-btn" block plain type="primary" @click="start(s.kind)">
-          {{ s.tests.length > 0 ? '再测一次' : '怎么测、开始' }}
-        </van-button>
+        <template v-else>
+          <details class="how">
+            <summary>怎么测（{{ s.effort }}）</summary>
+            <CalibGuide :guide="s.guide" />
+          </details>
+          <van-button v-if="s.canStart" class="start-btn" block plain type="primary" @click="start(s.kind)">
+            {{ s.tests.length > 0 ? '再测一次' : '开始测' }}
+          </van-button>
+        </template>
       </section>
 
       <section v-if="showResult" class="card result">
@@ -153,6 +166,7 @@ async function restart() {
         <p v-if="scattered" class="note">{{ SCATTERED_TEXT }}</p>
         <template v-if="result.proposal">
           <p v-if="limitedText(result.proposal)" class="note">{{ limitedText(result.proposal) }}</p>
+          <p v-if="result.proposal.changed && !calib.running && !profile.profile?.candidate">{{ OBSERVE_TEXT }}</p>
           <van-button v-if="result.proposal.changed && !calib.running && !profile.profile?.candidate" class="save" block type="primary" :loading="calib.busy" @click="observe">
             观察候选 · 碳水系数 {{ result.proposal.icr }}、敏感系数 {{ result.proposal.isf }}
           </van-button>
@@ -168,7 +182,9 @@ async function restart() {
 <style scoped>
 h2 { margin: 0; font-size: 17px; font-weight: 600; }
 .back, .low-stop a, .observing a { display: inline-flex; align-items: center; min-height: 44px; color: var(--c-primary-text); text-decoration: none; }
-.intro { margin: 0 0 12px; color: var(--c-text-2); font-size: 17px; }
+.intro { margin: 0 0 14px; color: var(--c-text-2); font-size: 17px; }
+.intro p { margin: 0 0 8px; }
+.intro strong { color: var(--c-text); }
 .error { color: var(--c-hypo-text); }
 .low-stop { background: var(--c-hypo-bg); border: 1px solid var(--c-hypo-border); color: var(--c-hypo-text); box-shadow: none; }
 .low-stop p { margin: 0; }
@@ -184,8 +200,8 @@ h2 { margin: 0; font-size: 17px; font-weight: 600; }
 .purpose { margin: 6px 0 0; font-size: 16px; color: var(--c-text-2); }
 .tests { margin: 8px 0 0; padding: 0; list-style: none; font-size: 16px; font-variant-numeric: tabular-nums; }
 .note { margin: 8px 0 0; font-size: 16px; color: var(--c-high-text); }
-.guide { margin: 10px 0 0; padding-left: 20px; list-style: decimal; font-size: 17px; }
-.guide li { margin: 6px 0; }
+.how { margin-top: 6px; }
+.how summary { min-height: 44px; padding-block: 9px; font-weight: 600; color: var(--c-primary-text); cursor: pointer; }
 .start-btn, .save { min-height: 44px; margin-top: 12px; }
 .save { height: auto; padding: 10px; }
 .result p { margin: 8px 0 0; }

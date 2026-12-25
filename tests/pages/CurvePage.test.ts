@@ -293,11 +293,47 @@ describe('CurvePage', () => {
     })
     expect(useRecordsStore().exercises).toHaveLength(1)
     const props = wrapper.findComponent(CurveChart).props()
-    expect(props.from).toBe(NOW - 720 * MIN)
+    expect(props.from).toBe(NOW - 180 * MIN)
     expect(props.to).toBe(NOW + 360 * MIN)
     // 打针和吃饭隔 10 分钟：合成一个标记
     expect(props.markers).toEqual([{ t: NOW - 40 * MIN, text: '门冬 4 · 吃 45 克' }])
     expect(props.exercises).toEqual([{ from: NOW - 20 * MIN, to: NOW + 10 * MIN, label: '走路' }])
+  })
+
+  it('默认只看过去 3 小时，把宽度留给预测；可以切到过去 12 小时再切回来，两张图一起变', async () => {
+    const { wrapper } = await setup({
+      beforeMount: async () => {
+        await saveBg(NOW - 60 * MIN, 7)
+        await useRepository().saveMeal({ id: newId(), time: NOW - 300 * MIN, items: [], totalCarbs: 45, absorptionMin: 120 })
+      },
+    })
+    const bg = () => wrapper.findComponent(CurveChart).props()
+    const insulin = () => wrapper.findComponent({ name: 'InsulinChart' }).props('series') as { t: number }[]
+    const tab = (text: string) => btnExact(wrapper, text)!.trigger('click')
+    const range = () => wrapper.find('.range')
+    expect(bg()).toMatchObject({ from: NOW - 180 * MIN, to: NOW + 360 * MIN, markers: [] })
+    await tab('胰岛素作用曲线')
+    expect([insulin()[0]!.t, insulin().at(-1)!.t]).toEqual([NOW - 180 * MIN, NOW + 360 * MIN])
+    expect(range().text()).toBe('看过去 12 小时')
+    await range().trigger('click')
+    expect([insulin()[0]!.t, insulin().at(-1)!.t]).toEqual([NOW - 720 * MIN, NOW + 360 * MIN])
+    await tab('推算血糖')
+    expect(bg()).toMatchObject({ from: NOW - 720 * MIN, to: NOW + 360 * MIN })
+    expect(bg().markers).toHaveLength(1)
+    expect(range().text()).toBe('只看最近 3 小时')
+    await range().trigger('click')
+    expect(bg().from).toBe(NOW - 180 * MIN)
+  })
+  it('用常规胰岛素 R 时往后看 8 小时，预测线画到右边', async () => {
+    const { wrapper } = await setup({
+      beforeMount: async () => {
+        await useProfileStore().updateProfile({ bolusInsulinId: 'regular' })
+        await saveBg(NOW - 60 * MIN, 7)
+      },
+    })
+    const props = wrapper.findComponent(CurveChart).props()
+    expect(props.to).toBe(NOW + 480 * MIN)
+    expect(props.segments.at(-1)!.points.at(-1)!.t).toBe(NOW + 480 * MIN)
   })
 
   it('saves a manual reading with time and trend, then recomputes', async () => {

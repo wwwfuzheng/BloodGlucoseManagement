@@ -12,9 +12,40 @@ import { mealAbsorptionMin } from '../engine/carbs'
 
 export const BUILTIN_FOODS: Food[] = foodsJson as Food[]
 
-export function mealFromItems(items: { food: Food; portions: number }[]): { items: MealItem[]; totalCarbs: number; absorptionMin: number } {
-  const mealItems: MealItem[] = items.map(({ food, portions }) => ({
+/** 选好的一种食物。碳水只按 portions 算；grams 只记住用户按克填的数 */
+export interface PickedFood { food: Food; portions: number; grams?: number }
+
+/** 按克重填：换算成份数。食物必须有每份克数 */
+export function byGrams(food: Food, grams: number): PickedFood {
+  return { food, portions: grams / food.gramsPerPortion!, grams }
+}
+/** 改回按份：保留一位小数（和步进器显示的一样） */
+export function byPortions(food: Food, portions: number): PickedFood {
+  return { food, portions: Math.round(portions * 10) / 10 }
+}
+export function addPortion(item: PickedFood): PickedFood {
+  return item.grams !== undefined
+    ? byGrams(item.food, item.grams + item.food.gramsPerPortion!)
+    : { ...item, portions: item.portions + 1 }
+}
+/** 把记录里的明细还原成可编辑的食物；没选过食物，或有食物已经找不到时返回 undefined */
+export function pickedFromMeal(items: MealItem[], foods: Food[]): PickedFood[] | undefined {
+  const out: PickedFood[] = []
+  for (const i of items) {
+    const food = foods.find(f => f.id === i.foodId)
+    if (!food) return undefined
+    out.push(i.grams !== undefined && food.gramsPerPortion ? byGrams(food, i.grams) : { food, portions: i.portions })
+  }
+  return out.length ? out : undefined
+}
+export function mealItemText(i: MealItem): string {
+  return i.grams !== undefined ? `${i.name} ${i.grams} 克` : i.name
+}
+
+export function mealFromItems(items: PickedFood[]): { items: MealItem[]; totalCarbs: number; absorptionMin: number } {
+  const mealItems: MealItem[] = items.map(({ food, portions, grams }) => ({
     foodId: food.id, name: food.name, portions, carbs: Math.round(food.carbsPerPortion * portions * 10) / 10,
+    ...(grams !== undefined ? { grams } : {}),
   }))
   const totalCarbs = Math.round(mealItems.reduce((s, it) => s + it.carbs, 0) * 10) / 10
   const weighted = mealAbsorptionMin(items.map(({ food }, i) => ({ carbs: mealItems[i].carbs, absorptionMin: food.absorptionMin })))

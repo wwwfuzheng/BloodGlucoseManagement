@@ -59,8 +59,8 @@ describe('calibrate store', () => {
     expect(calib.options('meal', 10, 45, NOW)).toEqual([3])
     await calib.start(meal, NOW)
     const [d] = await repo.listDoses(0, NOW + DAY), [m] = await repo.listMeals(0, NOW + DAY)
-    expect(d).toMatchObject({ time: NOW, insulinId: 'aspart', units: 3, role: 'bolus', source: 'manual', note: '快速校准' })
-    expect(m).toMatchObject({ time: NOW, totalCarbs: 45, absorptionMin: 180, items: [{ name: '定量餐', portions: 1, carbs: 45 }] })
+    expect(d).toMatchObject({ time: NOW, insulinId: 'aspart', units: 3, role: 'bolus', source: 'manual', note: '专项校准' })
+    expect(m).toMatchObject({ time: NOW, totalCarbs: 45, absorptionMin: 180, items: [{ name: '专项校准用餐', portions: 1, carbs: 45 }] })
     expect(calib.running).toMatchObject({ dueAt: NOW + 5 * HOUR, units: 3, carbs: 45, doseId: d!.id, mealId: m!.id })
     expect(useRecordsStore().doses.map(x => x.id)).toEqual([d!.id]) // the trial page sees it at once
     const r = await calib.finish({ endBg: 10.6 }, NOW + 6 * HOUR)

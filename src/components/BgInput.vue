@@ -1,21 +1,12 @@
 <script setup lang="ts">
+import { cleanDecimal } from '../ui/decimal'
 import type { BgZone } from '../ui/planSummary'
 
 defineProps<{ modelValue: string; zone?: BgZone; hideLabel?: boolean }>()
 const emit = defineEmits<{ 'update:modelValue': [string] }>()
-/** 只保留数字和第一个小数点；逗号、中文逗号、句号当作小数点（2,5 → 2.5） */
-function clean(raw: string): string {
-  let seen = false
-  return raw.replace(/[,，。]/g, '.').split('').filter(c => {
-    if (c !== '.') return /\d/.test(c)
-    if (seen) return false
-    seen = true
-    return true
-  }).join('')
-}
 function onInput(e: Event) {
   const el = e.target as HTMLInputElement
-  const v = clean(el.value)
+  const v = cleanDecimal(el.value)
   if (el.value !== v) el.value = v
   emit('update:modelValue', v)
 }

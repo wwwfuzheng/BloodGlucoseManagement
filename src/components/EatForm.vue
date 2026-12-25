@@ -1,23 +1,22 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import type { Food, MealItem } from '../data/schema'
-import { mealFromItems } from '../data/foods'
+import { mealFromItems, type PickedFood } from '../data/foods'
 import FoodPicker from './FoodPicker.vue'
 
 export interface EatValue { items: MealItem[]; totalCarbs: number; absorptionMin: number }
-interface Item { food: Food; portions: number }
 
 const props = defineProps<{
   foods: Food[]; quick?: Food[]
   gramsAbsorptionMin?: number // 缺省 180
-  initial?: { items: Item[] } | { grams: number }
+  initial?: { items: PickedFood[] } | { grams: number }
   hideTotal?: boolean // 总克数由外面显示（低血糖弹窗放在固定的底部）
 }>()
 const emit = defineEmits<{ change: [EatValue | undefined] }>()
 
 const init = props.initial
-const mode = ref<'food' | 'grams'>(init && 'grams' in init ? 'grams' : 'food') // 默认选食物；改按克数记的那餐才打开填克数
-const picked = ref<Item[]>(init && 'items' in init ? init.items : [])
+const mode = ref<'food' | 'grams'>(init && 'grams' in init ? 'grams' : 'food') // 默认选食物；改按碳水克数记的那餐才直接打开碳水输入框
+const picked = ref<PickedFood[]>(init && 'items' in init ? init.items : [])
 const gramsText = ref(init && 'grams' in init ? String(init.grams) : '')
 
 const value = computed<EatValue | undefined>(() => {
@@ -35,15 +34,19 @@ watch(value, v => emit('change', v), { immediate: true })
 
 <template>
   <div class="eat-form">
-    <div class="seg">
-      <button type="button" :class="{ on: mode === 'food' }" :aria-pressed="mode === 'food'" @click="mode = 'food'">选食物</button>
-      <button type="button" :class="{ on: mode === 'grams' }" :aria-pressed="mode === 'grams'" @click="mode = 'grams'">填克数</button>
-    </div>
-    <label v-if="mode === 'grams'" class="line">碳水
-      <span class="field"><input v-model="gramsText" class="f-carbs" inputmode="decimal" placeholder="克"><span class="suffix">克</span></span>
-    </label>
+    <template v-if="mode === 'grams'">
+      <label class="line">碳水
+        <span class="field"><input v-model="gramsText" class="f-carbs" inputmode="decimal" placeholder="克"><span class="suffix">克</span></span>
+      </label>
+      <div class="hint">填食物里含的碳水克数，不要填食物总重量。</div>
+      <button type="button" class="text-link to-food" @click="mode = 'food'">改回选食物</button>
+    </template>
     <template v-else>
-      <FoodPicker v-model="picked" :foods="foods" :quick="quick" />
+      <FoodPicker v-model="picked" :foods="foods" :quick="quick">
+        <template #below-search>
+          <button type="button" class="text-link to-grams" @click="mode = 'grams'">知道碳水克数？直接填</button>
+        </template>
+      </FoodPicker>
       <div v-if="value && !hideTotal" class="hint">约 {{ value.totalCarbs }} 克碳水</div>
     </template>
   </div>

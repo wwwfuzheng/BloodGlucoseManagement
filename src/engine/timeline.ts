@@ -12,6 +12,8 @@ const MIN = 60000
 
 export const TIMELINE = {
   anchorWindowMin: 1440, pastMin: 720, futureMin: 360,
+  /** 曲线页默认只看最近 3 小时，把宽度留给预测；常规胰岛素 R 作用更久，往后看 8 小时（和试算页一致） */
+  recentMin: 180, futureRegularMin: 480,
   pairMinGapMin: 30, pairMaxGapMin: 360, staleMin: 240,
 } as const
 
@@ -22,6 +24,7 @@ export interface TimelineInput {
   meals: MealEvent[]; exercises: ExerciseEvent[]; exerciseScale: number
   basalHabit: BasalHabit; basalDismissedOn?: string
   cgm?: CgmPoint[]
+  futureMin?: number            // 往后推多少分钟，缺省 TIMELINE.futureMin
 }
 export interface SegmentNext { time: EpochMs; predicted: number; actual: number; error: number; gapMin: number; labeled: boolean; counted: boolean }
 export interface TimelineSegment { anchor: Anchor; end: EpochMs; points: PredictionPoint[]; next?: SegmentNext }
@@ -35,7 +38,7 @@ export interface Timeline {
 }
 
 export function buildTimeline(input: TimelineInput): Timeline {
-  const { now, params, catalog } = input
+  const { now, params, catalog, futureMin = TIMELINE.futureMin } = input
   const known = input.doses.filter(d => catalog[d.insulinId] !== undefined)
   const bolus = known.filter(d => catalog[d.insulinId].role === 'bolus')
   const recordedBasal = known.filter(d => catalog[d.insulinId].role === 'basal')
@@ -62,7 +65,7 @@ export function buildTimeline(input: TimelineInput): Timeline {
 
   const segments: TimelineSegment[] = anchors.map((anchor, i) => {
     const nextAnchor = anchors[i + 1]
-    const end = nextAnchor ? nextAnchor.time : now + TIMELINE.futureMin * MIN
+    const end = nextAnchor ? nextAnchor.time : now + futureMin * MIN
     const raw = predict({
       now: anchor.time, bg: anchor.value, trend: anchor.trend ?? 'flat', params, catalog, doses: bolus,
       meals: input.meals, basal: { habit: input.basalHabit, doses: basalDoses },
@@ -121,7 +124,7 @@ export function buildTimeline(input: TimelineInput): Timeline {
     : undefined
 
   const insulinSeries = activitySeries(
-    [...bolus, ...basalDoses], catalog, now - TIMELINE.pastMin * MIN, now + TIMELINE.futureMin * MIN, 15,
+    [...bolus, ...basalDoses], catalog, now - TIMELINE.pastMin * MIN, now + futureMin * MIN, 15,
   )
   return { segments, ...(current ? { current } : {}), ...(stats ? { stats } : {}),
     ...(cgmStats.length > 0 ? { cgmStats } : {}), insulinSeries }

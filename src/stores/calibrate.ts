@@ -142,15 +142,15 @@ export const useCalibrateStore = defineStore('calibrate', {
             const carbs = i.carbs ?? NaN
             if (!(carbs >= CALIB.carbsMin && carbs <= CALIB.carbsMax)) throw new Error(`碳水应在 ${CALIB.carbsMin}–${CALIB.carbsMax} 克之间`)
             meal = {
-              id: newId(), time: now + mealDelayMin() * MIN, items: [{ name: '定量餐', portions: 1, carbs }],
-              totalCarbs: carbs, absorptionMin: CALIB.mealAbsorptionMin, note: '快速校准',
+              id: newId(), time: now + mealDelayMin() * MIN, items: [{ name: '专项校准用餐', portions: 1, carbs }],
+              totalCarbs: carbs, absorptionMin: CALIB.mealAbsorptionMin, note: '专项校准',
             }
             test.carbs = carbs
             test.mealId = meal.id
           }
           const units = this.options(i.kind, i.bg, i.carbs, now).find(u => Math.abs(u - (i.units ?? NaN)) < 1e-6)
           if (units === undefined) throw new Error('这个剂量不在可选范围里')
-          dose = { id: newId(), time: now, insulinId: p.bolusInsulinId, units, role: 'bolus', source: 'manual', note: '快速校准' }
+          dose = { id: newId(), time: now, insulinId: p.bolusInsulinId, units, role: 'bolus', source: 'manual', note: '专项校准' }
           test.units = units
           test.doseId = dose.id
         }

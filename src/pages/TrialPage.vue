@@ -397,18 +397,17 @@ const deviation = computed(() => {
       </div>
       <p class="hint">请按自己的计划核对预填值。点 − 或 + 调整，不打针就填 0。</p>
       <template v-if="!isBasal">
-        <div class="row meal"><span class="lbl">准备吃什么 <small>选填</small></span>
-          <div class="seg">
-            <button type="button" :class="{ on: mealMode === 'food' }" :aria-pressed="mealMode === 'food'" @click="setMealMode('food')">选食物</button>
-            <button type="button" :class="{ on: mealMode === 'grams' }" :aria-pressed="mealMode === 'grams'" @click="setMealMode('grams')">填克数</button>
-          </div>
-        </div>
-        <p v-if="mealMode === 'grams'" class="hint">填食物里含的碳水克数，不要填食物总重量。</p>
-        <van-field
-          v-if="mealMode === 'grams'" :model-value="carbsText" type="number" label="碳水" placeholder="克，可不填"
-          input-align="right" @update:model-value="onCarbs"
-        />
-        <FoodPicker v-else v-model="trial.mealItems" :foods="profile.allFoods" :staples="profile.staples" />
+        <div class="row meal"><span class="lbl">准备吃什么 <small>选填</small></span></div>
+        <template v-if="mealMode === 'grams'">
+          <p class="hint">填食物里含的碳水克数，不要填食物总重量。</p>
+          <van-field :model-value="carbsText" type="number" label="碳水" placeholder="克，可不填" input-align="right" @update:model-value="onCarbs" />
+          <button type="button" class="text-link to-food" @click="setMealMode('food')">改回选食物</button>
+        </template>
+        <FoodPicker v-else v-model="trial.mealItems" :foods="profile.allFoods" :staples="profile.staples">
+          <template #below-search>
+            <button type="button" class="text-link to-grams" @click="setMealMode('grams')">知道碳水克数？直接填</button>
+          </template>
+        </FoodPicker>
         <div v-if="mealMode === 'food' && carbsKnown" class="hint">约 {{ effCarbs }} 克碳水</div>
         <div v-if="slowCue" class="slow-cue">{{ slowCue }}</div>
         <div class="row"><span class="lbl">吃饭时间</span>

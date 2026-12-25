@@ -4,7 +4,7 @@ import { setRepository, useRepository } from '../../src/data/repo'
 import { useProfileStore } from '../../src/stores/profile'
 import { useRecordsStore } from '../../src/stores/records'
 import { useTrialStore } from '../../src/stores/trial'
-import { BUILTIN_FOODS } from '../../src/data/foods'
+import { BUILTIN_FOODS, byGrams } from '../../src/data/foods'
 import { bolusIob } from '../../src/engine/insulinCurve'
 import { INSULINS } from '../../src/engine/insulins'
 import { formatHHmm } from '../../src/engine/time'
@@ -139,6 +139,16 @@ describe('trial store', () => {
     expect(meal.items[0]).toMatchObject({ foodId: 'rice', portions: 1.5 })
     expect((await useRepository().getTrial(id))!.mealId).toBe(meal.id)
     expect(trial.mealItems).toHaveLength(0)
+  })
+
+  it('按克重填的食物：碳水按克算，确认后餐记录里留着克数', async () => {
+    trial.mealItems = [byGrams(BUILTIN_FOODS.find(f => f.id === 'rice')!, 200)]
+    trial.form = { ...trial.form, bg: 7, units: 4 }
+    expect(trial.effectiveForm.carbs).toBe(51.9)
+    await trial.confirm(NOW)
+    const meal = (await useRepository().listMeals(0, Infinity))[0]!
+    expect(meal.totalCarbs).toBe(51.9)
+    expect(meal.items).toMatchObject([{ foodId: 'rice', grams: 200, carbs: 51.9 }])
   })
 
   it('a food set to 0 portions counts as not eaten: no slow-meal effect, not recorded', async () => {

@@ -38,7 +38,7 @@ const next = computed(() => {
     title: '作用末期多次偏离预计', action: report.value.signals.join(' '), check: true,
   }
   if (store.profile?.candidate) return {
-    title: '正在观察候选系数', action: '照常试算和复盘。下方可查看对照，试算仍用现有系数。',
+    title: '正在观察候选系数', action: '照常试算和复盘。上面可查看对照，试算仍用现有系数。',
   }
   if (props.readyId) return { title: '已有实测可以核对', action: '看一下测量时间和原计划，确认后就能完成复盘。' }
   if (meals.value.every(m => m.status === 'few')) return {
@@ -82,106 +82,111 @@ function direction(mean: number) {
 </script>
 
 <template>
-  <section v-if="report && store.profile && facts" class="card insights">
-    <h2 class="section-title">原来的预测准吗？</h2>
-    <div class="seg" role="group" aria-label="按试算日期查看">
-      <button v-for="n in REVIEW_WINDOWS" :key="n" type="button" :class="{ on: days === n }"
-        :aria-pressed="days === n" @click="days = n">近 {{ n }} 天</button>
-    </div>
-    <div v-if="hasLow" class="next-step risk" role="status">
-      <strong>出现过低血糖，请先和医生核对</strong>
+  <!-- 低血糖提醒永远在最前，其次是插槽里的系数，最后才是统计 -->
+  <div v-if="report && store.profile && facts" class="insights">
+    <section v-if="hasLow" class="card risk" role="status">
+      <strong>近 {{ days }} 天出现过低血糖，请先和医生核对</strong>
       <p v-if="facts.lastLowAt !== undefined">有 {{ facts.lowCount }} 条实测低于当前或试算时的低血糖线，最近一次是 {{ localDateKey(facts.lastLowAt).slice(5) }} {{ formatHHmm(facts.lastLowAt) }}。未复盘的实测也会检查。</p>
       <p v-if="report.low">现用系数下有 {{ report.low }} 次复盘出现低血糖，其中 {{ report.excludedLow }} 次有干扰。</p>
       <p v-if="report.missed">有 {{ report.missed }} 次，原预测到当时还没提示低血糖。</p>
       <p v-if="report.otherLow">其他系数或针型下有 {{ report.otherLow }} 次复盘出现低血糖。</p>
       <p>本期暂停三餐趋势判断，不能只看平均误差。</p>
       <a :href="facts.lastLowAt !== undefined ? '#/records?at=' + facts.lastLowAt : '#/records'">去记录核对实测</a>
-    </div>
-    <div v-else class="next-step" :class="{ hint: next.check }" role="status">
-      <strong>{{ next.title }}</strong>
-      <p>{{ next.action }}</p>
-      <a v-if="next.check" href="#/records">去核对原记录</a>
-      <a v-else-if="readyId" :href="'#/review?trial=' + encodeURIComponent(readyId)">去核对已记的血糖</a>
-      <a v-else-if="pendingId" :href="'#/review?trial=' + encodeURIComponent(pendingId)">去填复盘</a>
-    </div>
-
-    <p class="scope">现用系数 · {{ INSULINS[store.profile.bolusInsulinId].name }}</p>
-    <div class="counts">
-      <div><strong>{{ facts.trials }} 次</strong>试算</div>
-      <div><strong>{{ report.total }} 次</strong>已复盘</div>
-      <div><strong>{{ report.strong }} 次</strong>可供核对</div>
-    </div>
-    <div v-if="report.summary.count" class="main-result">
-      <strong>平均相差约 {{ report.summary.mae.toFixed(1) }} mmol/L</strong>
-      <p>{{ report.summary.count }} 次复盘，<template v-if="Math.abs(report.summary.mean) < 0.05">实测与预计平均持平。</template>
-        <template v-else>实测平均比预计{{ direction(report.summary.mean) }} mmol/L。</template>
-      </p>
-    </div>
-    <p v-else>这段时间还没有可比较的复盘。</p>
-    <template v-if="!hasLow">
-      <h3>三餐对照</h3>
-      <p class="note">只看相同设置下，试算约 {{ store.profile.reviewDelayMin / 60 }} 小时后的可靠实测。</p>
-      <div v-for="m in meals" :key="m.label" class="meal-line" :class="m.status">
-        <div class="meal-name"><strong>{{ m.label }}</strong><span>{{ m.count }} 次</span><b>{{ statusText[m.status] }}</b></div>
-        <p v-if="m.mae !== undefined">本期平均相差约 {{ m.mae.toFixed(1) }} mmol/L</p>
-        <p v-if="m.previous" class="previous">前 {{ days }} 天有 {{ m.previous.count }} 次，平均相差约 {{ m.previous.mae.toFixed(1) }} mmol/L</p>
+    </section>
+    <slot />
+    <section class="card">
+      <h2 class="section-title">原来的预测准吗？</h2>
+      <div class="seg" role="group" aria-label="按试算日期查看">
+        <button v-for="n in REVIEW_WINDOWS" :key="n" type="button" :class="{ on: days === n }"
+          :aria-pressed="days === n" @click="days = n">近 {{ n }} 天</button>
       </div>
-      <details>
-        <summary>为什么有的餐次记录不足？</summary>
-        <p>每餐分别看不同日期的记录。需要原计划、打针和血糖都能核对，当前系数、针型、计算设置和核对时间一致。漏记、额外加餐、上一针还有作用或运动等都可能影响判断。</p>
-        <p>同一餐至少有 3 天可比较，才描述这段时间的偏差。实测都在预计上下 2 mmol/L 以内时显示较接近，都超过这个差距且方向相同时才提示偏高或偏低。</p>
-        <p>前后两段都有足够记录，才列出上期数值。发现低血糖时优先核对风险。差距只能说明这些记录的情况，不能用来确定用药。</p>
-      </details>
-    </template>
-
-    <h3 v-if="report.total">详细统计</h3>
-    <p v-if="report.total">普通 {{ report.standard }} 次，有干扰 {{ report.excluded }} 次。可供核对和普通记录计入平均值。</p>
-    <p v-if="report.reasons.length">还要留意这些情况。{{ report.reasons.join('、') }}。</p>
-    <p v-if="report.total">请勿据此自行调整用药。</p>
-    <template v-if="report.summary.count">
-      <details v-for="group in groups" :key="group.title">
-        <summary>{{ group.title }}</summary>
-        <p>{{ group.note }}</p>
-        <table>
-          <caption>平均差值，单位 mmol/L</caption>
-          <thead><tr><th>分组</th><th>次数</th><th>相差</th><th>实测比预计</th></tr></thead>
-          <tbody>
-            <tr v-for="item in group.items" :key="item.label">
-              <th scope="row">{{ item.label }}</th>
-              <td>{{ item.count }}</td>
-              <td>{{ item.count ? '约 ' + item.mae.toFixed(1) : '—' }}</td>
-              <td>{{ item.count ? direction(item.mean) : '—' }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </details>
-      <details @toggle="toggleChart">
-        <summary>看预测和实测对照图</summary>
-        <p>每个点是一次复盘，越靠近斜线，预计和实测越接近。</p>
-        <ReviewChart v-if="showChart" :pairs="report.pairs" />
-      </details>
-      <details>
-        <summary>这些数字怎么算？</summary>
-        <p>按本地试算日期统计，含今天。试算次数包含记录了短效或进餐的试算，清理待办后仍保留。只和当时的预测比。有干扰的复盘不算入平均值，低血糖仍单独提醒。</p>
-        <p>每次复盘只算本人核对的那一次血糖。补记的其他时间点只在「按时间看」里统计。</p>
-        <p>「相差」把每次的差距取正数再平均。「实测比预计」先用实测减去预计，再平均，高低可能抵消。</p>
-        <p>记录完整、没有明显干扰的可供核对。普通记录可能有运动、上一针还有作用等情况，只供参考。</p>
-      </details>
-    </template>
-
-    <details v-if="report.history.length">
-      <summary>同期的其他系数或针型</summary>
-      <p>各组分开统计。进餐和运动可能不同，不能只凭误差大小选系数。</p>
-      <div v-for="h in report.history" :key="h.key" class="history">
-        <strong>{{ INSULINS[h.insulinId].name }}</strong>
-        <p>{{ versionLabel(h.paramVersionId, h.latest) }}</p>
-        <p v-if="versions.has(h.paramVersionId)">碳水系数 {{ versions.get(h.paramVersionId)!.icr }} · 敏感系数 {{ versions.get(h.paramVersionId)!.isf }}</p>
-        <p v-if="h.count">{{ h.count }} 次可比较，平均相差约 {{ h.mae.toFixed(1) }} mmol/L。</p>
-        <p v-else>还没有可比较的复盘。</p>
-        <p v-if="h.low" class="low">{{ h.low }} 次复盘出现低血糖。</p>
+      <p v-if="hasLow" class="risk-note">近 {{ days }} 天出现过低血糖，先看最上面的提醒。这段时间不判断三餐变化。</p>
+      <div v-else class="next-step" :class="{ hint: next.check }" role="status">
+        <strong>{{ next.title }}</strong>
+        <p>{{ next.action }}</p>
+        <a v-if="next.check" href="#/records">去核对原记录</a>
+        <a v-else-if="readyId" :href="'#/review?trial=' + encodeURIComponent(readyId)">去核对已记的血糖</a>
+        <a v-else-if="pendingId" :href="'#/review?trial=' + encodeURIComponent(pendingId)">去填复盘</a>
       </div>
-    </details>
-  </section>
+
+      <p class="scope">现用系数 · {{ INSULINS[store.profile.bolusInsulinId].name }}</p>
+      <div class="counts">
+        <div><strong>{{ facts.trials }} 次</strong>试算</div>
+        <div><strong>{{ report.total }} 次</strong>已复盘</div>
+        <div><strong>{{ report.strong }} 次</strong>可供核对</div>
+      </div>
+      <div v-if="report.summary.count" class="main-result">
+        <strong>平均相差约 {{ report.summary.mae.toFixed(1) }} mmol/L</strong>
+        <p>{{ report.summary.count }} 次复盘，<template v-if="Math.abs(report.summary.mean) < 0.05">实测与预计平均持平。</template>
+          <template v-else>实测平均比预计{{ direction(report.summary.mean) }} mmol/L。</template>
+        </p>
+      </div>
+      <p v-else>这段时间还没有可比较的复盘。</p>
+      <template v-if="!hasLow">
+        <h3>三餐对照</h3>
+        <p class="note">只看相同设置下，试算约 {{ store.profile.reviewDelayMin / 60 }} 小时后的可靠实测。</p>
+        <div v-for="m in meals" :key="m.label" class="meal-line" :class="m.status">
+          <div class="meal-name"><strong>{{ m.label }}</strong><span>{{ m.count }} 次</span><b>{{ statusText[m.status] }}</b></div>
+          <p v-if="m.mae !== undefined">本期平均相差约 {{ m.mae.toFixed(1) }} mmol/L</p>
+          <p v-if="m.previous" class="previous">前 {{ days }} 天有 {{ m.previous.count }} 次，平均相差约 {{ m.previous.mae.toFixed(1) }} mmol/L</p>
+        </div>
+        <details>
+          <summary>为什么有的餐次记录不足？</summary>
+          <p>每餐分别看不同日期的记录。需要原计划、打针和血糖都能核对，当前系数、针型、计算设置和核对时间一致。漏记、额外加餐、上一针还有作用或运动等都可能影响判断。</p>
+          <p>同一餐至少有 3 天可比较，才描述这段时间的偏差。实测都在预计上下 2 mmol/L 以内时显示较接近，都超过这个差距且方向相同时才提示偏高或偏低。</p>
+          <p>前后两段都有足够记录，才列出上期数值。发现低血糖时优先核对风险。差距只能说明这些记录的情况，不能用来确定用药。</p>
+        </details>
+      </template>
+
+      <h3 v-if="report.total">详细统计</h3>
+      <p v-if="report.total">普通 {{ report.standard }} 次，有干扰 {{ report.excluded }} 次。可供核对和普通记录计入平均值。</p>
+      <p v-if="report.reasons.length">还要留意这些情况。{{ report.reasons.join('、') }}。</p>
+      <p v-if="report.total">请勿据此自行调整用药。</p>
+      <template v-if="report.summary.count">
+        <details v-for="group in groups" :key="group.title">
+          <summary>{{ group.title }}</summary>
+          <p>{{ group.note }}</p>
+          <table>
+            <caption>平均差值，单位 mmol/L</caption>
+            <thead><tr><th>分组</th><th>次数</th><th>相差</th><th>实测比预计</th></tr></thead>
+            <tbody>
+              <tr v-for="item in group.items" :key="item.label">
+                <th scope="row">{{ item.label }}</th>
+                <td>{{ item.count }}</td>
+                <td>{{ item.count ? '约 ' + item.mae.toFixed(1) : '—' }}</td>
+                <td>{{ item.count ? direction(item.mean) : '—' }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </details>
+        <details @toggle="toggleChart">
+          <summary>看预测和实测对照图</summary>
+          <p>每个点是一次复盘，越靠近斜线，预计和实测越接近。</p>
+          <ReviewChart v-if="showChart" :pairs="report.pairs" />
+        </details>
+        <details>
+          <summary>这些数字怎么算？</summary>
+          <p>按本地试算日期统计，含今天。试算次数包含记录了短效或进餐的试算，清理待办后仍保留。只和当时的预测比。有干扰的复盘不算入平均值，低血糖仍单独提醒。</p>
+          <p>每次复盘只算本人核对的那一次血糖。补记的其他时间点只在「按时间看」里统计。</p>
+          <p>「相差」把每次的差距取正数再平均。「实测比预计」先用实测减去预计，再平均，高低可能抵消。</p>
+          <p>记录完整、没有明显干扰的可供核对。普通记录可能有运动、上一针还有作用等情况，只供参考。</p>
+        </details>
+      </template>
+
+      <details v-if="report.history.length">
+        <summary>同期的其他系数或针型</summary>
+        <p>各组分开统计。进餐和运动可能不同，不能只凭误差大小选系数。</p>
+        <div v-for="h in report.history" :key="h.key" class="history">
+          <strong>{{ INSULINS[h.insulinId].name }}</strong>
+          <p>{{ versionLabel(h.paramVersionId, h.latest) }}</p>
+          <p v-if="versions.has(h.paramVersionId)">碳水系数 {{ versions.get(h.paramVersionId)!.icr }} · 敏感系数 {{ versions.get(h.paramVersionId)!.isf }}</p>
+          <p v-if="h.count">{{ h.count }} 次可比较，平均相差约 {{ h.mae.toFixed(1) }} mmol/L。</p>
+          <p v-else>还没有可比较的复盘。</p>
+          <p v-if="h.low" class="low">{{ h.low }} 次复盘出现低血糖。</p>
+        </div>
+      </details>
+    </section>
+  </div>
 </template>
 
 <style scoped>
@@ -204,7 +209,10 @@ h3 { margin: 18px 0 4px; font-size: 18px; }
 .main-result { padding: 12px 0; margin-block: 10px; text-align: center; border-block: 1px solid var(--c-border); }
 .main-result strong { font-size: 19px; }
 .risk { background: var(--c-hypo-bg); }
-.risk, .next-step.risk p, .history .low { color: var(--c-hypo-text); }
+.risk, .risk p, .history .low { color: var(--c-hypo-text); }
+.risk strong { font-size: 19px; }
+.risk-note { margin-block: 14px; font-weight: 600; color: var(--c-hypo-text); }
+.risk a { display: flex; align-items: center; min-height: 48px; font-weight: 600; color: inherit; }
 .risk p:last-child, .main-result p { margin-bottom: 0; }
 .hint { color: var(--c-low-text); background: var(--c-low-bg); }
 .counts { display: grid; grid-template-columns: repeat(3, 1fr); margin: 12px 0; text-align: center; color: var(--c-text-2); }

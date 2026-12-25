@@ -46,7 +46,7 @@ engine/              纯 TS 计算引擎：无 Vue、无 IO、无 Date.now()，�
 - **长效是「偏差模型」**（basal.ts）：按时打的长效对预测的影响为 0，只有漏打、晚打、多打才让曲线偏移。没记录的长效默认按习惯时间打过（`withAssumedBasal`）。只有用户当天点了「还没打」（`meta.basalReminderDismissedOn`）才按漏打计算。
 - **运动 = 胰岛素作用放大**（exercise.ts）：运动期间和结束后，把身上胰岛素的作用乘上一个倍率，倍率随时间衰减。没有「消耗了多少克糖」这种模型。
 - **timeline.ts** 给曲线页用：最近 24 小时里每条血糖记录都是一个锚点，从每个锚点用 `predict` 推到下一个锚点，再拿推算值和实际值比误差。窗口内最新的动态血糖仪（CGM）读数只在没有手记血糖或比最后一条手记更新时成为最后一个锚点，不参与手记血糖的误差统计。
-- **calibrate.ts** 是快速校准向导（`/calibrate`）的计算：查长效、定量餐、单独纠正三种测试，算出系数的范围和建议值。测试剂量要先在两个系数都放大 1.5 倍的假设下通过 `predict` 的低血糖校验。系数往小改（多打胰岛素）一次最多 25%，幅度以这批测试开始前的版本为准。
+- **calibrate.ts** 是专项校准（`/calibrate`）的计算：看长效稳不稳、测碳水系数、测敏感系数三种测试，算出系数的范围和建议值。测试剂量要先在两个系数都放大 1.5 倍的假设下通过 `predict` 的低血糖校验。系数往小改（多打胰岛素）一次最多 25%，幅度以这批测试开始前的版本为准。
 - 胰岛素目录在 insulins.ts，用户在设置里改的曲线参数通过 `resolveCatalog(overrides)` 叠加上去。判断一针是短效还是长效，一律看 `catalog[id].role`。
 
 ### 数据层（src/data）
@@ -56,13 +56,14 @@ engine/              纯 TS 计算引擎：无 Vue、无 IO、无 Date.now()，�
 - 给记录加字段时，要一起改：`schema.ts` 的类型、需要索引时 `db.ts` 加新 version、`repo.ts` 里导入备份用的 `isXxxRecord` 校验（旧备份没有这个字段也必须能导入）、对应的备份测试。
 - CGM 读数（`cgm` 表）**不进备份**，也不出现在记录页、复盘、试算里，只在曲线页用。
 - 一次「确认并记录」会在一个 `repo.transaction` 里写入剂量、餐、运动、血糖和试算快照（TrialRecord）。TrialRecord 用 doseId / mealId / bgId / exerciseId 关联这几条记录，记录页靠这些 id 把同一次试算的记录归成一张卡片。
+- 选好的食物用 `PickedFood`（`src/data/foods.ts`）：碳水只按 `portions` 算，`grams` 只记住用户按克填的数。改 `gramsPerPortion` 时要同时核对 `weighNote`（称的是生重还是熟重、去不去皮），填错会让碳水差几倍。
 - 内置食物在 `src/assets/foods.json`。数值必须有出处（《中国食物成分表》等，写在 `source` 字段），不能编。吸收速度怎么分档写在 `src/data/foods.ts` 顶部的注释里。
 
 ### Store 与路由
 
 - `profile`：设置、当前系数版本、胰岛素目录。预测用 `useProfileStore().targets`，它已计入校准期的上浮。不要直接读取 `useProfileStore().profile.targets`。
 - `records`：只加载 [now − 72h, now + 60min] 的记录，作为预测的历史输入。往后 60 分钟是为了包含「15/30 分钟后吃」的计划餐。
-- `calibrate`：快速校准的测试记录（`calibTests` 表，进备份）。开始一次测试时，血糖、剂量、餐和测试在一个事务里写入。
+- `calibrate`：专项校准的测试记录（`calibTests` 表，进备份）。开始一次测试时，血糖、剂量、餐和测试在一个事务里写入。
 - `trial`：试算表单。`result` getter 实时调用 `runTrial`。血糖填了超过 15 分钟（`BG_STALE_MS`）后整张表单清空。
 - 路由用 hash 模式，页面懒加载。`beforeEach` 在用户还没完成设置时跳到 `/setup`。分包加载失败时自动刷新一次（为了部署新版本后旧页面还能用）。
 

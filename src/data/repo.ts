@@ -75,6 +75,7 @@ const isTrialExercise = (x: unknown) =>
 const isMealItem = (x: unknown) =>
   isObj(x) && typeof x.name === 'string' && isNum(x.portions) && isNum(x.carbs)
   && (x.foodId === undefined || typeof x.foodId === 'string')
+  && (x.grams === undefined || (isNum(x.grams) && (x.grams as number) >= 0))
 const isMealRecord = (x: unknown): x is MealRecord =>
   isObj(x) && isStr(x.id) && isNum(x.time) && Array.isArray(x.items) && x.items.every(isMealItem)
   && isNum(x.totalCarbs) && isNum(x.absorptionMin)
@@ -107,6 +108,8 @@ const isFood = (x: unknown): x is Food =>
   && (x.category === undefined || isOneOf(x.category, ['快速升糖', '主食', '菜', '水果', '奶', '零食', '调料']))
   && (x.rich === undefined || typeof x.rich === 'boolean') && (x.hint === undefined || typeof x.hint === 'string')
   && (x.aliases === undefined || isStrArray(x.aliases))
+  && (x.gramsPerPortion === undefined || (isNum(x.gramsPerPortion) && (x.gramsPerPortion as number) > 0))
+  && (x.weighNote === undefined || typeof x.weighNote === 'string')
 // 做完的必须有算结果要用的数，作废的必须有原因
 const isCalibRecord = (x: unknown): x is CalibRecord =>
   isObj(x) && isStr(x.id) && isOneOf(x.kind, ['basal', 'meal', 'correction']) && isInsulinId(x.insulinId)

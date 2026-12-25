@@ -99,7 +99,7 @@ async function go() {
       <TrendPicker v-model="trend" />
       <p v-if="hint" class="why">{{ hint }}</p>
 
-      <label v-if="kind === 'meal'" class="line">这一餐的碳水（看包装，40–50 克最好）
+      <label v-if="kind === 'meal'" class="line">这一餐的碳水克数（看包装，40–50 克最好，不是食物的重量）
         <input v-model="carbsText" name="carbs" inputmode="decimal" placeholder="克" autocomplete="off">
       </label>
       <p v-if="kind === 'meal' && carbs !== undefined && !carbsOk" class="why">碳水应在 {{ CALIB.carbsMin }}–{{ CALIB.carbsMax }} 克之间</p>
@@ -107,7 +107,7 @@ async function go() {
       <template v-if="kind !== 'basal' && options">
         <p v-if="options.length === 0" class="why">{{ noUnitsText(kind, profile.targets.safeLow) }}</p>
         <div v-else class="pick">
-          <div class="pick-label">打几个单位（这几档都按偏保守的估计查过低血糖）</div>
+          <div class="pick-label">选打几个单位（按偏保守的估计，这几档预计不低于 {{ profile.targets.safeLow.toFixed(1) }}，仍要每小时看血糖）</div>
           <div class="units" role="group" aria-label="剂量">
             <button
               v-for="u in options" :key="u" type="button" :class="{ on: units === u }" :aria-pressed="units === u"

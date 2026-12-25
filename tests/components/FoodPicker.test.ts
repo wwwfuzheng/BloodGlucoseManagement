@@ -4,7 +4,7 @@ import { mount } from '@vue/test-utils'
 import Vant from 'vant'
 import FoodPicker from '../../src/components/FoodPicker.vue'
 import type { Food } from '../../src/data/schema'
-import { BUILTIN_FOODS } from '../../src/data/foods'
+import { BUILTIN_FOODS, byGrams, type PickedFood } from '../../src/data/foods'
 
 const mk = (id: string, name: string, extra: Partial<Food> = {}): Food =>
   ({ id, name, unit: '份', portionDesc: '1 份，约 100 克', carbsPerPortion: 20, absorptionMin: 180, builtin: true, ...extra })
@@ -232,4 +232,91 @@ it('搜索没有结果时说明如何重试，换词后消失', async () => {
   await w.get('input').setValue('甲')
   expect(w.text()).not.toContain('没找到')
   expect(w.find('.match').exists()).toBe(true)
+})
+
+describe('按份和按克切换', () => {
+  const rice = BUILTIN_FOODS.find(f => f.id === 'rice')!
+  const noodles = BUILTIN_FOODS.find(f => f.id === 'noodles')!
+  const mountLive = (modelValue: PickedFood[]) => {
+    let w: ReturnType<typeof mount_> | undefined
+    w = mount(FoodPicker, {
+      props: { foods: BUILTIN_FOODS, modelValue, 'onUpdate:modelValue': (v: PickedFood[]) => w?.setProps({ modelValue: v }) },
+      global: { plugins: [Vant] },
+    })
+    return w
+  }
+  const current = (w: ReturnType<typeof mountLive>) => w.props('modelValue') as PickedFood[]
+  const unit = (w: ReturnType<typeof mountLive>, text: string) => w.findAll('.picked .unit-toggle button').find(b => b.text() === text)!
+  const grams = (w: ReturnType<typeof mountLive>) => w.find('.picked .f-grams')
+
+  it('默认按份，切到克时按现在的份数换算，再填 200 克', async () => {
+    const w = mountLive([{ food: rice, portions: 2 }])
+    expect(unit(w, '份').attributes('aria-pressed')).toBe('true')
+    expect(grams(w).exists()).toBe(false)
+    await unit(w, '克').trigger('click')
+    expect((grams(w).element as HTMLInputElement).value).toBe('300')
+    expect(w.find('.picked .van-stepper').exists()).toBe(false)
+    expect(w.find('.weigh-note').text()).toBe('填煮熟后的重量')
+    await grams(w).setValue('200')
+    expect(current(w)).toEqual([byGrams(rice, 200)])
+  })
+  it('清空不会删掉这一行，按没吃算；接着能打 0.5', async () => {
+    const w = mountLive([byGrams(rice, 200)])
+    await grams(w).setValue('')
+    expect(current(w)).toEqual([byGrams(rice, 0)])
+    expect((grams(w).element as HTMLInputElement).value).toBe('')
+    for (const text of ['0', '0.', '0.5']) await grams(w).setValue(text)
+    expect((grams(w).element as HTMLInputElement).value).toBe('0.5')
+    expect(current(w)).toEqual([byGrams(rice, 0.5)])
+  })
+  it('误输入的符号去掉，逗号当小数点', async () => {
+    const w = mountLive([byGrams(rice, 200)])
+    await grams(w).setValue('-12,5克')
+    expect((grams(w).element as HTMLInputElement).value).toBe('12.5')
+    expect(current(w)[0]!.grams).toBe(12.5)
+  })
+  it('切回份去掉克数，保留一位小数', async () => {
+    const w = mountLive([byGrams(rice, 200)])
+    await unit(w, '份').trigger('click')
+    expect(current(w)).toEqual([{ food: rice, portions: 1.3 }])
+  })
+  it('按克时再点一次同一种食物，加一份的克数，输入框跟着变', async () => {
+    const w = mountLive([byGrams(rice, 200)])
+    await grams(w).setValue('100')
+    await w.find('input[type="search"]').setValue('米饭')
+    await w.findAll('.match').find(b => b.text().startsWith('米饭'))!.trigger('click')
+    expect(current(w)[0]!.grams).toBe(250)
+    expect((grams(w).element as HTMLInputElement).value).toBe('250')
+  })
+  it('没煮的面条提醒别按煮好的重量填；按份时不显示这句', async () => {
+    const w = mountLive([{ food: noodles, portions: 1 }])
+    expect(w.find('.weigh-note').exists()).toBe(false)
+    await unit(w, '克').trigger('click')
+    expect(w.find('.weigh-note').text()).toContain('煮好的面重得多，别直接填')
+  })
+  it('自己加的食物按克填时，写明每份按多少克算、称法要一致', () => {
+    const mine = mk('mine', '荞麦面', { unit: '份', builtin: false, gramsPerPortion: 100 })
+    const w = mount_([byGrams(mine, 300)])
+    expect(w.find('.weigh-note').text()).toBe('每份按 100 克算，称法要和设置里填的一样，比如都按没煮的重量')
+  })
+  it('打开旧记录时，步进器自己取整不算改数量', async () => {
+    const w = mountLive([{ food: foods[0]!, portions: 200 / 150 }])
+    await w.vm.$nextTick()
+    expect(w.emitted('update:modelValue')).toBeUndefined() // 否则只是打开再保存，碳水就变了
+    await w.find('.picked .van-stepper__plus').trigger('click')
+    expect(current(w)[0]!.portions).toBe(1.8)
+  })
+  it('没有每份克数的食物只能按份填', () => {
+    const w = mount_([{ food: foods[0], portions: 1 }])
+    expect(w.find('.unit-toggle').exists()).toBe(false)
+    expect(w.find('.van-stepper').exists()).toBe(true)
+  })
+  it('搜索框下的插槽只在没搜索时出现', async () => {
+    const w = mount(FoodPicker, {
+      props: { foods, modelValue: [] }, slots: { 'below-search': '<i class="below">直接填</i>' }, global: { plugins: [Vant] },
+    })
+    expect(w.find('.below').exists()).toBe(true)
+    await w.find('input').setValue('甲')
+    expect(w.find('.below').exists()).toBe(false)
+  })
 })

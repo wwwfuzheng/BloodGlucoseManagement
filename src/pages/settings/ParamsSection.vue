@@ -9,6 +9,7 @@ import type { EpochMs } from '../../engine/types'
 import { useRepository } from '../../data/repo'
 import type { ParamVersion } from '../../data/schema'
 import { useProfileStore } from '../../stores/profile'
+import ParamMeaning from '../../components/ParamMeaning.vue'
 import { msg, parse, saved } from './shared'
 
 const store = useProfileStore()
@@ -64,6 +65,7 @@ onMounted(async () => {
 
 <template>
   <div class="sec">
+    <div v-if="store.params" class="card"><ParamMeaning :icr="store.params.icr" :isf="store.params.isf" /></div>
     <p>当前来源：{{ store.params ? sourceLabel(store.params) : '—' }}</p>
     <p v-if="estimate">按习惯估算：碳水系数 {{ estimate.icr }} · 敏感系数 {{ estimate.isf }}</p>
     <p v-else>按习惯估算：暂无法估算</p>
@@ -74,7 +76,7 @@ onMounted(async () => {
     <p v-if="store.profile?.candidate">保存系数或恢复历史版本会结束候选观察。</p>
     <van-button class="save" type="primary" block @click="saveParams">保存系数</van-button>
     <van-cell-group inset class="calibrate">
-      <van-cell class="calibrate-entry" title="快速校准" label="先和医生核对，再分步测试并观察候选系数" is-link to="/calibrate" />
+      <van-cell class="calibrate-entry" title="专项校准" label="分三步把这两个系数测准，开始前先和医生确认" is-link to="/calibrate" />
     </van-cell-group>
     <h3>版本历史</h3>
     <ul class="history">

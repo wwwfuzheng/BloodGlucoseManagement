@@ -27,8 +27,8 @@ function assertDose(units: number) {
 }
 function assertMeal(m: Omit<MealRecord, 'id'>, now: EpochMs) {
   assertNotFuture(m.time, now, LOAD_AHEAD)
-  assertFinite(m.totalCarbs, m.absorptionMin, ...m.items.flatMap(i => [i.portions, i.carbs]))
-  if (m.items.some(i => i.portions < 0 || i.carbs < 0)) throw new Error('数值无效')
+  assertFinite(m.totalCarbs, m.absorptionMin, ...m.items.flatMap(i => [i.portions, i.carbs, i.grams ?? 0]))
+  if (m.items.some(i => i.portions < 0 || i.carbs < 0 || (i.grams ?? 0) < 0)) throw new Error('数值无效')
   assertRange({ carbs: m.totalCarbs })
 }
 function assertBg(b: Omit<BgReading, 'id'>, now: EpochMs) {

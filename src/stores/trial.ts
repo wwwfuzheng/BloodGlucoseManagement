@@ -6,10 +6,10 @@ import { runTrial, type TrialContext, type TrialForm, type TrialResult } from '.
 import { formatHHmm } from '../engine/time'
 import { habitDoseFor } from '../engine/params'
 import { INSULINS } from '../engine/insulins'
-import { mealFromItems } from '../data/foods'
+import { mealFromItems, type PickedFood } from '../data/foods'
 import { EXERCISE_LABEL } from '../ui/exerciseLabel'
 import { newId, useRepository } from '../data/repo'
-import type { BgReading, DoseRecord, ExerciseRecord, Food, MealRecord, TrialRecord } from '../data/schema'
+import type { BgReading, DoseRecord, ExerciseRecord, MealRecord, TrialRecord } from '../data/schema'
 import { candidateKey } from '../ui/candidate'
 import { useProfileStore, validSource } from './profile'
 import { useRecordsStore } from './records'
@@ -26,7 +26,6 @@ const plain = <T>(x: T): T => JSON.parse(JSON.stringify(toRaw(x))) as T
 const EXERCISE_WINDOW_MS = 15 * HOUR
 const exerciseEnd = (e: { time: EpochMs; durationMin: number }): EpochMs => e.time + e.durationMin * MIN
 
-export interface MealItemInput { food: Food; portions: number }
 
 /** 历史里 role=bolus 的剂量（按当前胰岛素目录判断） */
 function historyBolus(): DoseEvent[] {
@@ -48,7 +47,7 @@ export const useTrialStore = defineStore('trial', {
   state: () => ({
     now: Date.now() as EpochMs,
     form: { trend: 'flat', insulinId: 'aspart', units: 0, mealOffsetMin: 0, absorptionMin: 180 } as TrialForm,
-    mealItems: [] as MealItemInput[],
+    mealItems: [] as PickedFood[],
     confirming: false,
     /** meta.basalReminderDismissedOn：今天点了「还没打」时，预测按漏打计算 */
     basalDismissedOn: undefined as string | undefined,
@@ -61,14 +60,14 @@ export const useTrialStore = defineStore('trial', {
   }),
   getters: {
     /** 选了的食物里份数大于 0 的；减到 0 的留在列表里，但按没吃算（不算碳水、不拖慢吸收、不写进记录） */
-    eatenItems(s): MealItemInput[] {
+    eatenItems(s): PickedFood[] {
       return s.mealItems.filter(i => i.portions > 0)
     },
     /** 选了食物时，碳水和吸收时间由食物算出；否则用手填克数 */
     effectiveForm(s): TrialForm {
       const items = this.eatenItems
       if (items.length === 0) return s.form
-      const m = mealFromItems(items.map(i => ({ food: toRaw(i.food), portions: i.portions })))
+      const m = mealFromItems(items.map(i => ({ ...i, food: toRaw(i.food) })))
       return { ...s.form, carbs: m.totalCarbs, absorptionMin: m.absorptionMin }
     },
     context(s): TrialContext | undefined {
@@ -284,7 +283,7 @@ export const useTrialStore = defineStore('trial', {
         let meal: MealRecord | undefined
         if (carbs > 0) {
           const fromItems = this.eatenItems.length > 0
-            ? mealFromItems(this.eatenItems.map(i => ({ food: toRaw(i.food), portions: i.portions }))) : undefined
+            ? mealFromItems(this.eatenItems.map(i => ({ ...i, food: toRaw(i.food) }))) : undefined
           meal = {
             id: newId(), time: now + form.mealOffsetMin * MIN,
             items: fromItems

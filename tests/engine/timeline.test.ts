@@ -34,6 +34,15 @@ describe('buildTimeline', () => {
     expect(t.current).toMatchObject({ sinceMin: 120 }); expect(t.current!.bg).toBeCloseTo(5.5, 9)
     expect(t.stats).toMatchObject({ count: 1 }); expect(t.stats!.meanError).toBeCloseTo(-1.5, 9)
   })
+  it('可以指定往后推多久：最后一段和胰岛素作用都推到那里，统计不变', () => {
+    const readings = [{ time: NOW - 300 * MIN, value: 7 }, { time: NOW - 120 * MIN, value: 5.5 }]
+    const t = buildTimeline(input({ readings, futureMin: 480 })), base = buildTimeline(input({ readings }))
+    expect(t.segments[1]!.end).toBe(NOW + 480 * MIN)
+    expect(t.segments[1]!.points.at(-1)!.t).toBe(NOW + 480 * MIN)
+    expect(t.insulinSeries.at(-1)!.t).toBe(NOW + 480 * MIN)
+    expect(t.stats).toEqual(base.stats)
+    expect(t.current).toEqual(base.current)
+  })
   it('end point off the 5-minute grid is added exactly', () => {
     const t = buildTimeline(input({ readings: [{ time: NOW - 100 * MIN, value: 7 }, { time: NOW - 37 * MIN, value: 6 }] }))
     const pts = t.segments[0]!.points

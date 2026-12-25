@@ -125,6 +125,8 @@ html { scroll-padding-bottom: calc(var(--van-tabbar-height) + 20px + env(safe-ar
   *, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; }
 }
 .van-field__control[type=time], .van-field__control[type=datetime-local] { min-height: 44px; }
+/* 不常用的次要入口：看起来是一行小字，点按区域仍有 44px 高 */
+.text-link { display: block; min-height: 44px; padding: 0; border: 0; background: none; font-size: 16px; color: var(--c-text-2); text-decoration: underline; text-underline-offset: 3px; }
 .seg {
   display: grid;
   grid-auto-flow: column;

@@ -232,6 +232,24 @@ describe('ReviewPage', () => {
     expect(w.find('.stats').exists()).toBe(true)
   })
 
+  it('我的系数先写现在的系数和意思，统计在后；有低血糖时提醒排在最前', async () => {
+    const { w, profile } = await setup([filled('t', 7.2)])
+    await profile.setParams(10, 2.5, 'manual', NOW)
+    await click(w, '我的系数')
+    const text = () => w.get('.review-page').text()
+    const order = (...parts: string[]) => parts.map(p => { expect(text(), p).toContain(p); return text().indexOf(p) })
+    const ascending = (xs: number[]) => expect(xs).toEqual([...xs].sort((a, b) => a - b))
+    expect(w.get('.param-meaning').text()).toContain('1 单位短效大约能抵 10 克碳水')
+    expect(w.get('.param-meaning').text()).toContain('1 单位短效大约让血糖降 2.5')
+    expect(w.get('.param-meaning').text()).toContain('打多少请到试算页算')
+    ascending(order('现在用的系数', '碳水系数', '敏感系数', '原来的预测准吗？'))
+    expect(w.findAll('.param-meaning')).toHaveLength(1)
+    await useRepository().saveBg({ id: 'low', time: DUE, value: 3.3, source: 'manual' })
+    document.dispatchEvent(new Event('visibilitychange'))
+    await settle()
+    ascending(order('近 14 天出现过低血糖', '现在用的系数', '原来的预测准吗？'))
+  })
+
   it('两个日常入口之外，页头常驻专项校准，未到期时明确下次核对时间', async () => {
     const { w } = await setup([at('next', NOW + 2 * 3600000), at('first', NOW + 3600000)])
     expect(w.get('.review-page nav').text()).toBe('每日复盘我的系数')

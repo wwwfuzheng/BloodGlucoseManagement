@@ -134,6 +134,24 @@ describe('DexieRepository', () => {
     expect(await repo.getProfile()).toEqual(profile)
   })
 
+  it('按克重记的餐和食物可往返，旧备份没有这些字段也能导入，坏的克数拒绝', async () => {
+    const repo = freshRepo()
+    const file: BackupData = { ...full,
+      meals: [{ ...meal, items: [{ name: 'rice', portions: 1.5, carbs: 25, grams: 120 }] }],
+      foods: [{ ...food, gramsPerPortion: 80, weighNote: '填煮熟后的重量' }] }
+    await repo.importAll(full, 'replace')
+    await repo.importAll(file, 'replace')
+    expect(await repo.exportAll()).toEqual(file)
+    for (const bad of [
+      { meals: [{ ...meal, items: [{ ...meal.items[0], grams: 'x' }] }] },
+      { meals: [{ ...meal, items: [{ ...meal.items[0], grams: -1 }] }] },
+      { foods: [{ ...food, gramsPerPortion: 0 }] },
+      { foods: [{ ...food, gramsPerPortion: '80' }] },
+      { foods: [{ ...food, weighNote: 1 }] },
+    ]) await expect(repo.importAll({ ...file, ...bad } as BackupData, 'replace')).rejects.toThrow()
+    expect(await repo.exportAll()).toEqual(file)
+  })
+
   describe('本机清理', () => {
     const linked = { ...goodTrial, doseId: 'd', mealId: 'm', exerciseId: 'e', bgId: 'b' }
     const history: BackupData = {
