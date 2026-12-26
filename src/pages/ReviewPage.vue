@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
-import { showConfirmDialog, showFailToast, showSuccessToast } from 'vant'
+import { showFailToast, showSuccessToast } from 'vant'
 import { paramsOf } from '../engine/params'
 import { formatHHmm, localDateKey, localTimeOn } from '../engine/time'
 import { reviewStats, shouldOfferExitCalibration } from '../engine/review'
@@ -161,6 +161,8 @@ async function save(input: ReviewInput) {
   }
 }
 
+// 从同一页的另一个标签点过来，按返回键还在这一页，确认框要算取消，不然按钮一直不能点
+const beginDialog = useDataDialogs()
 async function remove(scope: TrialRecord | 'older' | 'all') {
   if (busy.value) return
   const rows = scope === 'all' ? due.value : scope === 'older' ? older.value : [scope]
@@ -171,12 +173,11 @@ async function remove(scope: TrialRecord | 'older' | 'all') {
       : `核对时间为 ${checkTime(scope.review!.dueAt)} 的这条待复盘`
   busy.value = true
   try {
-    try {
-      await showConfirmDialog({
-        title: '删除待复盘？', message: `将删除${range}。原试算、打针、饮食、运动和血糖记录都会保留。删除后无法撤销。`,
-        confirmButtonText: '确认删除', confirmButtonColor: 'var(--c-hypo-text)',
-      })
-    } catch { return }
+    const choice = await beginDialog()({
+      title: '删除待复盘？', message: `将删除${range}。原试算、打针、饮食、运动和血糖记录都会保留。删除后无法撤销。`,
+      confirmButtonText: '确认删除', confirmButtonColor: 'var(--c-hypo-text)',
+    })
+    if (choice !== 'confirm') return
     notice.value = ''
     const count = await useRepository().deleteDueReviews(selected, Date.now())
     if (count) {
@@ -191,8 +192,6 @@ async function remove(scope: TrialRecord | 'older' | 'all') {
   }
 }
 
-// 从每日复盘的入口点过来，按返回键还在这一页，确认框要算取消，不然按钮一直不能点
-const beginDialog = useDataDialogs()
 async function adoptBreakfast() {
   const advice = breakfast.value?.advice, next = breakfastNext.value, current = profile.params
   if (busy.value || !advice || !next || !current) return

@@ -117,6 +117,22 @@ describe('ReviewPage', () => {
     expect((await useRepository().listTrials())).toHaveLength(15)
   })
 
+  it('删除待复盘的确认框开着时按手机的返回键，算取消，按钮还能再点', async () => {
+    const { w } = await setup([at('old', midnight - 1), at('today', midnight)])
+    let confirm!: () => void
+    dialog.show.mockReturnValueOnce(new Promise(resolve => { confirm = () => resolve('confirm') })) // Vant 被返回键关掉时不会有结果
+    await btn(w, '清理全部待复盘')!.trigger('click')
+    expect(btn(w, '清理全部待复盘')!.attributes('disabled')).toBeDefined()
+    window.dispatchEvent(new PopStateEvent('popstate'))
+    await vi.waitFor(() => expect(btn(w, '清理全部待复盘')!.attributes('disabled')).toBeUndefined())
+    confirm()
+    await settle()
+    expect(w.get(badge).text()).toBe('2')
+    expect(await useRepository().listDueReviews(NOW)).toHaveLength(2)
+    await click(w, '清理全部待复盘')
+    expect(await useRepository().listDueReviews(NOW)).toHaveLength(0)
+  })
+
   it('隔天回到前台时更新核对日期和待办，保留未变化的草稿', async () => {
     const tomorrow = new Date(2026, 0, 6).getTime()
     const { w } = await setup([trial('t'), at('next', tomorrow)])
