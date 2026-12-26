@@ -10,6 +10,8 @@ import { DEFAULT_REVIEW_WINDOW, REVIEW_WINDOWS, reviewInsights, type ReviewWindo
 import { dailyTrends, type DailyTrend } from '../ui/dailyTrends'
 import { periodFacts } from '../ui/reviewPeriod'
 import ReviewChart from './ReviewChart.vue'
+import { paramSummary } from '../ui/paramText'
+import { paramsOf } from '../engine/params'
 
 const props = defineProps<{
   rows: ReviewRow[]; now: number; trials?: TrialRecord[]; bg?: BgReading[]
@@ -179,7 +181,7 @@ function direction(mean: number) {
         <div v-for="h in report.history" :key="h.key" class="history">
           <strong>{{ INSULINS[h.insulinId].name }}</strong>
           <p>{{ versionLabel(h.paramVersionId, h.latest) }}</p>
-          <p v-if="versions.has(h.paramVersionId)">碳水系数 {{ versions.get(h.paramVersionId)!.icr }} · 敏感系数 {{ versions.get(h.paramVersionId)!.isf }}</p>
+          <p v-if="versions.has(h.paramVersionId)">{{ paramSummary(paramsOf(versions.get(h.paramVersionId)!)) }}</p>
           <p v-if="h.count">{{ h.count }} 次可比较，平均相差约 {{ h.mae.toFixed(1) }} mmol/L。</p>
           <p v-else>还没有可比较的复盘。</p>
           <p v-if="h.low" class="low">{{ h.low }} 次复盘出现低血糖。</p>

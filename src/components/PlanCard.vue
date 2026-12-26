@@ -15,6 +15,7 @@ const hasAdjust = computed(() => {
     <div class="head"><span class="dot" aria-hidden="true" /><span class="title" :class="`t-${summary.level}`">{{ summary.title }}</span></div>
     <div class="stats">{{ summary.stats }}</div>
     <div v-if="summary.exerciseLine" class="exercise-line">{{ summary.exerciseLine }}</div>
+    <div v-if="summary.breakfastLine" class="breakfast-line">{{ summary.breakfastLine }}</div>
     <div v-if="hasAdjust" class="adjust">
       <div class="section-title">怎么调</div>
       <div v-for="t in summary.alerts" :key="t" class="alert-line" role="alert">{{ t }}</div>
@@ -49,7 +50,7 @@ const hasAdjust = computed(() => {
 .t-high { color: var(--c-high-text); }
 .alert-line { margin-top: 8px; color: var(--c-hypo-text); font-size: 17px; font-weight: 600; }
 .stats { margin-top: 4px; color: var(--c-text-2); font-size: 16px; }
-.exercise-line { margin-top: 4px; color: var(--c-text-2); font-size: 16px; }
+.exercise-line, .breakfast-line { margin-top: 4px; color: var(--c-text-2); font-size: 16px; }
 .adjust { margin-top: 12px; }
 .apply-hint { color: var(--c-text-2); font-size: 16px; margin: 6px 0; }
 .choice { margin-top: 12px; }

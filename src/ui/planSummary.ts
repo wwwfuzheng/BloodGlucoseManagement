@@ -14,6 +14,8 @@ export interface PlanSummary {
   alerts: string[]
   /** 运动对预测的影响（没有或影响很小时为空字符串） */
   exerciseLine: string
+  /** 这次试算用了早餐系数时说明一下（没用到为空字符串） */
+  breakfastLine: string
 }
 
 export const ADVICE_COPY: {
@@ -145,6 +147,8 @@ export function summarizePlan(a: {
     exerciseLine = `运动预计让未来 ${h} 小时血糖多降约 ${effect.toFixed(1)}（${exercise.names.join('、')}）`
   }
 
+  const breakfastLine = result.breakfastIcr === undefined ? '' : `早餐按 1 单位抵约 ${result.breakfastIcr} 克碳水算`
+
   // 只解释已经通过筛选的操作，不扩展范围，也不将两个不同前提的建议合成一组。
   const adjustmentHints: PlanSummary['adjustmentHints'] = {}
   if (role === 'bolus' && !exerciseOnly) {
@@ -156,7 +160,7 @@ export function summarizePlan(a: {
       adjustmentHints.units = `饭量不变，短效参考约 ${range(da.low, da.high)} 单位`
     }
   }
-  return { level, title, stats, adjustments, adjustmentHints, inRange, portion, notes, alerts, exerciseLine }
+  return { level, title, stats, adjustments, adjustmentHints, inRange, portion, notes, alerts, exerciseLine, breakfastLine }
 }
 
 export type BgZone = { level: 'hypo' | 'low' | 'ok' | 'high'; label: '低血糖' | '偏低' | '正常' | '偏高' }

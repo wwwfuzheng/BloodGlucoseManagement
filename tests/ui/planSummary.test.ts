@@ -218,3 +218,11 @@ it('两种调整分别说明不变的条件和参考范围，超出单次上限�
   expect(summarizePlan({ ...args, maxBolus: 4 }).adjustmentHints.units).toBeUndefined()
   expect(summarizePlan({ ...args, role: 'basal' }).adjustmentHints).toEqual({})
 })
+
+describe('早餐系数的说明行', () => {
+  it('试算用到早餐系数时写出来，没用到时为空', () => {
+    const a = mk({ units: 4, carbs: 45 })
+    expect(summarizePlan(a).breakfastLine).toBe('')
+    expect(summarizePlan({ ...a, result: { ...a.result, breakfastIcr: 9 } }).breakfastLine).toBe('早餐按 1 单位抵约 9 克碳水算')
+  })
+})

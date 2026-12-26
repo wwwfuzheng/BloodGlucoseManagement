@@ -42,7 +42,12 @@ async function retryRead() {
   }
 }
 
-const paramsSummary = computed(() => store.params ? `1 单位抵 ${store.params.icr} 克碳水 · 降 ${store.params.isf}` : '')
+const paramsSummary = computed(() => {
+  const p = store.params
+  if (!p) return ''
+  const breakfast = p.icrBreakfast === undefined ? ' ' : `（早餐 ${p.icrBreakfast}）`
+  return `1 单位抵 ${p.icr} 克碳水${breakfast}· 降 ${p.isf}`
+})
 const targetsSummary = computed(() => {
   const t = store.profile?.targets
   return t ? `目标 ${t.target.toFixed(1)} · 安全下限 ${t.safeLow.toFixed(1)}` : ''

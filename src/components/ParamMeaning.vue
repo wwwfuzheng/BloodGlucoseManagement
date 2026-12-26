@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { paramMeaning } from '../ui/paramMeaning'
 
-const props = defineProps<{ icr: number; isf: number }>()
+const props = defineProps<{ icr: number; isf: number; icrBreakfast?: number }>()
 const items = computed(() => paramMeaning(props))
 </script>
 

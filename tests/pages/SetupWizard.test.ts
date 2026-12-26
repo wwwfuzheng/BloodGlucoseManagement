@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
+import { createPinia, getActivePinia, setActivePinia } from 'pinia'
 import Vant from 'vant'
 import { setRepository, useRepository } from '../../src/data/repo'
 import { createAppRouter } from '../../src/router'
@@ -261,6 +261,35 @@ describe('首次设置的操作指引', () => {
     expect(await useRepository().getProfile()).toBeUndefined()
     await btn(w, '上一步')!.trigger('click')
     expect(w.text()).toContain('估算的系数')
+  })
+})
+
+describe('重新设置时的早餐系数', () => {
+  const line = '早餐碳水系数会清空，需要时再到复盘里看推荐'
+  async function toLastStep(icrBreakfast?: number) {
+    setActivePinia(createPinia())
+    const store = useProfileStore()
+    await store.completeSetup({
+      bolusInsulinId: 'aspart', basalHabit: { insulinId: 'glargineU300', times: ['08:00'], unitsPerDose: 20 },
+      bolusHabit: { breakfast: 6, lunch: 6, dinner: 8 }, penStep: 1,
+    }, 1000)
+    if (icrBreakfast !== undefined) await store.setParams({ icr: 12.5, isf: 2.5, icrBreakfast }, 2000)
+    const pinia = getActivePinia()!
+    const w = mount(SetupWizard, { global: { plugins: [pinia, createAppRouter(), Vant] } })
+    await settle()
+    await w.find('.van-checkbox').trigger('click')
+    for (let i = 0; i < 2; i++) await btn(w, '下一步')!.trigger('click')
+    const inputs = w.findAll('input')
+    await inputs[1]!.setValue('20'); await inputs[2]!.setValue('6'); await inputs[3]!.setValue('6'); await inputs[4]!.setValue('8')
+    for (let i = 0; i < 2; i++) { await btn(w, '下一步')!.trigger('click'); await settle() }
+    expect(w.text()).toContain('最后核对一次')
+    return w
+  }
+  it('现在设了早餐系数时，最后一步写明会清空', async () => {
+    expect((await toLastStep(9)).text()).toContain(line)
+  })
+  it('没设时不写', async () => {
+    expect((await toLastStep()).text()).not.toContain(line)
   })
 })
 

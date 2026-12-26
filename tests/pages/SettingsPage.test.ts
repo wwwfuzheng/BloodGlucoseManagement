@@ -266,6 +266,7 @@ describe('SettingsPage', () => {
     await settle()
     const list = await useRepository().listParamVersions()
     expect(list[0]).toMatchObject({ icr: 11, source: 'manual' })
+    expect(ui.confirm).not.toHaveBeenCalled() // 前后都没有早餐系数，不多弹窗
     expect(profile.params).toMatchObject({ icr: 11, source: 'manual' })
     expect(w.findAll('.history li').length).toBe(2)
     expect(w.text()).toContain('手动设置')
@@ -324,6 +325,123 @@ describe('SettingsPage', () => {
     expect(profile.params!.icrBreakfast).toBeUndefined()
     await restore(withBreakfast.id)
     expect(profile.params).toMatchObject({ restoredFrom: withBreakfast.id, icr: 12.5, icrBreakfast: 9 })
+  })
+
+  describe('早餐碳水系数', () => {
+    const lines = () => (ui.confirm.mock.lastCall![0].message as string).split('\n')
+    async function openParams(icrBreakfast?: number) {
+      const ctx = await setup() // 估算 12.5 / 2.5
+      if (icrBreakfast !== undefined) await ctx.profile.setParams({ icr: 12.5, isf: 2.5, icrBreakfast }, 2000)
+      await open(ctx.w, '计算系数')
+      return ctx
+    }
+    const breakfast = (w: W) => field(w, 'icrBreakfast').element as HTMLInputElement
+    const count = async () => (await useRepository().listParamVersions()).length
+
+    it('选填项写明时段，留空的意思，链接到推荐，并提醒以前改小过的全天系数', async () => {
+      const { w } = await openParams()
+      expect(w.text()).toContain('早餐碳水系数（选填，04:00–10:59 吃的）')
+      expect(w.text()).toContain('留空就和全天一样。')
+      expect(w.text()).toContain('如果以前为了早餐把全天的数改小过，请和医生商量要不要改回去。')
+      const link = w.findAll('a').find(a => a.text() === '不知道填多少？看推荐')!
+      expect(link.attributes('href')).toContain('/review?tab=params')
+      expect(breakfast(w).value).toBe('')
+    })
+
+    it('新填时弹窗写明系数和剂量变化；取消不新建版本，确认后各处都写出来', async () => {
+      const { w, profile } = await openParams()
+      await field(w, 'icrBreakfast').setValue('9')
+      ui.confirm.mockRejectedValueOnce('cancel')
+      await click(w, '保存系数')
+      expect(lines()).toEqual([
+        '碳水系数 12.5 → 12.5', '敏感系数 2.5 → 2.5', '早餐碳水系数 12.5（和全天一样）→ 9',
+        '同样吃 45 克碳水，早餐短效从约 3.6 单位变成约 5 单位。', '请先和医生核对。',
+      ])
+      expect(await count()).toBe(1)
+      await click(w, '保存系数')
+      expect(profile.params).toMatchObject({ icr: 12.5, icrBreakfast: 9 })
+      expect(await count()).toBe(2)
+      expect(breakfast(w).value).toBe('9')
+      expect(w.text()).toContain('1 单位抵 12.5 克碳水（早餐 9）· 降 2.5')
+      expect(w.get('.history li').text()).toContain('碳水系数 12.5 · 早餐 9 · 敏感系数 2.5')
+      expect(w.get('.param-meaning').text()).toContain('早餐碳水系数')
+    })
+
+    it('比全天多打超过四成时多一句', async () => {
+      const { w } = await openParams()
+      const warn = '比全天多打了四成以上，请再核对一遍'
+      ui.confirm.mockRejectedValue('cancel')
+      await field(w, 'icrBreakfast').setValue('9')
+      await click(w, '保存系数')
+      expect(ui.confirm.mock.lastCall![0].message).not.toContain(warn)
+      await field(w, 'icrBreakfast').setValue('8')
+      await click(w, '保存系数')
+      expect(ui.confirm.mock.lastCall![0].message).toContain(warn)
+    })
+
+    it('清空后保存即停用，弹窗写明', async () => {
+      const { w, profile } = await openParams(9)
+      expect(breakfast(w).value).toBe('9')
+      await field(w, 'icrBreakfast').setValue('')
+      await click(w, '保存系数')
+      expect(lines()).toContain('早餐碳水系数 9 → 12.5（和全天一样）')
+      expect(lines()).toContain('同样吃 45 克碳水，早餐短效从约 5 单位变成约 3.6 单位。')
+      expect(lines()).toContain('请先和医生核对。')
+      expect(profile.params!.icrBreakfast).toBeUndefined()
+    })
+
+    it('只改全天系数时早餐系数不动，弹窗写明', async () => {
+      const { w, profile } = await openParams(9)
+      await field(w, 'icr').setValue('11')
+      ui.confirm.mockRejectedValueOnce('cancel')
+      await click(w, '保存系数')
+      expect(lines()).toEqual(['碳水系数 12.5 → 11', '敏感系数 2.5 → 2.5', '早餐碳水系数不变，仍是 9'])
+      expect(await count()).toBe(2)
+      await click(w, '保存系数')
+      expect(profile.params).toMatchObject({ icr: 11, icrBreakfast: 9 })
+    })
+
+    it('超出范围时拒绝，不弹确认框', async () => {
+      const { w } = await openParams()
+      await field(w, 'icrBreakfast').setValue('1.5')
+      await click(w, '保存系数')
+      expect(ui.fail).toHaveBeenLastCalledWith('早餐碳水系数应在 2–50 之间')
+      expect(ui.confirm).not.toHaveBeenCalled()
+      expect(await count()).toBe(1)
+    })
+
+    it('恢复版本时早餐系数一起恢复，确认框写明', async () => {
+      const { w, profile } = await openParams(9)
+      await click(w, '恢复此版本') // 回到没有早餐系数的首个版本
+      expect(lines()).toEqual([
+        '碳水系数 12.5 → 12.5', '敏感系数 2.5 → 2.5', '早餐碳水系数 9 → 12.5（和全天一样）',
+        '请先和医生核对。仅恢复系数，保存后立即生效，结束候选观察。历史记录保留。',
+      ])
+      expect(profile.params!.icrBreakfast).toBeUndefined()
+      expect(breakfast(w).value).toBe('')
+    })
+
+    it('两个版本早餐系数相同时恢复，写明不变', async () => {
+      const { w, profile } = await openParams(9)
+      await profile.setParams({ icr: 11, isf: 2.5, icrBreakfast: 9 }, 3000)
+      await open(w, '计算系数'); await open(w, '计算系数')
+      await field(w, 'icr').setValue('10')
+      await click(w, '保存系数')
+      await w.findAll('.history li')[1]!.get('button').trigger('click')
+      await settle()
+      expect(lines()).toContain('早餐碳水系数不变，仍是 9')
+    })
+
+    it('前后都没有早餐系数时，恢复确认框不提早餐', async () => {
+      const { w } = await openParams()
+      await field(w, 'icr').setValue('11')
+      await click(w, '保存系数')
+      await click(w, '恢复此版本')
+      expect(lines()).toEqual([
+        '碳水系数 11 → 12.5', '敏感系数 2.5 → 2.5',
+        '请先和医生核对。仅恢复系数，保存后立即生效，结束候选观察。历史记录保留。',
+      ])
+    })
   })
 
   it('rejects non-positive ICR', async () => {

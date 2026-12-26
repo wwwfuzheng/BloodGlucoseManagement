@@ -269,6 +269,16 @@ describe('CalibratePage', () => {
     expect(w.get('.observing a').attributes('href')).toBe('#/review?tab=params')
   })
 
+  it('设了早餐系数时，观察候选的确认框写明早餐系数不变', async () => {
+    const { w } = await setup([done({}), corr(60), corr(30)],
+      () => useProfileStore().setParams({ icr: 12.5, isf: 2.5, icrBreakfast: 9 }, NOW - 10 * DAY))
+    ui.confirm.mockRejectedValueOnce('cancel')
+    await click(w, '.result .save')
+    expect(ui.confirm.mock.lastCall![0].message.split('\n')).toEqual([
+      '碳水系数 12.5 → 12.5', '敏感系数 2.5 → 2', '早餐碳水系数不变，仍是 9', '只用之后的日常试算做对照。当前系数和用药建议不变。',
+    ])
+  })
+
   it('a big change is limited and says so; scattered results offer nothing', async () => {
     const { w } = await setup([done({}), corr(60, 10.5), corr(30, 10.5)])
     expect(w.find('.result .save').text()).toContain('敏感系数 1.9')
@@ -397,8 +407,12 @@ describe('候选系数核对', () => {
 
   it('启用候选系数时保留现在的早餐系数', async () => {
     const { w, profile, id } = await observe(3, 'candidate', 9)
+    expect(w.text()).toContain('早餐碳水系数不变，仍是 9')
     await click(w, '.van-checkbox')
     await click(w, '.adopt')
+    expect(ui.confirm.mock.lastCall![0].message.split('\n')).toEqual([
+      '碳水系数 12.5 → 12.5', '敏感系数 2.5 → 2', '早餐碳水系数不变，仍是 9', '将新建版本，之后的试算立即按新系数算。历史试算不变。',
+    ])
     expect(profile.params).toMatchObject({ isf: 2, icrBreakfast: 9, source: 'calibrated', candidateId: id })
   })
 
@@ -410,9 +424,18 @@ describe('候选系数核对', () => {
     const lunch = await observe(3, 'candidate', 9, { extraTests, carbs: 40 })
     expect(lunch.profile.profile!.candidate!.icr).toBe(10)
     expect(lunch.w.find('.adopt').exists()).toBe(true)
+    expect(lunch.w.text()).toContain('碳水系数有变化，只用按全天系数算的午餐、晚餐等复盘核对。早餐用单独的系数，不算在内。')
     const breakfast = await observe(3, 'candidate', 9, { extraTests, carbs: 40, hour: 8 })
     expect(breakfast.w.text()).toContain('资料不足')
     expect(breakfast.w.find('.adopt').exists()).toBe(false)
+  })
+
+  it('没设早餐系数时，候选面板的说法和以前一样', async () => {
+    const extraTests = [96, 84].map(h => done({ kind: 'meal', startedAt: NOW - h * HOUR, dueAt: NOW - (h - 5) * HOUR,
+      finishedAt: NOW - (h - 5) * HOUR, startBg: 8, endBg: 8, units: 4, carbs: 40, minBg: undefined, maxBg: undefined }))
+    const { w } = await observe(3, 'candidate', undefined, { extraTests, carbs: 40 })
+    expect(w.text()).toContain('碳水系数有变化，只用有进餐的复盘核对。')
+    expect(w.text()).not.toContain('早餐')
   })
 
   it('确认前复盘读数被删除，重新核验并拒绝启用', async () => {

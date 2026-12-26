@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { enableAutoUnmount, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { setRepository } from '../../src/data/repo'
 import { useProfileStore } from '../../src/stores/profile'
@@ -106,4 +106,24 @@ it('低血糖只在 8 天前时，看近 7 天不提醒，看近 14 天写明是
   expect(w.find('.risk-note').exists()).toBe(false)
   expect(w.find('.risk').exists()).toBe(false)
   expect(w.find('.mine').exists()).toBe(true)
+})
+
+it('同期的其他系数写出那一版的早餐系数', async () => {
+  const store = useProfileStore()
+  await store.setParams({ icr: 12.5, isf: 2.5, icrBreakfast: 9 }, start + 1000)
+  const paramVersionId = store.params!.id
+  await store.setParams({ icr: 11, isf: 2.5, icrBreakfast: undefined }, start + 2000)
+  const row: ReviewRow = {
+    trial: {
+      id: 'old', createdAt: start + 1500, paramVersionId, targets: DEFAULT_TARGETS, warnings: [],
+      form: { insulinId: 'aspart', units: 6, bg: 8, carbs: 40, trend: 'flat', absorptionMin: 180, mealOffsetMin: 0 },
+      prediction: [{ t: start, bg: 8 }, { t: time, bg: 7 }], review: { actualBg: 9, dueAt: time },
+    },
+    quality: 'standard', low: false, reasons: [],
+    points: [{ time, value: 9, minutes: 120, predicted: 7, end: false }],
+  }
+  const w = mount(ReviewInsights, { props: { rows: [row], now }, global: { stubs: { ReviewChart: true } } })
+  await new Promise(r => setTimeout(r, 30))
+  await flushPromises()
+  expect(w.find('.history').text()).toContain('碳水系数 12.5 · 早餐 9 · 敏感系数 2.5')
 })

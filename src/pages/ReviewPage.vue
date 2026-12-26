@@ -202,7 +202,7 @@ const signed = (x: number) => (Math.abs(x) < 0.05 ? '0.0' : (x > 0 ? '+' : '') +
           :ready-id="readyId" :pending-id="ordered[0]?.id">
           <section v-if="profile.params" class="card">
             <h2 class="section-title">现在用的系数</h2>
-            <ParamMeaning :icr="profile.params.icr" :isf="profile.params.isf" />
+            <ParamMeaning :icr="profile.params.icr" :isf="profile.params.isf" :icr-breakfast="profile.params.icrBreakfast" />
             <p>复盘不会自动改系数。若多次偏差较大，请和医生核对记录，商量是否需要专项测试。</p>
             <a class="settings" href="#/settings?section=params">去设置查看系数版本</a>
           </section>

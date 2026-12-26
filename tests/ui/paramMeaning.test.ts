@@ -30,4 +30,14 @@ describe('系数的意思', () => {
       expect(Number(m[1]) - 7.5).toBeCloseTo(Number(m[2]) * isf, 1)
     }
   })
+  it('设了早餐系数时在两项中间多一项，写明时段', () => {
+    const none = { icr: 12, isf: 2.5, icrBreakfast: undefined }
+    const items = paramMeaning({ ...none, icrBreakfast: 9 })
+    expect(items.map(i => i.name)).toEqual(['碳水系数', '早餐碳水系数', '敏感系数'])
+    expect(items[1]).toEqual({
+      name: '早餐碳水系数', value: '9', unit: '克/单位', means: '04:00–10:59 吃的，1 单位短效大约能抵 9 克碳水。',
+      example: '比如早餐吃 36 克碳水，算出来约 4 单位。', direction: '数字越小，同样的早餐算出来打得越多。',
+    })
+    expect(paramMeaning(none)).toHaveLength(2)
+  })
 })
