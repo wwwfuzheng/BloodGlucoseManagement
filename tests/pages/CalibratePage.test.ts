@@ -392,6 +392,7 @@ describe('候选系数核对', () => {
       expect(w.text()).toContain(text)
       expect(w.find('.adopt').exists()).toBe(false)
       await click(w, '.discard')
+      expect(w.text()).toContain('复盘不会自动改系数。早餐系数可以在「我的系数」里按建议订正，其他系数请和医生核对。')
       expect(profile.profile!.candidate).toBeUndefined()
       expect((await repo.getProfile())!.candidate).toBeUndefined()
       expect(await repo.listParamVersions()).toHaveLength(1)

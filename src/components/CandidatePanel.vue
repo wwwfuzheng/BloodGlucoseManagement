@@ -95,7 +95,7 @@ async function adopt() {
     </template>
     <template v-else>
       <h2>候选系数</h2>
-      <p>日常复盘只做核对，不会改系数。和医生商量后，可用专项测试结果建立候选，再用之后的日常试算对照。</p>
+      <p>复盘不会自动改系数。早餐系数可以在「我的系数」里按建议订正，其他系数请和医生核对。商量后，可用专项测试结果建立候选，再用之后的日常试算对照。</p>
       <router-link to="/calibrate">查看专项校准</router-link>
     </template>
   </section>

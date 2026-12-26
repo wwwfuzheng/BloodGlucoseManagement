@@ -46,15 +46,17 @@ engine/              纯 TS 计算引擎：无 Vue、无 IO、无 Date.now()，�
 - **长效是「偏差模型」**（basal.ts）：按时打的长效对预测的影响为 0，只有漏打、晚打、多打才让曲线偏移。没记录的长效默认按习惯时间打过（`withAssumedBasal`）。只有用户当天点了「还没打」（`meta.basalReminderDismissedOn`）才按漏打计算。
 - **运动 = 胰岛素作用放大**（exercise.ts）：运动期间和结束后，把身上胰岛素的作用乘上一个倍率，倍率随时间衰减。没有「消耗了多少克糖」这种模型。
 - **timeline.ts** 给曲线页用：最近 24 小时里每条血糖记录都是一个锚点，从每个锚点用 `predict` 推到下一个锚点，再拿推算值和实际值比误差。窗口内最新的动态血糖仪（CGM）读数只在没有手记血糖或比最后一条手记更新时成为最后一个锚点，不参与手记血糖的误差统计。
-- **calibrate.ts** 是专项校准（`/calibrate`）的计算：看长效稳不稳、测碳水系数、测敏感系数三种测试，算出系数的范围和建议值。测试剂量要先在两个系数都放大 1.5 倍的假设下通过 `predict` 的低血糖校验。系数往小改（多打胰岛素）一次最多 25%，幅度以这批测试开始前的版本为准。
+- **每一餐的碳水系数用 `mealIcr(meal, params)` 取**（params.ts）：吃饭时间在 04:00–10:59 的用 `icrBreakfast`，没设就用 `icr`；早餐时间的快糖（吸收不超过 60 分钟）取两个里较大的，免得高估补糖后的回升。从系数版本取 `Params` 用 `paramsOf`，不要手拼 `{ icr, isf }`，会丢掉早餐系数。
+- **breakfastIcr.ts** 是早餐系数的推荐规则（`adviseBreakfastIcr`，限制都在 `BREAKFAST_RULES`）。从复盘记录里挑样本、写卡片文案在 `src/ui/breakfast.ts`（`breakfastReport`、`breakfastText`）。保存走 `calibrate` store 的 `adoptBreakfast`，在事务里按最新记录重算，不一样就不存。
+- **calibrate.ts** 是专项校准（`/calibrate`）的计算：看长效稳不稳、测碳水系数、测敏感系数三种测试，算出系数的范围和建议值。测试剂量要先在两个系数都放大 1.5 倍的假设下通过 `predict` 的低血糖校验。系数往小改（多打胰岛素）一次最多 25%，幅度以这批测试开始前的版本为准。测的是全天系数：设了早餐系数时，早餐时间的定量餐不算进去，候选也沿用现在的早餐系数。
 - 胰岛素目录在 insulins.ts，用户在设置里改的曲线参数通过 `resolveCatalog(overrides)` 叠加上去。判断一针是短效还是长效，一律看 `catalog[id].role`。
 
 ### 数据层（src/data）
 
 - 页面和 store 只通过 `useRepository()` 访问数据。`main.ts` 用 `setRepository(new DexieRepository(new AppDB()))` 注入，测试里注入 `freshRepo()`。不要在页面里直接 import Dexie 表。
-- 有两套版本号，别混：Dexie 的 `this.version(n)`（db.ts，目前到 4）管 IndexedDB 结构；`SCHEMA_VERSION`（schema.ts，目前是 3）管备份文件格式。
+- 有两套版本号，别混：Dexie 的 `this.version(n)`（db.ts，目前到 4）管 IndexedDB 结构；`SCHEMA_VERSION`（schema.ts，目前是 5）管备份文件格式。
 - 给记录加字段时，要一起改：`schema.ts` 的类型、需要索引时 `db.ts` 加新 version、`repo.ts` 里导入备份用的 `isXxxRecord` 校验（旧备份没有这个字段也必须能导入）、对应的备份测试。
-- CGM 读数（`cgm` 表）**不进备份**，也不出现在记录页、复盘、试算里，只在曲线页用。
+- CGM 读数（`cgm` 表）**不进备份**，也不出现在记录页、复盘、试算里，只在曲线页用。早餐系数的推荐也不能用它。
 - 一次「确认并记录」会在一个 `repo.transaction` 里写入剂量、餐、运动、血糖和试算快照（TrialRecord）。TrialRecord 用 doseId / mealId / bgId / exerciseId 关联这几条记录，记录页靠这些 id 把同一次试算的记录归成一张卡片。
 - 选好的食物用 `PickedFood`（`src/data/foods.ts`）：碳水只按 `portions` 算，`grams` 只记住用户按克填的数。改 `gramsPerPortion` 时要同时核对 `weighNote`（称的是生重还是熟重、去不去皮），填错会让碳水差几倍。
 - 内置食物在 `src/assets/foods.json`。数值必须有出处（《中国食物成分表》等，写在 `source` 字段），不能编。吸收速度怎么分档写在 `src/data/foods.ts` 顶部的注释里。
@@ -73,10 +75,11 @@ engine/              纯 TS 计算引擎：无 Vue、无 IO、无 Date.now()，�
 
 - **避免低血糖永远优先于落在理想区间。** 任何建议都必须先通过低血糖校验，校验不过就明说，不给数字。
 - **建议一律给范围**（「70–80 克」「4–5 单位」），不给单个看起来很精确的数。推算出来的数都写「约」「估计」「预计」。
-- **应用不能自己改系数。** ICR/ISF 只在用户确认后保存为新的 `ParamVersion`，每次试算快照记下当时用的版本。
+- **应用不能自己改系数。** ICR/ISF 和早餐系数只在用户确认后保存为新的 `ParamVersion`，每次试算快照记下当时用的版本。只有早餐系数能从日常复盘订正，全天系数和敏感系数不能。
+- **早餐系数说过「少打」或「不用多打」之后，同一批记录不能再得出多打的建议**，换系数版本、改设置再换回来也一样（`ratiosToAvoid`）。改推荐规则时要守住这条，并补测试。
 - 不给长效剂量调整建议。
 - 曲线页的推算值不能传给试算页用来算剂量；CGM 读数不能混进用户自己记的血糖。
-- 文案用简单直白的中文。计划卡片的文案集中在 `src/ui/planSummary.ts`（`ADVICE_COPY` 等），免责声明在 `src/copy.ts`。
+- 文案用简单直白的中文。计划卡片的文案集中在 `src/ui/planSummary.ts`（`ADVICE_COPY` 等），早餐系数卡片的在 `src/ui/breakfast.ts`，免责声明在 `src/copy.ts`。
 - 布局要在 375px 宽的屏幕上能用，可点区域至少 44px 高。
 - iOS 上 Safari 和「添加到主屏幕」打开的应用数据各存一份（`src/platform.ts`），涉及存储或安装引导时要考虑这一点。
 

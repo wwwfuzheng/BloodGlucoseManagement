@@ -138,14 +138,14 @@ function direction(mean: number) {
           <summary>为什么有的餐次记录不足？</summary>
           <p>每餐分别看不同日期的记录。需要原计划、打针和血糖都能核对，当前系数、针型、计算设置和核对时间一致。漏记、额外加餐、上一针还有作用或运动等都可能影响判断。</p>
           <p>同一餐至少有 3 天可比较，才描述这段时间的偏差。实测都在预计上下 2 mmol/L 以内时显示较接近，都超过这个差距且方向相同时才提示偏高或偏低。</p>
-          <p>前后两段都有足够记录，才列出上期数值。发现低血糖时优先核对风险。差距只能说明这些记录的情况，不能用来确定用药。</p>
+          <p>前后两段都有足够记录，才列出上期数值。发现低血糖时优先核对风险。这些差距只能说明记录的情况，不能直接用来改剂量。</p>
         </details>
       </template>
 
       <h3 v-if="report.total">详细统计</h3>
       <p v-if="report.total">普通 {{ report.standard }} 次，有干扰 {{ report.excluded }} 次。可供核对和普通记录计入平均值。</p>
       <p v-if="report.reasons.length">还要留意这些情况。{{ report.reasons.join('、') }}。</p>
-      <p v-if="report.total">请勿据此自行调整用药。</p>
+      <p v-if="report.total">这些差距只能说明记录的情况，不能直接用来改剂量。早餐系数看上面的建议，其他系数请和医生核对。</p>
       <template v-if="report.summary.count">
         <details v-for="group in groups" :key="group.title">
           <summary>{{ group.title }}</summary>
