@@ -49,7 +49,7 @@ it('切换近 7、14、30 天，显示当前版本的误差和低血糖提醒，
   expect(w.text()).toContain('约 2 小时')
   // 上面的卡片会给早餐系数的建议，这里要和它说得一致
   expect(w.text()).toContain('发现低血糖时优先核对风险。这些差距只能说明记录的情况，不能直接用来改剂量。')
-  expect(w.text()).toContain('这些差距只能说明记录的情况，不能直接用来改剂量。早餐系数看上面的建议，其他系数请和医生核对。')
+  expect(w.text()).toContain('这些差距只能说明记录的情况，不能直接用来改剂量。早餐系数看上面的建议，改哪个系数都请先和医生核对。')
   await buttons[2]!.trigger('click')
   await w.setProps({ rows: [{ ...row, quality: 'excluded', low: true, firstLowAt: time, reasons: ['有加餐'] }] })
   expect(w.text()).toContain('低血糖')

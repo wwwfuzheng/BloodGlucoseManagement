@@ -244,7 +244,7 @@ describe('ReviewPage', () => {
     expect(w.get('.param-meaning').text()).toContain('1 单位短效大约让血糖降 2.5')
     expect(w.get('.param-meaning').text()).toContain('打多少请到试算页算')
     ascending(order('现在用的系数', '碳水系数', '敏感系数', '原来的预测准吗？'))
-    expect(text()).toContain('复盘不会自动改系数。早餐系数可以在「我的系数」里按建议订正，其他系数请和医生核对。')
+    expect(text()).toContain('复盘不会自动改系数。早餐系数可以按下面的建议订正，其他系数在设置里改。改之前都请先和医生核对。')
     expect(w.findAll('.param-meaning')).toHaveLength(1)
     await useRepository().saveBg({ id: 'low', time: DUE, value: 3.3, source: 'manual' })
     document.dispatchEvent(new Event('visibilitychange'))
@@ -252,10 +252,11 @@ describe('ReviewPage', () => {
     ascending(order('近 14 天出现过低血糖', '现在用的系数', '原来的预测准吗？'))
   })
 
-  it('操作说明写明早餐系数可以按建议订正，其他系数和医生核对', async () => {
+  it('操作说明写明早餐系数可以按建议订正，改哪个系数都先和医生核对', async () => {
     const { w } = await setup([])
     await click(w, '怎么用')
-    expect(w.get('.page-guide').text()).toContain('复盘不会自动改系数。早餐系数可以在「我的系数」里按建议订正，其他系数请和医生核对。')
+    expect(w.get('.page-guide').text()).toContain('复盘不会自动改系数。早餐系数可以在「我的系数」里按建议订正，其他系数在设置里改。改之前都请先和医生核对。')
+    expect(w.get('.page-guide').text()).toContain('接着是各个系数的意思')
   })
 
   it('两个日常入口之外，页头常驻专项校准，未到期时明确下次核对时间', async () => {
