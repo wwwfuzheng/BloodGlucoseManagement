@@ -223,7 +223,6 @@ const KEEP = {
   notHigh: '早餐实测没有高于预计，不用多打。',
   close: '早餐实测和预计接近。',
   shared: '三餐都偏高，不只是早餐，先不用单独改早餐。可以和医生核对全天系数。',
-  atLimit: '早餐比全天多打约三成半。还偏高请找医生，不要再改小。',
 } as const
 
 const WAIT = {
@@ -234,6 +233,15 @@ const WAIT = {
 } as const satisfies Record<string, [title: string, line: (days: number) => string]>
 
 export interface BreakfastText { title: string; lines: string[]; action?: string }
+
+/** 范围两头一样时为空 */
+const rangeClause = (low: number, high: number): string =>
+  low < high ? `算下来约 ${low}–${high} 克/单位，取打得较少的一头。` : ''
+
+/** 自己填的可能比推荐的上限还小，所以写实际多打了多少 */
+function limitLine({ icr, icrBreakfast = icr }: Params): string {
+  return `早餐比全天多打约 ${Math.round((icr / icrBreakfast - 1) * 100)}%，已经到推荐的上限。还偏高请找医生，不要再改小。`
+}
 
 /** 早餐系数卡片的文案。算出来的数超出能填的范围时没有，免得照着填却存不了 */
 export function breakfastText({ advice, days, meanError }: BreakfastReport, p: Params): BreakfastText | undefined {
@@ -253,23 +261,25 @@ export function breakfastText({ advice, days, meanError }: BreakfastReport, p: P
         title: `建议改成 ${value}`,
         lines: [
           `${compared}${errorClause(meanError, '高')}。`,
-          low < high ? `算下来约 ${low}–${high} 克/单位，取打得较少的一头。` : '',
+          rangeClause(low, high),
           limited ? LIMITED[limited] : '',
         ].filter(Boolean),
         action: `改成 ${value}`,
       }
     }
-    case 'loosen':
+    case 'loosen': {
+      const { value, low, high } = advice, range = rangeClause(low, high)
       return {
-        title: `建议改成 ${advice.value}`,
-        lines: [`${compared}${errorClause(meanError, '低')}，早餐可能打多了。`], action: `改成 ${advice.value}`,
+        title: `建议改成 ${value}`,
+        lines: [`${compared}${errorClause(meanError, '低')}。`, range ? `早餐可能打多了，${range}` : '早餐可能打多了。'],
+        action: `改成 ${value}`,
       }
+    }
     case 'reset':
       return { title: '建议先改回和全天一样', lines: [`${DAYS}早餐后有 ${advice.lows} 次低血糖。`], action: '改回和全天一样' }
-    case 'keep': {
-      const title = advice.reason === 'atLimit' ? '已经到上限' : p.icrBreakfast === undefined ? '先不用设' : '先不用改'
-      return { title, lines: [KEEP[advice.reason]] }
-    }
+    case 'keep':
+      if (advice.reason === 'atLimit') return { title: '已经到上限', lines: [limitLine(p)] }
+      return { title: p.icrBreakfast === undefined ? '先不用设' : '先不用改', lines: [KEEP[advice.reason]] }
     case 'wait': {
       const [title, line] = WAIT[advice.reason]
       return { title, lines: [line(days)] }

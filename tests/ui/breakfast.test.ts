@@ -754,14 +754,21 @@ describe('卡片上的文案', () => {
   ])('改小被限制住（%s）：不写范围，写为什么只改到这里', (limited, reason) => {
     expect(text(tighten({ low: 10.1, limited }))!.lines).toEqual(['近 14 天有 5 天早餐能比较，实测平均比预计高约 1.0。', reason])
   })
-  it('改大', () => {
+  it('改大：范围两头一样时不写范围', () => {
     const loosen: BreakfastAdvice = { kind: 'loosen', value: 12, low: 11.7, high: 12 }
+    const compared = '近 14 天有 3 天早餐能比较，实测平均比预计低约 0.8。'
     expect(text(loosen, { days: 3, meanError: -0.8 })).toEqual({
-      title: '建议改成 12', lines: ['近 14 天有 3 天早餐能比较，实测平均比预计低约 0.8，早餐可能打多了。'], action: '改成 12',
+      title: '建议改成 12', lines: [compared, '早餐可能打多了，算下来约 11.7–12 克/单位，取打得较少的一头。'], action: '改成 12',
     })
+    expect(text({ ...loosen, low: 12 }, { days: 3, meanError: -0.8 })!.lines).toEqual([compared, '早餐可能打多了。'])
     for (const meanError of [0.2, 0.04, 0, -0.04]) {
-      expect(text(loosen, { days: 3, meanError })!.lines).toEqual(['近 14 天有 3 天早餐能比较，早餐可能打多了。'])
+      expect(text(loosen, { days: 3, meanError })!.lines[0]).toBe('近 14 天有 3 天早餐能比较。')
     }
+  })
+  it.each([[9.3, 34], [8, 56]])('已经到上限：早餐 %s 时写实际多打的百分比 %s', (icrBreakfast, percent) => {
+    expect(text({ kind: 'keep', reason: 'atLimit' }, {}, { ...params, icrBreakfast })).toEqual({
+      title: '已经到上限', lines: [`早餐比全天多打约 ${percent}%，已经到推荐的上限。还偏高请找医生，不要再改小。`],
+    })
   })
   it('平均误差四舍五入后是 0、或者和建议的方向相反时，不写那一句', () => {
     for (const meanError of [0.04, 0, -0.04, -0.3]) expect(text(tighten(), { meanError })!.lines[0]).toBe('近 14 天有 5 天早餐能比较。')
@@ -776,7 +783,6 @@ describe('卡片上的文案', () => {
     [{ kind: 'keep', reason: 'notHigh' }, '先不用改', '早餐实测没有高于预计，不用多打。'],
     [{ kind: 'keep', reason: 'close' }, '先不用改', '早餐实测和预计接近。'],
     [{ kind: 'keep', reason: 'shared' }, '先不用改', '三餐都偏高，不只是早餐，先不用单独改早餐。可以和医生核对全天系数。'],
-    [{ kind: 'keep', reason: 'atLimit' }, '已经到上限', '早餐比全天多打约三成半。还偏高请找医生，不要再改小。'],
     [{ kind: 'wait', reason: 'recentLow' }, '先不推荐多打', '近 14 天出现过低血糖，请先和医生核对。'],
     [{ kind: 'wait', reason: 'few' }, '记录还不够', '要有 5 天能比较的早餐，现在有 2 天。'],
     [{ kind: 'wait', reason: 'peers' }, '还缺午餐或晚餐', '要有 3 天能比较的午餐或晚餐，才看得出是不是只有早餐偏高。'],
