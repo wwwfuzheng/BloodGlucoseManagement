@@ -100,6 +100,17 @@ describe('calibrate store', () => {
     await expect(calib.start(meal, NOW)).rejects.toThrow('已经有一个测试在进行')
   })
 
+  it('设了早餐系数后，早餐时间的定量餐开始不了，什么都不写', async () => {
+    const { calib, profile, repo } = await withBasalPass()
+    await profile.setParams({ icr: 12.5, isf: 2.5, icrBreakfast: 6 }, NOW - DAY)
+    const morning = NOW - 4 * HOUR // 08:00
+    await expect(calib.start({ ...meal, bgAt: morning - 2 * MIN }, morning)).rejects.toThrow('现在还不能开始')
+    expect(calib.blocks('meal', morning)).toEqual([{ code: 'breakfast', until: NOW - HOUR }])
+    expect(await repo.listDoses(0, NOW + DAY)).toEqual([])
+    expect(await repo.listMeals(0, NOW + DAY)).toEqual([])
+    expect(await repo.listBg(0, NOW + DAY)).toEqual([])
+    expect(await repo.listCalibTests()).toHaveLength(1) // 只有先前那次查长效
+  })
   it('checks the records again at the moment of starting', async () => {
     const { calib, repo } = await withBasalPass()
     await repo.saveDose({ id: 'x', time: NOW - HOUR, insulinId: 'aspart', units: 2, role: 'bolus', source: 'manual' })

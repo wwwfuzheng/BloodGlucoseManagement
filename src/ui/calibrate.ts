@@ -107,6 +107,7 @@ export function blockText(b: CalibBlock, now: EpochMs): string {
     case 'needBasal': return `先做完第 1 步「${KIND_NAME.basal}」并通过`
     case 'basalOff': return '长效今天漏打了，或者最近打的时间、剂量和平时不一样，等恢复正常再测'
     case 'overnight': return `现在开始要到${localDateKey(b.until) === localDateKey(now) ? ' ' : ''}${untilText(b.until, now)} 才结束，睡着后没法看血糖，换白天测`
+    case 'breakfast': return `早餐用的是单独的系数，测全天系数请等到 ${untilText(b.until, now)} 以后`
     case 'bolusActive': return `还有短效没起完作用，${untilText(b.until, now)} 以后再测`
     case 'mealRecent': return `吃的东西还没吸收完，${untilText(b.until, now)} 以后再测`
     case 'exerciseRecent': return `运动后 12 小时内胰岛素作用会变强，${untilText(b.until, now)} 以后再测`
@@ -148,6 +149,8 @@ export function stepStatus(kind: CalibKind, r: CalibResult): { text: string; don
   if (s.count < CALIB.needed) return { text: `测了 ${s.count} 次，还要 ${CALIB.needed - s.count} 次`, done: false }
   return { text: `测了 ${s.count} 次，差得有点多，再加 1 次`, done: false }
 }
+
+export const skippedBreakfastText = (n: number): string => `早上的 ${n} 次定量餐没有算进全天系数`
 
 const PARAM_NAME = { icr: '碳水系数', isf: '敏感系数' } as const
 

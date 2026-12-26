@@ -252,6 +252,20 @@ describe('CalibratePage', () => {
     expect(ui.dialog.mock.lastCall![0].message).toContain('这次不算')
   })
 
+  it('设了早餐系数：早上的定量餐不能开始，做过的也不算进全天系数', async () => {
+    const eight = new Date(2026, 0, 4, 8, 0).getTime()
+    const morning = [eight, eight - DAY].map(at => done({ kind: 'meal', startedAt: at, dueAt: at + 5 * HOUR,
+      finishedAt: at + 5 * HOUR, units: 4, carbs: 45, endBg: 8, minBg: undefined, maxBg: undefined }))
+    const { w, profile } = await setup([done({}), ...morning])
+    expect(w.find('.result').text()).not.toContain('定量餐')
+    await profile.setParams({ icr: 12.5, isf: 2.5, icrBreakfast: 9 }, NOW - DAY)
+    await settle()
+    expect(w.find('.result').text()).toContain('早上的 2 次定量餐没有算进全天系数')
+    vi.setSystemTime(new Date(2026, 0, 6, 9, 0).getTime()) // 只能往后拨：时间倒退时 Vue 会忽略点击
+    await click(w, '.step-meal .start-btn')
+    expect(w.find('.start-form').text()).toContain('早餐用的是单独的系数，测全天系数请等到 11:00 以后')
+    expect(w.find('.start-form .go').exists()).toBe(false)
+  })
   it('result: show range, begin observation after confirming, keep active version', async () => {
     const { w, profile, repo } = await setup([done({}), corr(60), corr(30)]) // ISF 2.0
     expect(w.find('.result').text()).toContain('敏感系数约 1.8–2.2（现在 2.5）')

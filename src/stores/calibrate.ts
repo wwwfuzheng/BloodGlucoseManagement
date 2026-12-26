@@ -1,12 +1,11 @@
 import { defineStore } from 'pinia'
 import type { DoseEvent, EpochMs, MealEvent, Trend } from '../engine/types'
 import {
-  bgBlock, CALIB, calibrate, cautiousParams, interference, startBlocks, testDurationMin, unitOptions,
+  bgBlock, CALIB, calibMealDelayMin, calibrate, cautiousParams, interference, startBlocks, testDurationMin, unitOptions,
   type CalibBlock, type CalibKind, type CalibResult,
 } from '../engine/calibrate'
 import { basalDeviationEffect, basalReminderDue, withAssumedBasal } from '../engine/basal'
 import { checkParams } from '../engine/bounds'
-import { INSULINS } from '../engine/insulins'
 import { paramsOf } from '../engine/params'
 import { validateInputs } from '../engine/safety'
 import { localDateKey } from '../engine/time'
@@ -61,6 +60,7 @@ export const useCalibrateStore = defineStore('calibrate', {
         return startBlocks({
           kind, now, insulinId: p.bolusInsulinId, catalog, ...records.history, bg: records.bg, tests: s.tests,
           hypo: profile.targets.hypo, basalOff: missed || Math.abs(off) >= BASAL_OFF_MMOL,
+          breakfastSet: profile.params?.icrBreakfast !== undefined,
         })
       }
     },
@@ -201,8 +201,7 @@ export const useCalibrateStore = defineStore('calibrate', {
         }
         if (t.mealId !== undefined) {
           const own = meals.find(m => m.id === t.mealId)
-          const delay = INSULINS[t.insulinId].family === 'regular' ? 30 : 0
-          if (own && near(own.time, t.startedAt + delay * MIN)) next.carbs = own.totalCarbs
+          if (own && near(own.time, t.startedAt + calibMealDelayMin(t.insulinId) * MIN)) next.carbs = own.totalCarbs
           else cause ??= 'record'
         }
         if (cause) { next.status = 'void'; next.voidReason = 'interfered' }
@@ -328,5 +327,5 @@ export const useCalibrateStore = defineStore('calibrate', {
 /** 常规胰岛素 R 打完 30 分钟再吃，速效马上吃（与试算页的默认一致） */
 function mealDelayMin(): number {
   const p = useProfileStore().profile
-  return p && INSULINS[p.bolusInsulinId].family === 'regular' ? 30 : 0
+  return p ? calibMealDelayMin(p.bolusInsulinId) : 0
 }

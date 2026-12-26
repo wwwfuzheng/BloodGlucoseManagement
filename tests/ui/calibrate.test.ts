@@ -9,7 +9,7 @@ const NOW = new Date(2026, 0, 5, 12, 0).getTime(), MIN = 60_000, HOUR = 60 * MIN
 const T = APP_DEFAULT_TARGETS
 const more = (count: number) => ({ status: 'more' as const, count })
 const result = (over: Partial<CalibResult> = {}): CalibResult =>
-  ({ basal: 'pass', icr: more(0), isf: more(0), unusable: { meal: 0, correction: 0 }, ...over })
+  ({ basal: 'pass', icr: more(0), isf: more(0), unusable: { meal: 0, correction: 0 }, skippedBreakfast: 0, ...over })
 
 describe('calibrate copy', () => {
   it('untilText names the day when it is not today', () => {
@@ -28,6 +28,8 @@ describe('calibrate copy', () => {
     expect(blockText({ code: 'overnight', until: NOW + 13 * HOUR }, NOW)).toBe('现在开始要到明天 01:00 才结束，睡着后没法看血糖，换白天测')
     expect(blockText({ code: 'needBasal' }, NOW)).toContain('先做完第 1 步')
     expect(blockText({ code: 'basalOff' }, NOW)).toContain('长效')
+    expect(blockText({ code: 'breakfast', until: NOW - HOUR }, NOW - 3 * HOUR))
+      .toBe('早餐用的是单独的系数，测全天系数请等到 11:00 以后')
   })
   it('bgHint names the range; a real low says treat it first', () => {
     expect(bgHint('basal', 6, 'flat', T)).toBe('起点要在 6.5–10.0 之间，现在偏低，今天先不测')

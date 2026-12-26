@@ -11,7 +11,7 @@ import { useCalibrateStore } from '../stores/calibrate'
 import { useProfileStore } from '../stores/profile'
 import {
   BASAL_FAIL_TEXT, blockText, guide, KIND_NAME, KIND_PURPOSE, limitedText, LOW_STOP_TEXT, OBSERVE_TEXT, paramLine,
-  SCATTERED_TEXT, stepStatus, testLine,
+  SCATTERED_TEXT, skippedBreakfastText, stepStatus, testLine,
 } from '../ui/calibrate'
 import { confirmNearEstimate } from './confirmParams'
 import PageHeader from '../components/ui/PageHeader.vue'
@@ -76,7 +76,7 @@ const steps = computed(() => {
 })
 const showResult = computed(() => {
   const r = result.value
-  return !!r && r.basal !== 'fail' && (r.icr.count > 0 || r.isf.count > 0)
+  return !!r && r.basal !== 'fail' && (r.icr.count > 0 || r.isf.count > 0 || r.skippedBreakfast > 0)
 })
 const scattered = computed(() => result.value?.icr.status === 'scattered' || result.value?.isf.status === 'scattered')
 
@@ -169,6 +169,7 @@ async function restart() {
         <h2>结果</h2>
         <p>{{ paramLine('icr', result.icr, profile.params!.icr) }}</p>
         <p>{{ paramLine('isf', result.isf, profile.params!.isf) }}</p>
+        <p v-if="result.skippedBreakfast > 0" class="note">{{ skippedBreakfastText(result.skippedBreakfast) }}</p>
         <p v-if="scattered" class="note">{{ SCATTERED_TEXT }}</p>
         <template v-if="result.proposal">
           <p v-if="limitedText(result.proposal)" class="note">{{ limitedText(result.proposal) }}</p>

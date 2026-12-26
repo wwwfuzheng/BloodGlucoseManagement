@@ -97,6 +97,22 @@ describe('startBlocks', () => {
       expect(startBlocks({ ...base, kind, tests: [basalTest(), basalTest({ startedAt: NOW - 3 * HOUR, minBg: 6 })] })).toEqual([{ code: 'needBasal' }])
     }
   })
+  it('设了早餐系数后，定量餐不能在早餐时间测', () => {
+    const at = (h: number, m = 0) => new Date(2026, 0, 5, h, m).getTime()
+    const set = { ...base, kind: 'meal' as const, tests: [basalTest()], breakfastSet: true }
+    expect(startBlocks({ ...set, now: at(9) })).toEqual([{ code: 'breakfast', until: at(11) }])
+    expect(startBlocks({ ...set, now: at(10, 59) })).toEqual([{ code: 'breakfast', until: at(11) }])
+    expect(startBlocks({ ...set, now: at(11) })).toEqual([])
+    expect(startBlocks({ ...set, now: at(9), breakfastSet: false })).toEqual([])
+    for (const kind of ['basal', 'correction'] as const) expect(startBlocks({ ...set, kind, now: at(9) })).toEqual([])
+  })
+  it('常规胰岛素打完 30 分钟才吃，按吃饭时间算早餐', () => {
+    const at = (h: number, m = 0) => new Date(2026, 0, 5, h, m).getTime()
+    const set = { ...base, kind: 'meal' as const, insulinId: 'regular' as const, breakfastSet: true,
+      tests: [basalTest()] }
+    expect(startBlocks({ ...set, now: at(10, 29) })).toEqual([{ code: 'breakfast', until: at(10, 30) }])
+    expect(startBlocks({ ...set, now: at(10, 30) })).toEqual([])
+  })
 })
 
 describe('bgBlock', () => {
@@ -343,5 +359,46 @@ describe('calibrate', () => {
     const r = run([basalTest(), ...[12, 11, 9, 7, 3].map(e => corrTest(e))])
     expect(r.isf.status).toBe('scattered')
     expect(r.proposal).toBeUndefined()
+  })
+
+  describe('早餐时间的定量餐', () => {
+    const eight = (daysAgo: number) => new Date(2026, 0, 5 - daysAgo, 8, 0).getTime()
+    const morning = (endBg: number, daysAgo: number, over: Partial<CalibTest> = {}) =>
+      mealTest(endBg, { startedAt: eight(daysAgo), dueAt: eight(daysAgo) + 5 * HOUR, finishedAt: eight(daysAgo) + 5 * HOUR, ...over })
+    const set = { ...params, icrBreakfast: 9 }
+
+    it('设了早餐系数时不算进全天系数，并报告跳过了几次', () => {
+      const tests = [basalTest(), morning(9, 2), morning(9, 1), morning(9, 3, { status: 'void', voidReason: 'cancelled' })]
+      const r = run(tests, { current: set })
+      expect(r.skippedBreakfast).toBe(2)
+      expect(r.icr.count).toBe(0)
+      expect(r.unusable.meal).toBe(0)
+      expect(r.proposal).toBeUndefined()
+      const before = run(tests)
+      expect(before.skippedBreakfast).toBe(0)
+      expect(before.icr.count).toBe(2)
+      expect(before.proposal).toMatchObject({ icr: 11.4 })
+    })
+    it('午饭的定量餐照常计入', () => {
+      const r = run([basalTest(), morning(9, 3), mealTest(9), mealTest(9)], { current: set })
+      expect(r.skippedBreakfast).toBe(1)
+      expect(r.icr.count).toBe(2)
+    })
+    it('常规胰岛素 10:30 开始的那次，11:00 才吃，照常计入', () => {
+      const start = (h: number, m: number) => {
+        const startedAt = new Date(2026, 0, 3, h, m).getTime()
+        return mealTest(9, { insulinId: 'regular', startedAt, dueAt: startedAt + 7 * HOUR })
+      }
+      expect(run([start(10, 29)], { current: set, insulinId: 'regular' }).skippedBreakfast).toBe(1)
+      expect(run([start(10, 30)], { current: set, insulinId: 'regular' }).skippedBreakfast).toBe(0)
+    })
+    it('早餐时偏低中止的定量餐仍算警告', () => {
+      const low = morning(0, 1, { status: 'void', voidReason: 'low', endBg: undefined })
+      expect(cautiousParams({ tests: [low], now: NOW, insulinId: 'aspart', current: set, safeLow: 5 }).icr)
+        .toBeCloseTo(50 / 2.8)
+      const r = run([basalTest(), low, mealTest(9.5), mealTest(9.5)], { current: set })
+      expect(r.skippedBreakfast).toBe(0)
+      expect(r.proposal).toMatchObject({ icr: 12.5, limited: ['icr'], changed: false })
+    })
   })
 })

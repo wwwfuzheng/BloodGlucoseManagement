@@ -3,6 +3,8 @@ import type {
 } from './types'
 import { BOUNDS } from './bounds'
 import { durationMin } from './insulinCurve'
+import { INSULINS } from './insulins'
+import { BREAKFAST, isBreakfastTime } from './params'
 import { predict, type PredictInput } from './predict'
 
 /**
@@ -43,6 +45,11 @@ export function testDurationMin(kind: CalibKind, model: CurveModel): number {
   return kind === 'basal' ? CALIB.basalMin : durationMin(model)
 }
 
+/** 定量餐打完多少分钟再吃：常规胰岛素 30 分钟，速效马上吃 */
+export function calibMealDelayMin(insulinId: InsulinId): number {
+  return INSULINS[insulinId].family === 'regular' ? 30 : 0
+}
+
 /** 最近 14 天、当前这种短效的测试，按开始时间升序 */
 export function recentTests<T extends CalibTest>(tests: T[], now: EpochMs, insulinId: InsulinId): T[] {
   return tests
@@ -64,13 +71,15 @@ export type CalibBlock =
   | { code: 'bolusActive' | 'mealRecent' | 'exerciseRecent' | 'lowRecent'; until: EpochMs }
   /** 测试要跨夜，until = 现在开始的话几点结束 */
   | { code: 'overnight'; until: EpochMs }
+  /** 设了早餐系数，这顿会落在早餐时间；until = 最早几点可以开始 */
+  | { code: 'breakfast'; until: EpochMs }
   | { code: 'basalOff' | 'needBasal' }
 
 /** 现在不能开始测的原因（与血糖无关的）；空数组 = 可以开始填血糖 */
 export function startBlocks(a: {
   kind: CalibKind; now: EpochMs; insulinId: InsulinId; catalog: InsulinCatalog
   doses: DoseEvent[]; meals: MealEvent[]; exercises: ExerciseEvent[]; bg: { time: EpochMs; value: number }[]
-  tests: CalibTest[]; hypo: number; basalOff: boolean
+  tests: CalibTest[]; hypo: number; basalOff: boolean; breakfastSet?: boolean
 }): CalibBlock[] {
   const { now, catalog } = a
   const out: CalibBlock[] = []
@@ -84,6 +93,10 @@ export function startBlocks(a: {
   const day = new Date(now)
   const at = (hour: number) => new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour).getTime()
   if (now < at(CALIB.dayStartHour) || ends > at(CALIB.dayEndHour)) out.push({ code: 'overnight', until: ends })
+  const delay = calibMealDelayMin(a.insulinId) * MIN
+  if (a.kind === 'meal' && a.breakfastSet && isBreakfastTime(now + delay)) {
+    out.push({ code: 'breakfast', until: at(BREAKFAST.untilHour) - delay })
+  }
   block('bolusActive', a.doses
     .filter(d => catalog[d.insulinId]?.role === 'bolus' && d.units > 0)
     .map(d => d.time + durationMin(catalog[d.insulinId].model) * MIN))
@@ -226,6 +239,8 @@ export interface CalibResult {
   icr: CalibSummary; isf: CalibSummary
   /** 做完了但算不出合理数值的次数 */
   unusable: { meal: number; correction: number }
+  /** 设了早餐系数时，做完了但在早餐时间吃、没有算进全天系数的定量餐次数 */
+  skippedBreakfast: number
   proposal?: CalibProposal
 }
 
@@ -242,7 +257,10 @@ export function calibrate(a: {
   const done = (kind: CalibKind) => recent.filter(t => t.kind === kind && t.status === 'done')
   const known = (xs: (number | undefined)[]) => xs.filter((x): x is number => x !== undefined)
 
-  const corrections = done('correction'), meals = done('meal')
+  // 早上吃的那顿只能说明早餐系数；偏低中止的照旧在下面当警告
+  const corrections = done('correction'), allMeals = done('meal')
+  const meals = a.current.icrBreakfast === undefined ? allMeals
+    : allMeals.filter(t => !isBreakfastTime(t.startedAt + calibMealDelayMin(t.insulinId) * MIN))
   const isfs = known(corrections.map(isfFrom))
   const isf = summarize(isfs)
   const isfUsed = isf.value ?? a.current.isf
@@ -251,6 +269,7 @@ export function calibrate(a: {
   const basal = basalStatus(recent)
   const result: CalibResult = {
     basal, icr, isf, unusable: { meal: meals.length - icrs.length, correction: corrections.length - isfs.length },
+    skippedBreakfast: allMeals.length - meals.length,
   }
   if (basal !== 'pass' || (icr.value === undefined && isf.value === undefined)) return result
 
