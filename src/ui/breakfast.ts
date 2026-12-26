@@ -207,10 +207,10 @@ export function breakfastChange(advice: BreakfastAdvice, p: Params): Params | un
 
 const DAYS = `近 ${BREAKFAST_RULES.days} 天`
 
-/** 平均误差和建议的方向一致、四舍五入后不是 0 才写。按每克折算和直接平均，偶尔方向会不同 */
-function errorClause(meanError: number, direction: '高' | '低'): string {
-  const size = (direction === '高' ? meanError : -meanError).toFixed(1)
-  return Number(size) > 0 ? `，实测平均比预计${direction}约 ${size}` : ''
+/** 四舍五入后是 0 时不写 */
+function errorClause(meanError: number): string {
+  const size = Math.abs(meanError).toFixed(1)
+  return Number(size) > 0 ? `，实测平均比预计${meanError > 0 ? '高' : '低'}约 ${size}` : ''
 }
 
 const LIMITED = {
@@ -239,11 +239,6 @@ export interface BreakfastText { title: string; lines: string[]; action?: string
 const rangeClause = (low: number, high: number): string =>
   low < high ? `算下来约 ${low}–${high} 克/单位，取打得较少的一头。` : ''
 
-/** 判断按每克碳水算，直接平均偶尔是高的，这时不能说没有高于预计 */
-function keepLine(reason: keyof typeof KEEP, meanError: number): string {
-  return reason === 'notHigh' && errorClause(meanError, '高') ? '按记录算，早餐不用多打。' : KEEP[reason]
-}
-
 /** 自己填的可能比推荐的上限还小，所以写实际多打了多少 */
 function limitLine({ icr, icrBreakfast = icr }: Params): string {
   return `早餐比全天多打约 ${Math.round((icr / icrBreakfast - 1) * 100)}%，已经到推荐的上限。还偏高请找医生，不要再改小。`
@@ -266,7 +261,7 @@ export function breakfastText({ advice, days, meanError }: BreakfastReport, p: P
       return {
         title: `建议改成 ${value}`,
         lines: [
-          `${compared}${errorClause(meanError, '高')}。`,
+          `${compared}${errorClause(meanError)}。`,
           rangeClause(low, high),
           limited ? LIMITED[limited] : '',
         ].filter(Boolean),
@@ -277,7 +272,7 @@ export function breakfastText({ advice, days, meanError }: BreakfastReport, p: P
       const { value, low, high } = advice, range = rangeClause(low, high)
       return {
         title: `建议改成 ${value}`,
-        lines: [`${compared}${errorClause(meanError, '低')}。`, range ? `早餐可能打多了，${range}` : '早餐可能打多了。'],
+        lines: [`${compared}${errorClause(meanError)}。`, range ? `早餐可能打多了，${range}` : '早餐可能打多了。'],
         action: `改成 ${value}`,
       }
     }
@@ -285,7 +280,7 @@ export function breakfastText({ advice, days, meanError }: BreakfastReport, p: P
       return { title: '建议先改回和全天一样', lines: [`${DAYS}早餐后有 ${advice.lows} 次低血糖。`], action: '改回和全天一样' }
     case 'keep':
       if (advice.reason === 'atLimit') return { title: '已经到上限', lines: [limitLine(p)] }
-      return { title: p.icrBreakfast === undefined ? '先不用设' : '先不用改', lines: [keepLine(advice.reason, meanError)] }
+      return { title: p.icrBreakfast === undefined ? '先不用设' : '先不用改', lines: [KEEP[advice.reason]] }
     case 'wait': {
       const [title, line] = WAIT[advice.reason]
       return { title, lines: [line(days)] }

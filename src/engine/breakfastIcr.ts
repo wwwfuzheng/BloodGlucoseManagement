@@ -45,11 +45,13 @@ const EPS = 1e-9
 const round1 = (x: number): number => Math.round(x * 10) / 10
 /** 保留一位小数时一律往大取（少打的方向） */
 const up1 = (x: number): number => Math.ceil(x * 10 - EPS) / 10
-const mean = (xs: number[]): number => xs.reduce((sum, x) => sum + x, 0) / xs.length
+const sum = (xs: number[]): number => xs.reduce((total, x) => total + x, 0)
+const mean = (xs: number[]): number => sum(xs) / xs.length
 const distinctDays = (rows: { date: string }[]): number => new Set(rows.map(r => r.date)).size
 
-/** 每克碳水比预计多升了多少（多为正） */
-const perGram = (b: BreakfastSample): number => b.error / (b.carbs * b.absorbed)
+/** 打多了：满 3 天，误差合计低于预计。建议少打和避开打多过的系数都用这一个判断，不然刚说打多了又会推荐多打 */
+const gaveTooMuch = (rows: { date: string; error: number }[]): boolean =>
+  distinctDays(rows) >= BREAKFAST_RULES.minDaysLoosen && sum(rows.map(r => r.error)) < 0
 
 /**
  * 用过的早餐。icr 是那次真正用的系数，time 是试算的时刻，setup 是当时的设置（一样的才会放在一起推算）；
@@ -78,16 +80,9 @@ function lastDaysOfUse(group: PastBreakfast[]): PastBreakfast[] {
   return sorted.filter(b => b.time >= from.getTime())
 }
 
-/** 从最后一次往前，有没有哪一段满 3 天、平均低于当时的预计 */
-function endedTooStrong(group: PastBreakfast[]): boolean {
-  const dates = new Set<string>()
-  let sum = 0
-  return lastDaysOfUse(group).some(b => {
-    dates.add(b.date)
-    sum += perGram(b)
-    return dates.size >= BREAKFAST_RULES.minDaysLoosen && sum < 0
-  })
-}
+/** 从最后一次往前，有没有哪一段是打多了 */
+const endedTooStrong = (group: PastBreakfast[]): boolean =>
+  lastDaysOfUse(group).some((_, i, rows) => gaveTooMuch(rows.slice(0, i + 1)))
 
 /**
  * 最近一次用时打多了的系数。建议「少打」或「不用多打」时依据的，总是那个系数最近的一段记录，
@@ -107,17 +102,16 @@ function currentIsNewest(past: PastBreakfast[]): boolean {
 }
 
 /**
- * 换成现用版本近 14 天里的另一组设置，会不会说打多了（满 3 天、平均低于预计）。
+ * 换成现用版本近 14 天里的另一组设置，会不会说打多了。
  * 3 小时偏高和 4 小时偏低可能都是真的，所以现在的记录再新也不能推翻它。旧版本切不回去，不用看。
  */
 function lowInOtherSetup(past: PastBreakfast[]): boolean {
-  return [...groupBy(past.filter(b => b.recent && !b.current), b => b.setup).values()]
-    .some(rows => distinctDays(rows) >= BREAKFAST_RULES.minDaysLoosen && mean(rows.map(perGram)) < 0)
+  return [...groupBy(past.filter(b => b.recent && !b.current), b => b.setup).values()].some(gaveTooMuch)
 }
 
 /**
- * 打多过、还要避开的系数。比现用系数 cur 小的一直算；现用的和更大的，只有更新的记录才能推翻。
- * 换了设置又换回来时，现在的记录可能比打多的那几次还旧，不能拿来推翻。
+ * 打多过、还要避开的系数。比现用系数 cur 小的一直算；现用的和更大的，要现在的记录更新、
+ * 而且现用版本的另一组设置没说打多了，才能推翻。换了设置又换回来时，现在的记录可能比打多的那几次还旧。
  */
 export function ratiosToAvoid(past: PastBreakfast[], cur: number): number[] {
   const overruled = currentIsNewest(past) && !lowInOtherSetup(past)
@@ -133,8 +127,6 @@ function sharedError(peers: BreakfastInput['peers']): number {
 const worthCut = (v: number, cur: number): boolean => v <= cur * (1 - BREAKFAST_RULES.minChange) + EPS
 
 interface Estimate {
-  /** 每克碳水平均比预计多升了多少（多为正） */
-  diff: number
   /** 平均值对应的系数 */
   mid: number
   /** 平均值减一个标准误差，是打得较少的一头；low 是另一头 */
@@ -144,18 +136,22 @@ interface Estimate {
 /** own 只看早餐自己，用来判断打没打多；net 先扣掉三餐都高的部分，用来判断要不要多打 */
 interface Estimates { own: Estimate; net: Estimate }
 
-/** 按实测折算早餐系数：每克多升的部分加到现用的「每克升多少」上，再换算回系数。shared 是要先扣掉的三餐共有误差 */
+/**
+ * 按实测折算早餐系数：每克多升的部分加到现用的「每克升多少」上，再换算回系数。shared 是要先扣掉的三餐共有误差。
+ * 每克多升多少是误差合计除以碳水合计。先折成每克再平均的话，吃得很少的一次会重好几倍，
+ * 清晨本来就会升的血糖就被当成碳水的问题了。
+ */
 function estimate(a: BreakfastInput, cur: number, shared: number): Estimate {
-  const { isf } = a.params
-  const extras = a.breakfasts.map(b => perGram({ ...b, error: b.error - shared }))
-  const diff = mean(extras)
-  const variance = extras.reduce((sum, x) => sum + (x - diff) ** 2, 0) / (extras.length - 1)
-  const error = Math.sqrt(variance / extras.length)
+  const { isf } = a.params, n = a.breakfasts.length
+  const rows = a.breakfasts.map(b => ({ grams: b.carbs * b.absorbed, error: b.error - shared }))
+  const grams = sum(rows.map(r => r.grams)), diff = sum(rows.map(r => r.error)) / grams
+  const variance = sum(rows.map(r => (r.error - diff * r.grams) ** 2)) / (n - 1)
+  const error = Math.sqrt(variance * n) / grams
   const icrWith = (extra: number) => {
     const rise = isf / cur + extra
     return rise > 0 ? isf / rise : Infinity
   }
-  return { diff, mid: up1(icrWith(diff)), high: up1(icrWith(diff - error)), low: round1(icrWith(diff + error)) }
+  return { mid: up1(icrWith(diff)), high: up1(icrWith(diff - error)), low: round1(icrWith(diff + error)) }
 }
 
 /**
@@ -242,12 +238,12 @@ export function adviseBreakfastIcr(a: BreakfastInput): BreakfastAdvice {
   const cur = icrBreakfast ?? icr
   if (a.breakfastLows > 0 && cur < icr) return { kind: 'reset', value: icr, lows: a.breakfastLows }
 
+  if (gaveTooMuch(a.breakfasts)) return loosen(cur, icr, estimate(a, cur, 0))
+  if (a.recentLow) return { kind: 'wait', reason: 'recentLow' }
+
   const days = distinctDays(a.breakfasts)
   const est: Estimates | undefined = days >= BREAKFAST_RULES.minDaysLoosen
     ? { own: estimate(a, cur, 0), net: estimate(a, cur, sharedError(a.peers)) } : undefined
-  if (est && est.own.diff < 0) return loosen(cur, icr, est.own)
-  if (a.recentLow) return { kind: 'wait', reason: 'recentLow' }
-
   const enoughPeers = distinctDays(a.peers) >= BREAKFAST_RULES.minPeerDays
   if (est && days >= BREAKFAST_RULES.minDays && enoughPeers) return tighten(a, cur, est)
   if (icrBreakfast === undefined) return start(a, est)

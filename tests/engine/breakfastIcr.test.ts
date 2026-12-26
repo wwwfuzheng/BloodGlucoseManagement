@@ -10,6 +10,9 @@ type Replay = BreakfastInput['replays'][number]
 /** 每个误差一天；每次 45 克，已全部吸收 */
 const breakfasts = (errs: number[], carbs = 45) =>
   errs.map((error, i) => ({ date: `2026-12-${10 + i}`, carbs, absorbed: 1, error }))
+/** 每个 [碳水, 误差] 一天，已全部吸收 */
+const uneven = (rows: [carbs: number, error: number][]) =>
+  rows.map(([carbs, error], i) => ({ date: `2026-12-${10 + i}`, carbs, absorbed: 1, error }))
 const peers = (days: number, error = 0) =>
   Array.from({ length: days }, (_, i) => ({ date: `2026-12-${10 + i}`, error }))
 const replay = (value: number, icr: number, acted = 1): Replay => ({ icr, carbs: 45, readings: [{ value, acted }] })
@@ -110,6 +113,28 @@ describe('早餐偏高时改小', () => {
   })
   it('忽高忽低、平均不到 5% 时不改', () => {
     expect(advise(10.9, [4, -3, 3, -2, 1])).toEqual({ kind: 'keep', reason: 'close' })
+  })
+})
+
+describe('每次碳水多少不同', () => {
+  const KEEP = (reason: string) => ({ kind: 'keep', reason })
+  it('按碳水加权：吃得很少的几次偏高，盖不过平常吃的偏低', () => {
+    // −8 + 3 = −5，共 256 克：2.5 ÷ (2.5/10.9 − 5/256) = 11.9
+    expect(advise(10.9, [], { breakfasts: uneven([[60, -2], [60, -2], [60, -2], [60, -2], [8, 1.5], [8, 1.5]]) }))
+      .toEqual({ kind: 'loosen', value: 12.5, low: 11.3, high: 12.5 })
+    expect(advise(undefined, [], { breakfasts: uneven([[50, -0.3], [50, -0.3], [50, -0.3], [50, -0.3], [10, 1.5], [10, 1.5]]) }))
+      .toEqual(KEEP('close'))
+    expect(advise(10.9, [], { breakfasts: uneven([[45, 0.2], [45, 0.2], [45, 0.2], [15, 1.1], [15, 1.1]]) })).toEqual(KEEP('unclear'))
+  })
+  it('误差合计是高的，就不会说没有高于预计', () => {
+    // 合计 2.5，共 140 克：2.5 ÷ (2.5/12.5 + 2.5/140) = 11.5
+    expect(advise(undefined, [], { breakfasts: uneven([[20, -1.5], [60, 2], [60, 2]]) }))
+      .toEqual({ kind: 'start', value: 11.5, low: 11.5, high: 11.5 })
+  })
+  it('标准误差也按碳水加权', () => {
+    // 6.8 ÷ 210 克，标准误差 0.00226：2.5 ÷ (2.5/10.9 + 0.0283 ∓ 0.0023) = 9.79 和 9.62
+    expect(advise(10.9, [], { breakfasts: uneven([[60, 2], [60, 1.6], [60, 1.8], [30, 0.5], [30, 0.9]]) }))
+      .toEqual({ kind: 'tighten', value: 9.8, low: 9.6, high: 9.8 })
   })
 })
 
@@ -251,9 +276,9 @@ describe('哪些系数最近一次用的时候打多了', () => {
     expect(tooStrongRatios([...run(1, [-1, -1]), ...inSetup('b', [on(3, 3)])])).toEqual([])
     expect(tooStrongRatios([...run(1, [-1, -1]), ...run(3, [-1, -1], 12.5)])).toEqual([])
   })
-  it('按每克碳水平均：吃得少那次低得多，算得更重', () => {
-    expect(tooStrongRatios([on(1, -1.2, 10.9, 30), on(2, 0.9, 10.9, 55), on(3, 0.8, 10.9, 55)])).toEqual([10.9])
-    expect(tooStrongRatios([on(1, -1.2, 10.9, 60), on(2, 0.9), on(3, 0.8)])).toEqual([])
+  it('看误差合计，不按每克折算：吃得很少的那次不会算得更重', () => {
+    expect(tooStrongRatios([on(1, -1.5, 10.9, 20), on(2, 0.8, 10.9, 60), on(3, 0.8, 10.9, 60)])).toEqual([])
+    expect(tooStrongRatios([on(1, 1.5, 10.9, 8), on(2, -0.8, 10.9, 60), on(3, -0.8, 10.9, 60)])).toEqual([10.9])
   })
 })
 
@@ -297,10 +322,11 @@ describe('打多过的系数，什么时候可以不再避开', () => {
       expect(ratiosToAvoid([...old, ...other('b', twice), ...newer], 10.9)).toEqual([])
       expect(ratiosToAvoid([...old, ...other('b', run(1, [-1, -1])), ...other('c', [on(3, -1)]), ...newer], 10.9)).toEqual([])
     })
-    it('看这一组的平均，每克碳水算；不低于预计就不算', () => {
+    it('看这一组的误差合计，不低于预计就不算', () => {
       expect(ratiosToAvoid([...old, ...other('b', run(1, [3, 3, -1, -1, -1])), ...newer], 10.9)).toEqual([])
       expect(ratiosToAvoid([...old, ...other('b', run(1, [0, 0, 0])), ...newer], 10.9)).toEqual([])
-      expect(ratiosToAvoid([...other('b', [on(1, -1.2, 10.9, 30), on(2, 0.9, 10.9, 55), on(3, 0.8, 10.9, 55)]), ...newer], 10.9)).toEqual([10.9])
+      expect(ratiosToAvoid([...other('b', [on(1, 1.5, 10.9, 8), on(2, -0.8, 10.9, 60), on(3, -0.8, 10.9, 60)]), ...newer], 10.9)).toEqual([10.9])
+      expect(ratiosToAvoid([...old, ...other('b', [on(1, -1.5, 10.9, 20), on(2, 0.8, 10.9, 60), on(3, 0.8, 10.9, 60)]), ...newer], 10.9)).toEqual([])
     })
   })
   it('没有其他记录时，现在的就是最新的', () => {
@@ -372,13 +398,13 @@ describe('随机记录', () => {
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296
     }
   }
-  it('2000 组：多打的建议和范围都不超过上限，都通过核对，有低血糖时不出现', () => {
+  it('3000 组：多打的建议和范围都不超过上限，都通过核对，有低血糖时不出现', () => {
     const next = seeded(20261226)
     const between = (from: number, to: number) => from + (to - from) * next()
     const upTo = (n: number) => Math.floor(next() * (n + 1))
     const count: Record<string, number> = {}
     let ranged = 0 // 核对过多少个比推荐值小的数
-    for (let i = 0; i < 2000; i++) {
+    for (let i = 0; i < 3000; i++) {
       const icr = Math.round(between(60, 200)) / 10
       const icrBreakfast = next() < 0.4 ? undefined : Math.round(icr * between(0.72, 1.1) * 10) / 10
       const cur = icrBreakfast ?? icr
@@ -401,15 +427,19 @@ describe('随机记录', () => {
       const kind = advice.kind === 'tighten' ? 'tighten ' + (advice.limited ?? 'free')
         : advice.kind === 'keep' || advice.kind === 'wait' ? advice.kind + ' ' + advice.reason : advice.kind
       count[kind] = (count[kind] ?? 0) + 1
+      const total = (xs: number[]) => xs.reduce((sum, x) => sum + x, 0)
+      const errors = total(input.breakfasts.map(b => b.error)), below = errors < 0
+      // 少打、多打的方向，总是和误差合计一致
+      if (advice.kind === 'loosen' || (advice.kind === 'keep' && advice.reason === 'notHigh')) expect(below).toBe(true)
+      if (advice.kind === 'tighten' || (advice.kind === 'keep' && advice.reason !== 'notHigh')) expect(below).toBe(false)
       if (advice.kind === 'keep' && advice.reason !== 'notHigh' && advice.reason !== 'atLimit') {
         const { isf } = input.params, peerDays = new Set(input.peers.map(p => p.date)).size
-        const average = (xs: number[]) => xs.reduce((sum, x) => sum + x, 0) / xs.length
         /** 按平均值（先扣掉 shared）算出的系数，比现用的小到 5% */
         const worth = (shared: number) => {
-          const extra = average(input.breakfasts.map(b => (b.error - shared) / (b.carbs * b.absorbed)))
+          const extra = (errors - shared * input.breakfasts.length) / total(input.breakfasts.map(b => b.carbs * b.absorbed))
           return Math.ceil(isf / (isf / cur + extra) * 10 - 1e-9) / 10 <= cur * 0.95 + 1e-9
         }
-        const shared = peerDays >= 3 ? Math.max(0, average(input.peers.map(p => p.error))) : 0
+        const shared = peerDays >= 3 ? Math.max(0, total(input.peers.map(p => p.error)) / input.peers.length) : 0
         expect(advice.reason).toBe(worth(shared) ? 'unclear' : worth(0) ? 'shared' : 'close')
       }
       if (advice.kind === 'loosen') {
