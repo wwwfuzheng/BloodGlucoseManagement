@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Profile } from '../../src/data/schema'
 import { DEFAULT_TARGETS } from '../../src/engine/params'
 import { candidateKey } from '../../src/ui/candidate'
-import { dailyTrends, mealSample } from '../../src/ui/dailyTrends'
+import { dailyTrends, mealSample, reviewedMeal } from '../../src/ui/dailyTrends'
 import type { ReviewRow } from '../../src/ui/reviewEvidence'
 
 const at = (day: number, hour = 8, minute = 0) => new Date(2026, 5, day, hour, minute).getTime()
@@ -55,6 +55,32 @@ describe('一次复盘能不能和预计比较', () => {
       expect(sample(r)).toBeUndefined()
     }
     expect(sample(row(at(28), 3, 186))).toBeUndefined()
+    expect(sample(row(at(28, 22)))).toBeUndefined()
+    expect(sample(row(at(30, 19)))).toBeUndefined() // 实测时间还没到
+  })
+})
+
+describe('一次可靠复盘和它自己当时的预测比', () => {
+  const sample = (r: ReviewRow) => reviewedMeal(r, now)
+
+  it('不看现在用的版本、针型、设置和核对时间', () => {
+    const r = row(at(28), -2, 120)
+    r.trial.paramVersionId = 'previous'
+    r.trial.form.insulinId = 'lispro'
+    r.trial.context!.contextKey = 'old'
+    expect(mealSample(r, profile, now)).toBeUndefined()
+    expect(sample(r)).toEqual({ label: '早餐', date: '2026-06-28', error: -2, time: at(28, 10), minutes: 120 })
+  })
+  it('不可靠、没进餐、加餐、没有实测或没有预测的都不能比较', () => {
+    const cases: ((r: ReviewRow) => void)[] = [
+      r => { r.quality = 'standard' }, r => { r.trial.form.carbs = 0 }, r => { delete r.trial.review!.actualBg },
+      r => { r.points.pop() }, r => { r.points[1]!.predicted = NaN }, r => { r.trial.form.insulinId = 'degludec' },
+    ]
+    for (const change of cases) {
+      const r = row(at(28))
+      change(r)
+      expect(sample(r)).toBeUndefined()
+    }
     expect(sample(row(at(28, 22)))).toBeUndefined()
     expect(sample(row(at(30, 19)))).toBeUndefined() // 实测时间还没到
   })

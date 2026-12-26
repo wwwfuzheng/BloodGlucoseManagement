@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { adviseBreakfastIcr, type BreakfastAdvice, type BreakfastInput } from '../../src/engine/breakfastIcr'
+import { adviseBreakfastIcr, tooStrongRatios, type BreakfastAdvice, type BreakfastInput } from '../../src/engine/breakfastIcr'
 
 const ICR = 12.5, ISF = 2.5, SAFE_LOW = 5
 type Replay = BreakfastInput['replays'][number]
@@ -14,7 +14,7 @@ const replay = (value: number, icr: number, acted = 1): Replay => ({ icr, carbs:
 function advise(icrBreakfast: number | undefined, errs: number[], more: Partial<BreakfastInput> = {}): BreakfastAdvice {
   return adviseBreakfastIcr({
     params: { icr: ICR, isf: ISF, icrBreakfast }, safeLow: SAFE_LOW,
-    breakfasts: breakfasts(errs), peers: peers(3), replays: [], recentLow: false, breakfastLows: 0, lowRatios: [], ...more,
+    breakfasts: breakfasts(errs), peers: peers(3), replays: [], recentLow: false, breakfastLows: 0, lowRatios: [], tooStrong: [], ...more,
   })
 }
 
@@ -66,10 +66,10 @@ describe('早餐偏高时改小', () => {
     expect(advise(10.9, [], { breakfasts: partly })).toEqual({ kind: 'tighten', value: 10, low: 9.7, high: 10 })
   })
   it('一次最多多打 15%', () => {
-    expect(advise(10.9, VERY_HIGH)).toEqual({ kind: 'tighten', value: 9.5, low: 8.4, high: 8.6, limited: 'step' })
+    expect(advise(10.9, VERY_HIGH)).toEqual({ kind: 'tighten', value: 9.5, low: 9.5, high: 9.5, limited: 'step' })
   })
   it('总共最多比全天多打 35%，到了就不再给', () => {
-    expect(advise(9.9, VERY_HIGH)).toEqual({ kind: 'tighten', value: 9.3, low: 7.8, high: 8, limited: 'total' })
+    expect(advise(9.9, VERY_HIGH)).toEqual({ kind: 'tighten', value: 9.3, low: 9.3, high: 9.3, limited: 'total' })
     expect(advise(9.3, VERY_HIGH)).toEqual({ kind: 'keep', reason: 'atLimit' })
   })
   it('要 5 个不同日期的早餐，同一天两次只算一天', () => {
@@ -105,7 +105,7 @@ describe('早餐偏高时改小', () => {
 describe('改小之前回头核对过去的早餐', () => {
   it('会低于安全下限时少改一点', () => {
     expect(advise(10.9, VERY_HIGH, { replays: [replay(6.2, 10.9)] }))
-      .toEqual({ kind: 'tighten', value: 9.8, low: 8.4, high: 8.6, limited: 'safety' })
+      .toEqual({ kind: 'tighten', value: 9.8, low: 9.8, high: 9.8, limited: 'safety' })
   })
   it('少改也不行就不给数', () => {
     expect(advise(10.9, VERY_HIGH, { replays: [replay(5.2, 10.9)] })).toEqual({ kind: 'wait', reason: 'risk' })
@@ -147,13 +147,78 @@ describe('早餐后出现过低血糖的系数，60 天内不再推荐', () => {
   })
   it('改小时要比它大，比不过就不给', () => {
     expect(advise(10.9, VERY_HIGH, { lowRatios: [9, 10] }))
-      .toEqual({ kind: 'tighten', value: 10.1, low: 8.4, high: 8.6, limited: 'safety' })
+      .toEqual({ kind: 'tighten', value: 10.1, low: 10.1, high: 10.1, limited: 'safety' })
     expect(advise(10.9, VERY_HIGH, { lowRatios: [10.3] })).toEqual(RISK)
     expect(advise(10.9, VERY_HIGH, { lowRatios: [12.5] })).toEqual(RISK)
   })
   it('不影响改大和改回全天', () => {
     expect(advise(10.9, LOW, { lowRatios: [12.5] })).toEqual({ kind: 'loosen', value: 12, low: 11.7, high: 12 })
     expect(advise(10.9, [], { lowRatios: [10.9], breakfastLows: 1 })).toEqual({ kind: 'reset', value: 12.5, lows: 1 })
+  })
+})
+
+describe('已经证明打多了的系数，不再推荐', () => {
+  it('起点等于或小于它，就写先不用设', () => {
+    expect(advise(undefined, [], { peers: [], tooStrong: [10.9] })).toEqual({ kind: 'keep', reason: 'notHigh' })
+    expect(advise(undefined, [], { peers: [], tooStrong: [8, 12.5] })).toEqual({ kind: 'keep', reason: 'notHigh' })
+    expect(advise(undefined, [3, 2.8, 3.2, 3], { tooStrong: [10.9] })).toEqual({ kind: 'keep', reason: 'notHigh' })
+    expect(advise(undefined, [], { peers: [], tooStrong: [10.8] })).toMatchObject({ kind: 'start', value: 10.9 })
+  })
+  it('起点又通不过安全核对时，先说风险', () => {
+    expect(advise(undefined, [], { tooStrong: [12.5], lowRatios: [10.9] })).toEqual({ kind: 'wait', reason: 'risk' })
+    expect(advise(undefined, [], { tooStrong: [12.5], replays: [replay(6, ICR)] })).toEqual({ kind: 'wait', reason: 'risk' })
+  })
+  it('改小时要比它大，比不过就不给', () => {
+    expect(advise(12, VERY_HIGH, { tooStrong: [10.9] }))
+      .toEqual({ kind: 'tighten', value: 11, low: 11, high: 11, limited: 'safety' })
+    expect(advise(10.9, VERY_HIGH, { tooStrong: [10.3] })).toEqual({ kind: 'wait', reason: 'risk' })
+  })
+  it('现用系数最近偏高时，以新的记录为准，不管它和更大的系数以前怎样', () => {
+    expect(advise(10.9, HIGH, { tooStrong: [10.9, 12.5] })).toEqual({ kind: 'tighten', value: 10.1, low: 9.8, high: 10.1 })
+    expect(advise(undefined, [0.6, 1, 1.4, 1, 1], { tooStrong: [12.5] })).toMatchObject({ kind: 'tighten', value: 11.4 })
+  })
+  it('不影响改大和改回全天', () => {
+    expect(advise(10.9, LOW, { tooStrong: [12.5] })).toEqual({ kind: 'loosen', value: 12, low: 11.7, high: 12 })
+    expect(advise(10.9, [], { tooStrong: [12.5], breakfastLows: 1 })).toEqual({ kind: 'reset', value: 12.5, lows: 1 })
+  })
+})
+
+describe('哪些系数已经证明打多了', () => {
+  const past = (icr: number, errs: number[], carbs = 45) => breakfasts(errs, carbs).map(b => ({ ...b, icr }))
+  it('同一个系数满 3 天，平均低于当时的预计', () => {
+    expect(tooStrongRatios([])).toEqual([])
+    expect(tooStrongRatios(past(10.9, [-2, 0.5, -0.3]))).toEqual([10.9])
+    expect(tooStrongRatios(past(10.9, [-2, -2]))).toEqual([])
+    expect(tooStrongRatios(past(10.9, [0, 0, 0]))).toEqual([])
+    expect(tooStrongRatios(past(10.9, [2, -0.5, -0.3]))).toEqual([])
+  })
+  it('同一天两次只算一天', () => {
+    const sameDay = past(10.9, [-2, -2, -2])
+    sameDay[2]!.date = sameDay[1]!.date
+    expect(tooStrongRatios(sameDay)).toEqual([])
+  })
+  it('各个系数分开看，不互相抵消', () => {
+    expect(tooStrongRatios([...past(10.9, [-1, -1, -1]), ...past(12.5, [3, 3, 3]), ...past(9, [-1, -1])])).toEqual([10.9])
+  })
+  it('按每克碳水平均：吃得少那次低得多，算得更重', () => {
+    expect(tooStrongRatios([...past(10.9, [-1.2], 30), ...past(10.9, [0, 0.9, 0.8], 55).slice(1)])).toEqual([10.9])
+    expect(tooStrongRatios([...past(10.9, [-1.2], 60), ...past(10.9, [0, 0.9, 0.8], 45).slice(1)])).toEqual([])
+  })
+})
+
+describe('显示的范围只包含能通过核对的数', () => {
+  it('起点的范围', () => {
+    expect(advise(undefined, [], { replays: [replay(6.4, ICR)] })).toEqual({ kind: 'start', value: 10.9, low: 10.9, high: 10.9 })
+    expect(advise(undefined, [], { lowRatios: [10.2] })).toEqual({ kind: 'start', value: 10.9, low: 10.3, high: 10.9 })
+    expect(advise(undefined, [], { tooStrong: [10.2] })).toEqual({ kind: 'start', value: 10.9, low: 10.3, high: 10.9 })
+  })
+  it('改小的范围不含低血糖过、打多了的系数，也不超过上限', () => {
+    expect(advise(10.9, HIGH, { lowRatios: [10] })).toEqual({ kind: 'tighten', value: 10.1, low: 10.1, high: 10.1 })
+    expect(advise(10.9, HIGH, { tooStrong: [9.8] })).toEqual({ kind: 'tighten', value: 10.1, low: 9.9, high: 10.1 })
+    expect(advise(10.9, [0.5, 3.5, 2, 1, 3])).toEqual({ kind: 'tighten', value: 9.6, low: 9.5, high: 9.6 })
+  })
+  it('改大的范围不低于现在的系数', () => {
+    expect(advise(10.9, [-2, 1, -0.5])).toEqual({ kind: 'loosen', value: 12.5, low: 10.9, high: 12.5 })
   })
 })
 
@@ -180,7 +245,7 @@ describe('早餐偏低时改大', () => {
     // 12 × 1.05 在浮点里比 12.6 略大
     expect(adviseBreakfastIcr({
       params: { icr: 12.6, isf: ISF, icrBreakfast: 12 }, safeLow: SAFE_LOW, breakfasts: breakfasts([-4, -4, -4]),
-      peers: [], replays: [], recentLow: false, breakfastLows: 0, lowRatios: [],
+      peers: [], replays: [], recentLow: false, breakfastLows: 0, lowRatios: [], tooStrong: [],
     })).toMatchObject({ kind: 'loosen', value: 12.6 })
   })
 })
@@ -205,14 +270,15 @@ describe('随机记录', () => {
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296
     }
   }
-  it('2000 组：多打的建议都不超过两个上限，都通过回头核对，有低血糖时不出现', () => {
+  it('2000 组：多打的建议和范围都不超过上限，都通过核对，有低血糖时不出现', () => {
     const next = seeded(20261226)
     const between = (from: number, to: number) => from + (to - from) * next()
     const upTo = (n: number) => Math.floor(next() * (n + 1))
     const count: Record<string, number> = {}
+    let ranged = 0 // 核对过多少个比推荐值小的数
     for (let i = 0; i < 2000; i++) {
       const icr = Math.round(between(60, 200)) / 10
-      const icrBreakfast = next() < 0.4 ? undefined : Math.round(icr * between(0.65, 1.15) * 10) / 10
+      const icrBreakfast = next() < 0.4 ? undefined : Math.round(icr * between(0.72, 1.1) * 10) / 10
       const cur = icrBreakfast ?? icr
       const bias = between(-1, 4)
       const input: BreakfastInput = {
@@ -227,6 +293,7 @@ describe('随机记录', () => {
         })),
         recentLow: next() < 0.1, breakfastLows: next() < 0.1 ? 1 : 0,
         lowRatios: next() < 0.8 ? [] : [Math.round(icr * between(0.7, 1) * 10) / 10],
+        tooStrong: next() < 0.8 ? [] : [Math.round(icr * between(0.7, 1.1) * 10) / 10],
       }
       const advice = adviseBreakfastIcr(input)
       const kind = advice.kind === 'tighten' ? 'tighten ' + (advice.limited ?? 'free')
@@ -236,20 +303,31 @@ describe('随机记录', () => {
         expect(advice.value).toBeGreaterThan(cur)
         expect(advice.value).toBeLessThanOrEqual(icr)
         expect(input.breakfasts.some(b => b.error < 0)).toBe(true)
+        expect(advice.low).toBeGreaterThanOrEqual(cur)
+      }
+      if ('high' in advice) {
+        expect(advice.high).toBe(advice.value)
+        expect(advice.low).toBeLessThanOrEqual(advice.value)
       }
       if (advice.kind !== 'tighten' && advice.kind !== 'start') continue
-      const v = advice.value
-      expect(v).toBeLessThan(cur)
-      expect(v).toBeGreaterThanOrEqual(icr / 1.35 - 1e-9)
-      expect(v).toBeGreaterThanOrEqual(cur / 1.15 - 1e-9)
-      for (const ratio of input.lowRatios) expect(v).toBeGreaterThan(ratio)
+      expect(advice.value).toBeLessThan(cur)
       expect(input.recentLow).toBe(false)
       expect(input.breakfastLows > 0 && cur < icr).toBe(false)
-      for (const r of input.replays) for (const b of r.readings) {
-        const extra = Math.max(0, r.carbs / v - r.carbs / r.icr) * b.acted
-        expect(b.value - input.params.isf * extra).toBeGreaterThanOrEqual(input.safeLow - 1e-6)
+      const barred = [...input.lowRatios, ...input.tooStrong.filter(r => advice.kind === 'start' || r < cur)]
+      // 范围里每一个数都要通过，不只是推荐的那个
+      for (let tenths = Math.round(advice.low * 10); tenths <= Math.round(advice.high * 10); tenths++) {
+        const v = tenths / 10
+        ranged += v < advice.value ? 1 : 0
+        expect(v).toBeGreaterThanOrEqual(icr / 1.35 - 1e-9)
+        if (advice.kind === 'tighten') expect(v).toBeGreaterThanOrEqual(cur / 1.15 - 1e-9)
+        for (const ratio of barred) expect(v).toBeGreaterThan(ratio)
+        for (const r of input.replays) for (const b of r.readings) {
+          const extra = Math.max(0, r.carbs / v - r.carbs / r.icr) * b.acted
+          expect(b.value - input.params.isf * extra).toBeGreaterThanOrEqual(input.safeLow - 1e-6)
+        }
       }
     }
+    expect(ranged).toBeGreaterThan(500)
     // 每种结果都真的出现过，免得上面的检查落空
     for (const kind of [
       'start', 'tighten free', 'tighten step', 'tighten total', 'tighten safety', 'loosen', 'reset',

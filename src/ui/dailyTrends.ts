@@ -39,19 +39,28 @@ function pattern(samples: Sample[]): DailyTrend['status'] {
   return 'mixed'
 }
 
-/** 这次复盘能不能拿来和预计比较：现用版本、针型和设置，记录可靠，按现用复盘时间实测的正餐。低血糖和去重由调用方处理。 */
-export function mealSample({ trial, quality, points }: ReviewRow, profile: Profile, now: number): MealSample | undefined {
+/** 一次可靠的正餐复盘，和它自己当时的预测比，不看现在的版本、针型和设置。低血糖和去重由调用方处理。 */
+export function reviewedMeal({ trial, quality, points }: ReviewRow, now: number): MealSample | undefined {
   const { createdAt, form, review } = trial
-  if (quality !== 'strong' || trial.paramVersionId !== profile.currentParamVersionId
-    || form.insulinId !== profile.bolusInsulinId || trial.context?.contextKey !== candidateKey(profile)
-    || INSULINS[form.insulinId]?.role !== 'bolus' || (form.carbs ?? 0) <= 0 || review?.actualBg === undefined) return
+  if (quality !== 'strong' || INSULINS[form.insulinId]?.role !== 'bolus' || (form.carbs ?? 0) <= 0
+    || review?.actualBg === undefined) return
   const label = mealSlot(createdAt + form.mealOffsetMin * MIN)
   if (label === '加餐') return
   const time = review.measuredAt ?? review.dueAt
-  if (time <= createdAt || time > now || Math.abs(time - createdAt - profile.reviewDelayMin * MIN) > MATCH_MS) return
+  if (time <= createdAt || time > now) return
   const point = points.find(p => p.time === time)
   if (!point || !Number.isFinite(point.value) || !Number.isFinite(point.predicted)) return
   return { label, date: localDateKey(createdAt), error: point.value - point.predicted, time, minutes: (time - createdAt) / MIN }
+}
+
+/** 能放在一起看的复盘：现用版本、针型和设置，按现用复盘时间实测的。 */
+export function mealSample(row: ReviewRow, profile: Profile, now: number): MealSample | undefined {
+  const { createdAt, form, paramVersionId, context } = row.trial
+  if (paramVersionId !== profile.currentParamVersionId || form.insulinId !== profile.bolusInsulinId
+    || context?.contextKey !== candidateKey(profile)) return
+  const sample = reviewedMeal(row, now)
+  if (!sample || Math.abs(sample.time - createdAt - profile.reviewDelayMin * MIN) > MATCH_MS) return
+  return sample
 }
 
 /** 窗口按本地试算日期，餐次按计划进餐时刻。两个低血糖标记也涵盖复盘以外的手记。 */

@@ -1,12 +1,14 @@
 import type { ParamVersion, Profile, TrialRecord } from '../data/schema'
-import { adviseBreakfastIcr, BREAKFAST_RULES, type BreakfastAdvice, type BreakfastInput } from '../engine/breakfastIcr'
+import {
+  adviseBreakfastIcr, BREAKFAST_RULES, tooStrongRatios, type BreakfastAdvice, type BreakfastInput, type BreakfastSample,
+} from '../engine/breakfastIcr'
 import { ABSORPTION, absorbedFraction } from '../engine/carbs'
 import { iobFraction, resolveCatalog } from '../engine/insulinCurve'
 import { INSULINS } from '../engine/insulins'
 import { isBreakfastTime } from '../engine/params'
 import type { Params, Targets } from '../engine/types'
 import { candidateKey } from './candidate'
-import { mealSample, type MealSample } from './dailyTrends'
+import { mealSample, reviewedMeal, type MealSample } from './dailyTrends'
 import { between, firstLow, MATCH_MS, type ReviewHistory, type ReviewRow } from './reviewEvidence'
 import { periodFacts, reviewDates } from './reviewPeriod'
 
@@ -39,27 +41,47 @@ function isBreakfast({ createdAt, form }: TrialRecord): boolean {
     && isBreakfastTime(createdAt + form.mealOffsetMin * MIN)
 }
 
-/** 近几个本地日（含今天）里打了短效的早餐，不管哪个系数版本、哪种短效、有没有复盘 */
-function dosedBreakfasts({ trials, now }: ReportInput, days: number): TrialRecord[] {
+/** 是不是近几个本地日（含今天）里的试算 */
+function inLastDays(now: number, days: number) {
   const { start } = reviewDates(now, days)
-  return trials.filter(t => t.createdAt >= start && t.createdAt <= now && isBreakfast(t) && t.form.units > 0)
+  return (t: TrialRecord) => t.createdAt >= start && t.createdAt <= now
 }
 
-/** 能和预计比较的复盘，按试算 id 取。每次试算、每次实测各只用一次，和三餐复盘趋势一样 */
-function comparable(rows: ReviewRow[], profile: Profile, now: number): Map<string, MealSample> {
-  const samples = new Map<string, MealSample>()
+/** 打了短效的早餐，不管哪个系数版本、哪种短效、有没有复盘 */
+function dosedBreakfasts({ trials, now }: ReportInput, days: number): TrialRecord[] {
+  const recent = inLastDays(now, days)
+  return trials.filter(t => recent(t) && isBreakfast(t) && t.form.units > 0)
+}
+
+function reviewedIn({ rows, now }: ReportInput, days: number): ReviewRow[] {
+  const recent = inLastDays(now, days)
+  return rows.filter(r => recent(r.trial))
+}
+
+type Compared = { trial: TrialRecord; sample: MealSample }
+
+/** 能和预计比较的复盘，按试算 id 取，低血糖的除外。每次试算、每次实测各只用一次，和三餐复盘趋势一样 */
+function comparable(rows: ReviewRow[], sampleOf: (row: ReviewRow) => MealSample | undefined): Map<string, Compared> {
+  const found = new Map<string, Compared>()
   const measurements = new Set<number>()
   for (const row of rows) {
-    const sample = row.low ? undefined : mealSample(row, profile, now)
-    if (!sample || samples.has(row.trial.id) || measurements.has(sample.time)) continue
-    samples.set(row.trial.id, sample)
+    const sample = row.low ? undefined : sampleOf(row)
+    if (!sample || found.has(row.trial.id) || measurements.has(sample.time)) continue
+    found.set(row.trial.id, { trial: row.trial, sample })
     measurements.add(sample.time)
   }
-  return samples
+  return found
 }
 
 const absorbedAt = ({ form }: TrialRecord, minutes: number) =>
   absorbedFraction(minutes - form.mealOffsetMin, form.absorptionMin)
+
+/** 推算用的早餐样本。核对时还没吸收到九成的不能用 */
+function breakfastSample({ trial, sample }: Compared): BreakfastSample | undefined {
+  const absorbed = absorbedAt(trial, sample.minutes)
+  if (absorbed < BREAKFAST_RULES.minAbsorbed) return
+  return { date: sample.date, carbs: trial.form.carbs!, absorbed, error: sample.error }
+}
 
 /** 这次早餐复盘为什么没用上。记录本身有问题时，用复盘给出的原因 */
 function unusedReasons({ trial, quality, reasons, low }: ReviewRow, profile: Profile): string[] {
@@ -80,64 +102,81 @@ function mostFrequent(items: string[], limit: number): string[] {
   return [...count].sort((a, b) => b[1] - a[1]).slice(0, limit).map(([item]) => item)
 }
 
-/** 一次早餐之后、下一餐或下一针之前（含那一刻）的手记，和到那时短效已经起了多少作用 */
+/**
+ * 一次早餐之后、下一餐或下一针之前（含那一刻）的手记，和到那时短效已经起了多少作用。
+ * 低于安全下限的不受下一餐影响：多半是先补了糖再测，只有又打了短效才不算这一餐的。
+ */
 function lookBack(t: TrialRecord, icr: number, a: ReportInput): BreakfastInput['replays'][number] {
   const { form, createdAt } = t
   const after = createdAt + 1, limit = Math.min(a.now, createdAt + LOOK_BACK_MS)
   const nextDose = between(a.history.doses, after, limit).find(d => d.id !== t.doseId && d.units > 0 && isBolus(d.insulinId))
   const nextMeal = between(a.history.meals, after, limit).find(m => m.id !== t.mealId && m.totalCarbs > 0)
-  const until = Math.min(limit, nextDose?.time ?? limit, nextMeal?.time ?? limit)
   const { model } = resolveCatalog(t.context?.curveOverrides ?? a.profile.curveOverrides)[form.insulinId]
   return {
     icr, carbs: form.carbs!,
-    readings: between(a.history.bg, after, until)
+    readings: between(a.history.bg, after, nextDose?.time ?? limit)
+      .filter(b => !nextMeal || b.time <= nextMeal.time || b.value < a.targets.safeLow)
       .map(b => ({ value: b.value, acted: 1 - iobFraction(model, (b.time - createdAt) / MIN) })),
   }
 }
 
 /** 现用系数、现用针型的早餐复盘：能比较的拿去推算，不能的记下原因 */
-function sortBreakfasts(rows: ReviewRow[], samples: Map<string, MealSample>, profile: Profile) {
+function sortBreakfasts(rows: ReviewRow[], compared: Map<string, Compared>, profile: Profile) {
   const reviewed = rows.filter(({ trial }) => isBreakfast(trial) && trial.review?.actualBg !== undefined
     && trial.paramVersionId === profile.currentParamVersionId && trial.form.insulinId === profile.bolusInsulinId)
-  const usable: BreakfastInput['breakfasts'] = []
+  const usable: BreakfastSample[] = []
   const reasons: string[] = []
   // 同一次试算只算一次
   const once = new Map(reviewed.map(r => [r.trial.id, r]))
   for (const row of once.values()) {
-    const sample = samples.get(row.trial.id)
-    const absorbed = sample ? absorbedAt(row.trial, sample.minutes) : 0
-    if (sample && absorbed >= BREAKFAST_RULES.minAbsorbed) {
-      usable.push({ date: sample.date, carbs: row.trial.form.carbs!, absorbed, error: sample.error })
-    } else reasons.push(...unusedReasons(row, profile))
+    const found = compared.get(row.trial.id)
+    const breakfast = found && breakfastSample(found)
+    if (breakfast) usable.push(breakfast)
+    else reasons.push(...unusedReasons(row, profile))
   }
   return { total: once.size, usable, reasons }
+}
+
+/** 近 60 天能比较的早餐。每次只和自己当时的预测比，不看现在的版本和设置，免得换个版本就忘了打多过 */
+function pastBreakfasts(a: ReportInput, usedIcr: (t: TrialRecord) => number) {
+  const rows = reviewedIn(a, BREAKFAST_RULES.pastDays).filter(r => isBreakfast(r.trial))
+  return [...comparable(rows, row => reviewedMeal(row, a.now)).values()].flatMap(found => {
+    const breakfast = breakfastSample(found)
+    return breakfast ? [{ ...breakfast, icr: usedIcr(found.trial) }] : []
+  })
+}
+
+/** 这次早餐后，药效期间有没有低血糖。低血糖线取当时和现在较高的一条 */
+function wentLow(t: TrialRecord, { history, targets, now }: ReportInput): boolean {
+  const hypo = Math.max(t.targets.hypo, targets.hypo)
+  return firstLow({ ...t, targets: { ...t.targets, hypo } }, history, now) !== undefined
 }
 
 /** 早餐系数的推荐，和它用了多少记录。动态血糖仪的读数不在 ReviewHistory 里，不会混进来 */
 export function breakfastReport(a: ReportInput): BreakfastReport {
   const { profile, now } = a
-  const { start } = reviewDates(now, BREAKFAST_RULES.days)
-  const rows = a.rows.filter(({ trial }) => trial.createdAt >= start && trial.createdAt <= now)
-  const samples = comparable(rows, profile, now)
-  const { total, usable, reasons } = sortBreakfasts(rows, samples, profile)
+  const rows = reviewedIn(a, BREAKFAST_RULES.days)
+  const compared = comparable(rows, row => mealSample(row, profile, now))
+  const { total, usable, reasons } = sortBreakfasts(rows, compared, profile)
 
-  const dosed = dosedBreakfasts(a, BREAKFAST_RULES.days)
-  const wentLow = (t: TrialRecord) => firstLow(t, a.history, now) !== undefined
   const versions = new Map(a.versions.map(v => [v.id, v]))
   /** 那次早餐真正用的系数；找不到那一版就按现在的算 */
   function usedIcr(t: TrialRecord) {
     const p = versions.get(t.paramVersionId) ?? a.params
     return p.icrBreakfast ?? p.icr
   }
+  const dosed = dosedBreakfasts(a, BREAKFAST_RULES.days)
+  const breakfastLows = dosed.filter(t => wentLow(t, a)).length
   const facts = periodFacts(a.trials, a.history.bg, profile, a.targets.hypo, now, BREAKFAST_RULES.days)
   return {
     advice: adviseBreakfastIcr({
       params: a.params, safeLow: a.targets.safeLow, breakfasts: usable,
-      peers: [...samples.values()].filter(s => s.label !== '早餐'),
+      peers: [...compared.values()].map(c => c.sample).filter(s => s.label !== '早餐'),
       replays: dosed.map(t => lookBack(t, usedIcr(t), a)),
-      recentLow: facts.lowCount > 0 || rows.some(r => r.low),
-      breakfastLows: dosed.filter(t => t.paramVersionId === profile.currentParamVersionId && wentLow(t)).length,
-      lowRatios: dosedBreakfasts(a, BREAKFAST_RULES.lowDays).filter(wentLow).map(usedIcr),
+      recentLow: breakfastLows > 0 || facts.lowCount > 0 || rows.some(r => r.low),
+      breakfastLows,
+      lowRatios: dosedBreakfasts(a, BREAKFAST_RULES.pastDays).filter(t => wentLow(t, a)).map(usedIcr),
+      tooStrong: tooStrongRatios(pastBreakfasts(a, usedIcr)),
     }),
     total, usable: usable.length, days: new Set(usable.map(b => b.date)).size,
     meanError: usable.length ? usable.reduce((sum, b) => sum + b.error, 0) / usable.length : 0,

@@ -5,18 +5,21 @@ import type { Params } from './types'
  * days：看近几天；minDays / minDaysLoosen：改小 / 改大要有几天早餐；minPeerDays：改小时要有几天午餐或晚餐作比较；
  * minChange：差别不到这么多就不改；start：没有记录时的起点，比全天多打的倍数（研究里最小的一档）；
  * maxStep：一次最多多打的倍数；maxTotal：总共最多比全天多打的倍数；minAbsorbed：核对时至少吸收了多少才能比较；
- * lowDays：早餐后出现过低血糖的系数，多少天内不再推荐。
+ * pastDays：早餐后出现过低血糖、或者打多了的系数，多少天内不再推荐。
  */
 export const BREAKFAST_RULES = {
   days: 14, minDays: 5, minDaysLoosen: 3, minPeerDays: 3, minChange: 0.05,
-  start: 1.15, maxStep: 1.15, maxTotal: 1.35, minAbsorbed: 0.9, lowDays: 60,
+  start: 1.15, maxStep: 1.15, maxTotal: 1.35, minAbsorbed: 0.9, pastDays: 60,
 } as const
+
+/** 一次能和预测比较的早餐。absorbed：核对时已吸收的比例；error：实测 − 预测 */
+export interface BreakfastSample { date: string; carbs: number; absorbed: number; error: number }
 
 export interface BreakfastInput {
   params: Params
   safeLow: number
-  /** 能比较的早餐。absorbed：核对时已吸收的比例；error：实测 − 预测 */
-  breakfasts: { date: string; carbs: number; absorbed: number; error: number }[]
+  /** 现用系数下能比较的早餐 */
+  breakfasts: BreakfastSample[]
   /** 能比较的午餐、晚餐 */
   peers: { date: string; error: number }[]
   /** 回头核对用：窗口内的每次早餐，icr 是那次真正用的系数；acted：那条实测时短效已起作用的比例 */
@@ -26,6 +29,8 @@ export interface BreakfastInput {
   breakfastLows: number
   /** 近 60 天里早餐后出现过低血糖的那几次，当时真正用的系数（没单独设早餐系数时就是全天系数） */
   lowRatios: number[]
+  /** 近 60 天的早餐已经证明打多了的系数，见 tooStrongRatios */
+  tooStrong: number[]
 }
 
 export type BreakfastAdvice =
@@ -42,6 +47,17 @@ const round1 = (x: number): number => Math.round(x * 10) / 10
 const up1 = (x: number): number => Math.ceil(x * 10 - EPS) / 10
 const mean = (xs: number[]): number => xs.reduce((sum, x) => sum + x, 0) / xs.length
 const distinctDays = (rows: { date: string }[]): number => new Set(rows.map(r => r.date)).size
+
+/** 每克碳水比预计多升了多少（多为正） */
+const perGram = (b: BreakfastSample): number => b.error / (b.carbs * b.absorbed)
+
+/** 已经证明打多了的系数：用它的早餐满 3 天，平均低于当时的预计。icr 是那次真正用的系数 */
+export function tooStrongRatios(past: (BreakfastSample & { icr: number })[]): number[] {
+  return [...new Set(past.map(b => b.icr))].filter(icr => {
+    const group = past.filter(b => b.icr === icr)
+    return distinctDays(group) >= BREAKFAST_RULES.minDaysLoosen && mean(group.map(perGram)) < 0
+  })
+}
 
 /** 三餐都偏高的部分，不算早餐的。午晚餐不满 3 天时当作没有；偏低时不反过来加给早餐 */
 function sharedError(peers: BreakfastInput['peers']): number {
@@ -66,10 +82,10 @@ interface Estimates { own: Estimate; net: Estimate }
 /** 按实测折算早餐系数：每克多升的部分加到现用的「每克升多少」上，再换算回系数。shared 是要先扣掉的三餐共有误差 */
 function estimate(a: BreakfastInput, cur: number, shared: number): Estimate {
   const { isf } = a.params
-  const perGram = a.breakfasts.map(b => (b.error - shared) / (b.carbs * b.absorbed))
-  const diff = mean(perGram)
-  const variance = perGram.reduce((sum, x) => sum + (x - diff) ** 2, 0) / (perGram.length - 1)
-  const error = Math.sqrt(variance / perGram.length)
+  const extras = a.breakfasts.map(b => perGram({ ...b, error: b.error - shared }))
+  const diff = mean(extras)
+  const variance = extras.reduce((sum, x) => sum + (x - diff) ** 2, 0) / (extras.length - 1)
+  const error = Math.sqrt(variance / extras.length)
   const icrWith = (extra: number) => {
     const rise = isf / cur + extra
     return rise > 0 ? isf / rise : Infinity
@@ -88,8 +104,17 @@ function passesLookBack(a: BreakfastInput, v: number): boolean {
   })
 }
 
+const aboveAll = (v: number, ratios: number[]): boolean => ratios.every(r => v > r + EPS)
+
 /** 比全天小的建议都要通过：比出现过低血糖的系数大，也通过回头核对 */
-const isSafe = (a: BreakfastInput, v: number): boolean => a.lowRatios.every(r => v > r + EPS) && passesLookBack(a, v)
+const isSafe = (a: BreakfastInput, v: number): boolean => aboveAll(v, a.lowRatios) && passesLookBack(a, v)
+
+/** 显示范围的低端：从 value 往下每次 0.1，一路都能通过、又不小于 floor 的最小的数 */
+function lowestFrom(value: number, floor: number, allowed: (v: number) => boolean): number {
+  let low = value
+  for (let v = round1(up1(value) - 0.1); v >= floor - EPS && allowed(v); v = round1(v - 0.1)) low = v
+  return low
+}
 
 /** 不值得改小时的说明。beforeShared 是没扣掉三餐共有误差时算出的系数：那时值得改，就说明是三餐都高 */
 const keepClose = (beforeShared: number, cur: number): BreakfastAdvice =>
@@ -98,7 +123,7 @@ const keepClose = (beforeShared: number, cur: number): BreakfastAdvice =>
 function loosen(cur: number, icr: number, own: Estimate): BreakfastAdvice {
   const value = Math.min(icr, own.high)
   if (cur >= icr || value < cur * (1 + BREAKFAST_RULES.minChange) - EPS) return { kind: 'keep', reason: 'notHigh' }
-  return { kind: 'loosen', value, low: Math.min(own.low, value), high: value }
+  return { kind: 'loosen', value, low: Math.min(Math.max(own.low, up1(cur)), value), high: value }
 }
 
 /** 自己的记录还不够时，按研究里最小的一档给起点。满 3 天早餐时，起点不能比他自己的平均还小 */
@@ -107,7 +132,9 @@ function start(a: BreakfastInput, est?: Estimates): BreakfastAdvice {
   const value = Math.max(up1(icr / BREAKFAST_RULES.start), est?.net.mid ?? 0)
   if (est && !worthCut(value, icr)) return keepClose(est.own.mid, icr)
   if (!isSafe(a, value)) return { kind: 'wait', reason: 'risk' }
-  return { kind: 'start', value, low: round1(icr / BREAKFAST_RULES.maxTotal), high: value }
+  const allowed = (v: number) => isSafe(a, v) && aboveAll(v, a.tooStrong)
+  if (!allowed(value)) return { kind: 'keep', reason: 'notHigh' }
+  return { kind: 'start', value, low: lowestFrom(value, icr / BREAKFAST_RULES.maxTotal, allowed), high: value }
 }
 
 function tighten(a: BreakfastInput, cur: number, { own, net }: Estimates): BreakfastAdvice {
@@ -116,12 +143,16 @@ function tighten(a: BreakfastInput, cur: number, { own, net }: Estimates): Break
   let value = Math.max(net.high, step, total)
   if (!worthCut(value, cur)) return { kind: 'keep', reason: 'atLimit' }
   let limited: 'step' | 'total' | 'safety' | undefined = value === net.high ? undefined : total >= step ? 'total' : 'step'
-  while (!isSafe(a, value)) {
+  // 现用系数和更大的系数以前打没打多，以现在的记录为准
+  const tooStrong = a.tooStrong.filter(r => r < cur)
+  const allowed = (v: number) => isSafe(a, v) && aboveAll(v, tooStrong)
+  while (!allowed(value)) {
     value = round1(value + 0.1)
     limited = 'safety'
     if (!worthCut(value, cur)) return { kind: 'wait', reason: 'risk' }
   }
-  return { kind: 'tighten', value, low: net.low, high: net.high, ...(limited && { limited }) }
+  const low = lowestFrom(value, Math.max(net.low, step, total), allowed)
+  return { kind: 'tighten', value, low, high: value, ...(limited && { limited }) }
 }
 
 /**
