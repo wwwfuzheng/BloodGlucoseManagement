@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { localDateKey } from '../../src/engine/time'
-import { adviseBreakfastIcr, tooStrongRatios, type BreakfastAdvice, type BreakfastInput } from '../../src/engine/breakfastIcr'
+import {
+  adviseBreakfastIcr, ratiosToAvoid, tooStrongRatios, type BreakfastAdvice, type BreakfastInput,
+} from '../../src/engine/breakfastIcr'
 
 const ICR = 12.5, ISF = 2.5, SAFE_LOW = 5
 type Replay = BreakfastInput['replays'][number]
@@ -34,9 +36,9 @@ describe('没设早餐系数', () => {
   it('起点要通过回头核对，通不过不给数，也不自己往上凑', () => {
     expect(advise(undefined, [], { replays: [replay(6, ICR)] })).toEqual({ kind: 'wait', reason: 'risk' })
   })
-  it('有 3 天早餐但还不够 5 天时，起点不超过他自己的平均', () => {
+  it('有 3 天早餐但还不够 5 天时，起点不超过他自己的平均；按平均给的不显示研究的范围', () => {
     // 平均高 0.7：2.5 ÷ (2.5/12.5 + 0.7/45) = 11.6
-    expect(advise(undefined, [0.5, 0.9, 0.6, 0.8])).toEqual({ kind: 'start', value: 11.6, low: 9.3, high: 11.6 })
+    expect(advise(undefined, [0.5, 0.9, 0.6, 0.8])).toEqual({ kind: 'start', value: 11.6, low: 11.6, high: 11.6 })
     expect(advise(undefined, [0.5, 0.9, 0.7])).toMatchObject({ kind: 'start', value: 11.6 })
     expect(advise(undefined, [3, 2.8, 3.2, 3])).toEqual({ kind: 'start', value: 10.9, low: 9.3, high: 10.9 })
     expect(advise(undefined, [0.5, 0.9])).toMatchObject({ kind: 'start', value: 10.9 }) // 2 天还看不出平均
@@ -158,32 +160,24 @@ describe('早餐后出现过低血糖的系数，60 天内不再推荐', () => {
   })
 })
 
-describe('已经证明打多了的系数，不再推荐', () => {
-  const FEW = { kind: 'wait', reason: 'few' }
-  it('起点等于或小于它，就等新的记录', () => {
-    expect(advise(undefined, [], { peers: [], tooStrong: [10.9] })).toEqual(FEW)
-    expect(advise(undefined, [], { peers: [], tooStrong: [8, 12.5] })).toEqual(FEW)
-    expect(advise(undefined, [1, 1], { tooStrong: [12.5] })).toEqual(FEW)
-    expect(advise(undefined, [3, 2.8, 3.2, 3], { tooStrong: [10.9] })).toEqual(FEW)
-    expect(advise(undefined, [3, 2.8, 3.2, 3, 3], { tooStrong: [10.9], peers: peers(2) })).toEqual({ kind: 'wait', reason: 'peers' })
-    expect(advise(undefined, [], { peers: [], tooStrong: [10.8] })).toMatchObject({ kind: 'start', value: 10.9 })
-  })
-  it('现用系数已有 3 天新记录时，起点也不管它以前怎样', () => {
-    expect(advise(undefined, [1, 1, 1], { tooStrong: [12.5] })).toMatchObject({ kind: 'start', value: 11.3 })
-    expect(advise(undefined, [1, 1, 1], { tooStrong: [11.3, 12.5] })).toEqual(FEW)
+describe('打多过的系数', () => {
+  const FEW = { kind: 'wait', reason: 'few' }, RISK = { kind: 'wait', reason: 'risk' }
+  it('只要有一个就不给起点，不管它多大，等他自己的新记录', () => {
+    for (const tooStrong of [[10.9], [12.5], [10.5], [8], [8, 12.5]]) {
+      expect(advise(undefined, [], { peers: [], tooStrong })).toEqual(FEW)
+      expect(advise(undefined, [3, 2.8, 3.2, 3], { tooStrong })).toEqual(FEW)
+      expect(advise(undefined, [0.5, 0.9, 0.6, 0.8], { tooStrong })).toEqual(FEW)
+      expect(advise(undefined, [3, 2.8, 3.2, 3, 3], { tooStrong, peers: peers(2) })).toEqual({ kind: 'wait', reason: 'peers' })
+    }
   })
   it('起点又通不过安全核对时，先说风险', () => {
-    expect(advise(undefined, [], { tooStrong: [12.5], lowRatios: [10.9] })).toEqual({ kind: 'wait', reason: 'risk' })
-    expect(advise(undefined, [], { tooStrong: [12.5], replays: [replay(6, ICR)] })).toEqual({ kind: 'wait', reason: 'risk' })
+    expect(advise(undefined, [], { tooStrong: [12.5], lowRatios: [10.9] })).toEqual(RISK)
+    expect(advise(undefined, [], { tooStrong: [9], replays: [replay(6, ICR)] })).toEqual(RISK)
   })
   it('改小时要比它大，比不过就不给', () => {
     expect(advise(12, VERY_HIGH, { tooStrong: [10.9] }))
       .toEqual({ kind: 'tighten', value: 11, low: 11, high: 11, limited: 'safety' })
-    expect(advise(10.9, VERY_HIGH, { tooStrong: [10.3] })).toEqual({ kind: 'wait', reason: 'risk' })
-  })
-  it('现用系数最近偏高时，以新的记录为准，不管它和更大的系数以前怎样', () => {
-    expect(advise(10.9, HIGH, { tooStrong: [10.9, 12.5] })).toEqual({ kind: 'tighten', value: 10.1, low: 9.8, high: 10.1 })
-    expect(advise(undefined, [0.6, 1, 1.4, 1, 1], { tooStrong: [12.5] })).toMatchObject({ kind: 'tighten', value: 11.4 })
+    for (const tooStrong of [[10.3], [10.9], [12.5]]) expect(advise(10.9, VERY_HIGH, { tooStrong })).toEqual(RISK)
   })
   it('不影响改大和改回全天', () => {
     expect(advise(10.9, LOW, { tooStrong: [12.5] })).toEqual({ kind: 'loosen', value: 12, low: 11.7, high: 12 })
@@ -191,15 +185,15 @@ describe('已经证明打多了的系数，不再推荐', () => {
   })
 })
 
-describe('哪些系数最近一次用的时候打多了', () => {
-  /** 12 月 day 日 8:00 的早餐 */
-  const on = (day: number, error: number, icr = 10.9, carbs = 45, hour = 8) => {
-    const time = new Date(2026, 11, day, hour).getTime()
-    return { icr, time, date: localDateKey(time), carbs, absorbed: 1, error, setup: 'a' }
-  }
-  const run = (from: number, errs: number[], icr = 10.9) => errs.map((e, i) => on(from + i, e, icr))
-  const inSetup = (setup: string, rows: ReturnType<typeof on>[]) => rows.map(b => ({ ...b, setup }))
+/** 12 月 day 日 8:00 的早餐 */
+const on = (day: number, error: number, icr = 10.9, carbs = 45, hour = 8) => {
+  const time = new Date(2026, 11, day, hour).getTime()
+  return { icr, time, date: localDateKey(time), carbs, absorbed: 1, error, setup: 'a', current: false }
+}
+const run = (from: number, errs: number[], icr = 10.9) => errs.map((e, i) => on(from + i, e, icr))
+const inSetup = (setup: string, rows: ReturnType<typeof on>[]) => rows.map(b => ({ ...b, setup }))
 
+describe('哪些系数最近一次用的时候打多了', () => {
   it('最近满 3 天的平均低于当时的预计', () => {
     expect(tooStrongRatios([])).toEqual([])
     expect(tooStrongRatios(run(1, [-2, 0.5, -0.3]))).toEqual([10.9])
@@ -255,11 +249,39 @@ describe('哪些系数最近一次用的时候打多了', () => {
   })
 })
 
+describe('打多过的系数，什么时候可以不再避开', () => {
+  /** 现在拿来推算的那几次 */
+  const now = (from: number, errs: number[], icr = 10.9) => run(from, errs, icr).map(b => ({ ...b, current: true }))
+  const HIGH3 = [1, 1, 1]
+  it('比现用系数小的一直要避开', () => {
+    expect(ratiosToAvoid([...run(1, [-1, -1, -1], 10), ...now(10, HIGH3, 12.5)], 12.5)).toEqual([10])
+  })
+  it('现用的和更大的：现在的记录有 3 天比其他记录都新，就以现在的为准', () => {
+    const lows = inSetup('b', run(1, [-1, -1, -1]))
+    expect(ratiosToAvoid([...lows, ...now(10, HIGH3)], 10.9)).toEqual([])
+    expect(ratiosToAvoid([...lows, ...now(10, HIGH3, 10)], 10)).toEqual([])
+    expect(ratiosToAvoid([...lows, ...now(10, [1, 1])], 10.9)).toEqual([10.9])
+    expect(ratiosToAvoid([...lows, ...now(10, [1, 1]), { ...on(11, 1, 10.9, 45, 10), current: true }], 10.9)).toEqual([10.9]) // 才 2 个日期
+    expect(ratiosToAvoid(lows, 10.9)).toEqual([10.9])
+  })
+  it('换了设置又换回来，旧记录不会变成最新的', () => {
+    const lows = inSetup('b', run(10, [-1, -1, -1]))
+    expect(ratiosToAvoid([...now(1, [1, 1, 1, 1, 1]), ...lows], 10.9)).toEqual([10.9])
+  })
+  it('只数比其他记录都晚的那几天，其他记录不管是哪个系数、偏高还是偏低', () => {
+    const lows = inSetup('b', run(1, [-1, -1, -1])), other = on(12, 2, 12.5)
+    expect(ratiosToAvoid([...lows, other, ...now(10, [1, 1, 1, 1])], 10.9)).toEqual([10.9]) // 12 日之后只有 13 日
+    expect(ratiosToAvoid([...lows, other, ...now(10, [1, 1, 1, 1, 1, 1])], 10.9)).toEqual([]) // 13–15 日
+  })
+  it('没有其他记录时，现在的就是最新的', () => {
+    expect(ratiosToAvoid(now(1, [3, 3, -0.5, -0.5, -0.5]), 10.9)).toEqual([])
+  })
+})
+
 describe('显示的范围只包含能通过核对的数', () => {
   it('起点的范围', () => {
     expect(advise(undefined, [], { replays: [replay(6.4, ICR)] })).toEqual({ kind: 'start', value: 10.9, low: 10.9, high: 10.9 })
     expect(advise(undefined, [], { lowRatios: [10.2] })).toEqual({ kind: 'start', value: 10.9, low: 10.3, high: 10.9 })
-    expect(advise(undefined, [], { tooStrong: [10.2] })).toEqual({ kind: 'start', value: 10.9, low: 10.3, high: 10.9 })
   })
   it('改小的范围不含低血糖过、打多了的系数，也不超过上限', () => {
     expect(advise(10.9, HIGH, { lowRatios: [10] })).toEqual({ kind: 'tighten', value: 10.1, low: 10.1, high: 10.1 })
@@ -342,7 +364,7 @@ describe('随机记录', () => {
         })),
         recentLow: next() < 0.1, breakfastLows: next() < 0.1 ? 1 : 0,
         lowRatios: next() < 0.8 ? [] : [Math.round(icr * between(0.7, 1) * 10) / 10],
-        tooStrong: next() < 0.8 ? [] : [Math.round(icr * between(0.7, 1.1) * 10) / 10],
+        tooStrong: next() < 0.8 ? [] : [Math.round(icr * between(0.7, next() < 0.8 ? 0.9 : 1.1) * 10) / 10],
       }
       const advice = adviseBreakfastIcr(input)
       const kind = advice.kind === 'tighten' ? 'tighten ' + (advice.limited ?? 'free')
@@ -362,8 +384,11 @@ describe('随机记录', () => {
       expect(advice.value).toBeLessThan(cur)
       expect(input.recentLow).toBe(false)
       expect(input.breakfastLows > 0 && cur < icr).toBe(false)
-      const judged = new Set(input.breakfasts.map(b => b.date)).size >= 3
-      const barred = [...input.lowRatios, ...input.tooStrong.filter(r => !judged || r < cur)]
+      const barred = [...input.lowRatios, ...input.tooStrong]
+      if (advice.kind === 'start') {
+        expect(input.tooStrong).toEqual([])
+        if (advice.value > icr / 1.15 + 0.1) expect(advice.low).toBe(advice.value)
+      }
       // 范围里每一个数都要通过，不只是推荐的那个
       for (let tenths = Math.round(advice.low * 10); tenths <= Math.round(advice.high * 10); tenths++) {
         const v = tenths / 10

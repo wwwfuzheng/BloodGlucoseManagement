@@ -1,6 +1,6 @@
 import type { ParamVersion, Profile, TrialRecord } from '../data/schema'
 import {
-  adviseBreakfastIcr, BREAKFAST_RULES, tooStrongRatios,
+  adviseBreakfastIcr, BREAKFAST_RULES, ratiosToAvoid,
   type BreakfastAdvice, type BreakfastInput, type BreakfastSample, type PastBreakfast,
 } from '../engine/breakfastIcr'
 import { ABSORPTION, absorbedFraction } from '../engine/carbs'
@@ -142,13 +142,17 @@ function sortBreakfasts(rows: ReviewRow[], compared: Map<string, Compared>, prof
 const setupOf = ({ paramVersionId, form, context, review, createdAt }: TrialRecord): string =>
   JSON.stringify([paramVersionId, form.insulinId, context?.contextKey, review!.dueAt - createdAt])
 
-/** 近 60 天能比较的早餐。每次只和自己当时的预测比，不看现在的版本和设置，免得换个版本就忘了打多过 */
-function pastBreakfasts(a: ReportInput, usedIcr: (t: TrialRecord) => number): PastBreakfast[] {
+/**
+ * 近 60 天能比较的早餐。每次只和自己当时的预测比，不看现在的版本和设置，免得换个版本就忘了打多过。
+ * compared 是现在的版本和设置下能比较的，用来标出推算用的那几次。
+ */
+function pastBreakfasts(a: ReportInput, compared: Map<string, Compared>, usedIcr: (t: TrialRecord) => number): PastBreakfast[] {
   const rows = reviewedIn(a, BREAKFAST_RULES.pastDays).filter(r => isBreakfast(r.trial))
   return [...comparable(rows, row => reviewedMeal(row, a.now)).values()].flatMap(found => {
     const breakfast = breakfastSample(found)
     if (!breakfast) return []
-    return [{ ...breakfast, icr: usedIcr(found.trial), time: found.trial.createdAt, setup: setupOf(found.trial) }]
+    const { trial } = found
+    return [{ ...breakfast, icr: usedIcr(trial), time: trial.createdAt, setup: setupOf(trial), current: compared.has(trial.id) }]
   })
 }
 
@@ -182,7 +186,7 @@ export function breakfastReport(a: ReportInput): BreakfastReport {
       recentLow: breakfastLows > 0 || facts.lowCount > 0 || rows.some(r => r.low),
       breakfastLows,
       lowRatios: dosedBreakfasts(a, BREAKFAST_RULES.pastDays).filter(t => wentLow(t, a)).map(usedIcr),
-      tooStrong: tooStrongRatios(pastBreakfasts(a, usedIcr)),
+      tooStrong: ratiosToAvoid(pastBreakfasts(a, compared, usedIcr), a.params.icrBreakfast ?? a.params.icr),
     }),
     total, usable: usable.length, days: new Set(usable.map(b => b.date)).size,
     meanError: usable.length ? usable.reduce((sum, b) => sum + b.error, 0) / usable.length : 0,

@@ -29,7 +29,7 @@ export interface BreakfastInput {
   breakfastLows: number
   /** 近 60 天里早餐后出现过低血糖的那几次，当时真正用的系数（没单独设早餐系数时就是全天系数） */
   lowRatios: number[]
-  /** 近 60 天里用过、最近一次用时打多了的系数，见 tooStrongRatios */
+  /** 打多过、还要避开的系数，见 ratiosToAvoid */
   tooStrong: number[]
 }
 
@@ -51,8 +51,11 @@ const distinctDays = (rows: { date: string }[]): number => new Set(rows.map(r =>
 /** 每克碳水比预计多升了多少（多为正） */
 const perGram = (b: BreakfastSample): number => b.error / (b.carbs * b.absorbed)
 
-/** 用过的早餐。icr 是那次真正用的系数，time 是试算的时刻，setup 是当时的设置（一样的才会放在一起推算） */
-export interface PastBreakfast extends BreakfastSample { icr: number; time: EpochMs; setup: string }
+/**
+ * 用过的早餐。icr 是那次真正用的系数，time 是试算的时刻，setup 是当时的设置（一样的才会放在一起推算）；
+ * current：现在推算用的就有这一次。
+ */
+export interface PastBreakfast extends BreakfastSample { icr: number; time: EpochMs; setup: string; current: boolean }
 
 function groupBy<T, K>(rows: T[], keyOf: (row: T) => K): Map<K, T[]> {
   const groups = new Map<K, T[]>()
@@ -93,6 +96,21 @@ export function tooStrongRatios(past: PastBreakfast[]): number[] {
   return [...groupBy(past, b => b.icr)]
     .filter(([, rows]) => [rows, ...groupBy(rows, b => b.setup).values()].some(endedTooStrong))
     .map(([icr]) => icr)
+}
+
+/** 现在推算用的早餐，有没有 3 天比其他记录都新 */
+function currentIsNewest(past: PastBreakfast[]): boolean {
+  const latestOther = past.reduce((latest, b) => b.current ? latest : Math.max(latest, b.time), -Infinity)
+  return distinctDays(past.filter(b => b.time > latestOther)) >= BREAKFAST_RULES.minDaysLoosen
+}
+
+/**
+ * 打多过、还要避开的系数。比现用系数 cur 小的一直算；现用的和更大的，只有更新的记录才能推翻。
+ * 换了设置又换回来时，现在的记录可能比打多的那几次还旧，不能拿来推翻。
+ */
+export function ratiosToAvoid(past: PastBreakfast[], cur: number): number[] {
+  const newest = currentIsNewest(past)
+  return tooStrongRatios(past).filter(icr => icr < cur || !newest)
 }
 
 /** 三餐都偏高的部分，不算早餐的。午晚餐不满 3 天时当作没有；偏低时不反过来加给早餐 */
@@ -145,15 +163,6 @@ const aboveAll = (v: number, ratios: number[]): boolean => ratios.every(r => v >
 /** 比全天小的建议都要通过：比出现过低血糖的系数大，也通过回头核对 */
 const isSafe = (a: BreakfastInput, v: number): boolean => aboveAll(v, a.lowRatios) && passesLookBack(a, v)
 
-/**
- * 比全天小的数能不能推荐：安全，也比打多了的系数大。
- * 现用系数已有 3 天新记录（est）时以新的为准，它自己和更大的系数以前打没打多都不算。
- */
-function allowedBelow(a: BreakfastInput, cur: number, est?: Estimates): (v: number) => boolean {
-  const tooStrong = est ? a.tooStrong.filter(r => r < cur) : a.tooStrong
-  return v => isSafe(a, v) && aboveAll(v, tooStrong)
-}
-
 /** 显示范围的低端：从 value 往下每次 0.1，一路都能通过、又不小于 floor 的最小的数 */
 function lowestFrom(value: number, floor: number, allowed: (v: number) => boolean): number {
   let low = value
@@ -175,25 +184,27 @@ function loosen(cur: number, icr: number, own: Estimate): BreakfastAdvice {
 const waitForDays = (a: BreakfastInput): BreakfastAdvice =>
   ({ kind: 'wait', reason: distinctDays(a.breakfasts) < BREAKFAST_RULES.minDays ? 'few' : 'peers' })
 
-/** 自己的记录还不够时，按研究里最小的一档给起点。满 3 天早餐时，起点不能比他自己的平均还小 */
+/**
+ * 自己的记录还不够时，按研究里最小的一档给起点。满 3 天早餐时，起点不能比他自己的平均还小；
+ * 按平均给的不是研究的数，所以不显示研究的范围。打多过的人不给起点，要等他自己的新记录。
+ */
 function start(a: BreakfastInput, est?: Estimates): BreakfastAdvice {
   const { icr } = a.params
-  const value = Math.max(up1(icr / BREAKFAST_RULES.start), est?.net.mid ?? 0)
+  const research = up1(icr / BREAKFAST_RULES.start), value = Math.max(research, est?.net.mid ?? 0)
   if (est && !worthCut(value, icr)) return keepClose(est.own.mid, icr)
   if (!isSafe(a, value)) return { kind: 'wait', reason: 'risk' }
-  const allowed = allowedBelow(a, icr, est)
-  if (!allowed(value)) return waitForDays(a)
-  return { kind: 'start', value, low: lowestFrom(value, icr / BREAKFAST_RULES.maxTotal, allowed), high: value }
+  if (a.tooStrong.length) return waitForDays(a)
+  const low = value > research ? value : lowestFrom(value, icr / BREAKFAST_RULES.maxTotal, v => isSafe(a, v))
+  return { kind: 'start', value, low, high: value }
 }
 
-function tighten(a: BreakfastInput, cur: number, est: Estimates): BreakfastAdvice {
-  const { own, net } = est
+function tighten(a: BreakfastInput, cur: number, { own, net }: Estimates): BreakfastAdvice {
   if (!worthCut(net.high, cur)) return keepClose(own.high, cur)
   const step = up1(cur / BREAKFAST_RULES.maxStep), total = up1(a.params.icr / BREAKFAST_RULES.maxTotal)
   let value = Math.max(net.high, step, total)
   if (!worthCut(value, cur)) return { kind: 'keep', reason: 'atLimit' }
   let limited: 'step' | 'total' | 'safety' | undefined = value === net.high ? undefined : total >= step ? 'total' : 'step'
-  const allowed = allowedBelow(a, cur, est)
+  const allowed = (v: number) => isSafe(a, v) && aboveAll(v, a.tooStrong)
   while (!allowed(value)) {
     value = round1(value + 0.1)
     limited = 'safety'
