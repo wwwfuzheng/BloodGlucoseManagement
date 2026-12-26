@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { showConfirmDialog, showFailToast, showSuccessToast } from 'vant'
+import { paramsOf } from '../engine/params'
 import { formatHHmm, localDateKey } from '../engine/time'
 import { useProfileStore, validSource } from '../stores/profile'
 import { useCalibrateStore } from '../stores/calibrate'
@@ -13,7 +14,7 @@ const props = defineProps<{ rows: ReviewRow[] }>()
 const profile = useProfileStore()
 const calib = useCalibrateStore()
 const candidate = computed(() => profile.profile?.candidate)
-const report = computed(() => candidate.value && compareCandidate(props.rows, candidate.value, profile.params?.icr))
+const report = computed(() => candidate.value && compareCandidate(props.rows, candidate.value, profile.params && paramsOf(profile.params)))
 const checked = ref(false)
 const sourceMessage = ref('')
 watch(report, async (value, _, onCleanup) => {

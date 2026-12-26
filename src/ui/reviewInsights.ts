@@ -1,8 +1,9 @@
 import type { Candidate, Profile } from '../data/schema'
 import { ABSORPTION } from '../engine/carbs'
 import { INSULINS } from '../engine/insulins'
+import { mealIcr } from '../engine/params'
 import { predictedAt } from '../engine/review'
-import type { PredictionPoint } from '../engine/types'
+import type { Params, PredictionPoint } from '../engine/types'
 import { localDateKey } from '../engine/time'
 import { candidateKey } from './candidate'
 import { DEVIATION_LIMIT, hasMealOrBolus, reviewDates } from './reviewPeriod'
@@ -172,7 +173,7 @@ function covers(points: PredictionPoint[], t: number) {
 }
 
 /** 候选对照不受日常报告天数限制，只比较候选建立后、两套预测同时留存的实测。 */
-export function compareCandidate(rows: ReviewRow[], candidate: Candidate, currentIcr?: number) {
+export function compareCandidate(rows: ReviewRow[], candidate: Candidate, current?: Params) {
   const times = new Set<number>(), trials = new Set<string>(), lows = new Set<number>()
   const currentMisses = new Set<number>(), candidateMisses = new Set<number>()
   let currentError = 0, candidateError = 0
@@ -190,7 +191,12 @@ export function compareCandidate(rows: ReviewRow[], candidate: Candidate, curren
       if (missedLow(row, shadow)) candidateMisses.add(lowAt)
     }
     if (row.quality !== 'strong' || trials.has(t.id)) continue
-    if (currentIcr !== undefined && candidate.icr !== currentIcr && !t.form.carbs) continue
+    if (current && candidate.icr !== current.icr) {
+      if (!t.form.carbs) continue
+      // 这一餐用不到全天碳水系数（比如设了早餐系数时的早餐），不能拿来验证它
+      const meal = { time: t.createdAt + t.form.mealOffsetMin * 60_000, absorptionMin: t.form.absorptionMin }
+      if (mealIcr(meal, current) === mealIcr(meal, { ...current, icr: candidate.icr })) continue
+    }
     const p = primary(row)
     if (!p || p.time <= t.createdAt || times.has(p.time) || !covers(shadow, p.time) || !covers(t.prediction, p.time)) continue
     const predicted = predictedAt(shadow, p.time)

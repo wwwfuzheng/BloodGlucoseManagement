@@ -337,15 +337,16 @@ describe('entry points', () => {
 
 
 describe('候选系数核对', () => {
-  async function observe(samples: number, result: 'candidate' | 'active' | 'low' = 'candidate', icrBreakfast?: number) {
-    const { repo, profile, router, pinia } = await setup([done({}), corr(60), corr(30)])
+  async function observe(samples: number, result: 'candidate' | 'active' | 'low' = 'candidate', icrBreakfast?: number,
+    opts: { extraTests?: CalibRecord[]; hour?: number; carbs?: number } = {}) {
+    const { repo, profile, router, pinia } = await setup([done({}), corr(60), corr(30), ...opts.extraTests ?? []])
     if (icrBreakfast !== undefined) await profile.setParams({ icr: 12.5, isf: 2.5, icrBreakfast }, NOW - 10 * DAY)
     await useCalibrateStore().observe(NOW)
     const trial = useTrialStore()
     for (let i = 1; i <= samples; i++) {
-      const at = NOW + i * DAY
+      const at = new Date(NOW + i * DAY).setHours(opts.hour ?? 12)
       trial.resetForm(at)
-      trial.form = { ...trial.form, bg: 13, units: 2 }
+      trial.form = { ...trial.form, bg: 13, units: 2, ...(opts.carbs ? { carbs: opts.carbs } : {}) }
       const t = (await repo.getTrial((await trial.confirm(at))!))!
       const time = t.review!.dueAt
       const value = result === 'low' ? 3 : predictedAt(result === 'candidate' ? t.shadow!.prediction : t.prediction, time)
@@ -399,6 +400,19 @@ describe('候选系数核对', () => {
     await click(w, '.van-checkbox')
     await click(w, '.adopt')
     expect(profile.params).toMatchObject({ isf: 2, icrBreakfast: 9, source: 'calibrated', candidateId: id })
+  })
+
+  it('候选改了全天碳水系数时，只有早餐复盘算资料不足', async () => {
+    // 两次定量餐都算出 10，全天系数从 12.5 改成 10
+    const mealTest = (h: number) => done({ kind: 'meal', startedAt: NOW - h * HOUR, dueAt: NOW - (h - 5) * HOUR,
+      finishedAt: NOW - (h - 5) * HOUR, startBg: 8, endBg: 8, units: 4, carbs: 40, minBg: undefined, maxBg: undefined })
+    const extraTests = [mealTest(96), mealTest(84)]
+    const lunch = await observe(3, 'candidate', 9, { extraTests, carbs: 40 })
+    expect(lunch.profile.profile!.candidate!.icr).toBe(10)
+    expect(lunch.w.find('.adopt').exists()).toBe(true)
+    const breakfast = await observe(3, 'candidate', 9, { extraTests, carbs: 40, hour: 8 })
+    expect(breakfast.w.text()).toContain('资料不足')
+    expect(breakfast.w.find('.adopt').exists()).toBe(false)
   })
 
   it('确认前复盘读数被删除，重新核验并拒绝启用', async () => {

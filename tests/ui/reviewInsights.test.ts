@@ -166,6 +166,36 @@ describe('候选对照', () => {
   })
 })
 
+describe('设了早餐系数时，候选改全天碳水系数', () => {
+  const current = { icr: 12, isf: 2.5, icrBreakfast: 9 } // candidate：icr 8、isf 2
+  const rows = (hour: number) => [24, 25, 26].map(day => row(at(day, hour)))
+
+  it('早餐复盘用不到全天系数，不能拿来验证它', () => {
+    expect(compareCandidate(rows(8), candidate, current).count).toBe(0)
+  })
+  it('按吃饭时间算，不按试算时间', () => {
+    const later = rows(10)
+    for (const r of later) r.trial.form.mealOffsetMin = 60
+    expect(compareCandidate(later, candidate, current).count).toBe(3)
+  })
+  it('没设早餐系数时早餐照常计数，设了时午餐照常计数', () => {
+    expect(compareCandidate(rows(8), candidate, { ...current, icrBreakfast: undefined }).count).toBe(3)
+    expect(compareCandidate(rows(12), candidate, current).count).toBe(3)
+  })
+  it('只改敏感系数时早餐照常计数', () => {
+    expect(compareCandidate(rows(8), candidate, { ...current, icr: candidate.icr }).count).toBe(3)
+  })
+  it('早餐后的低血糖照样单列', () => {
+    const low = row(at(27), 3)
+    low.low = true
+    low.firstLowAt = at(27, 10)
+    low.trial.prediction[2]!.bg = 3.5
+    expect(compareCandidate([low], candidate, current)).toMatchObject({
+      count: 0, lowCount: 1, currentMisses: 1, candidateMisses: 1,
+    })
+  })
+})
+
 it('两套预测在主点无差异时，不能用来验证变化的系数', () => {
   const same = row(at(25))
   same.trial.form.carbs = 0

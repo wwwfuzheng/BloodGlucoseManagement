@@ -309,7 +309,7 @@ export const useCalibrateStore = defineStore('calibrate', {
           const c = p?.candidate
           if (!p || !c || c.id !== candidate.id || c.icr !== candidate.icr || c.isf !== candidate.isf
               || c.baseVersionId !== profile.params?.id || !await validSource(p, c)) throw new Error('候选或专项记录已变化，请重新核对')
-          const report = compareCandidate(await readReviewRows(now), c, profile.params.icr)
+          const report = compareCandidate(await readReviewRows(now), c, paramsOf(profile.params))
           const block = adoptionBlock(report)
           if (block) throw new Error(block)
           if (JSON.stringify(reviewed) !== JSON.stringify(report)) throw new Error('对照结果已变化，请重新核对')
