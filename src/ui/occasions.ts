@@ -1,5 +1,6 @@
 import type { EpochMs } from '../engine/types'
 import { predictedAt } from '../engine/review'
+import { isBreakfastTime } from '../engine/params'
 import type { BgReading, DoseRecord, ExerciseRecord, MealRecord, TrialRecord } from '../data/schema'
 
 export type Slot = '早餐' | '午餐' | '晚餐' | '加餐' | '长效' | '运动'
@@ -11,8 +12,8 @@ export interface Occasion {
 export interface Single { kind: 'single'; time: EpochMs; rec: DoseRecord | MealRecord | BgReading | ExerciseRecord; type: 'dose' | 'meal' | 'bg' | 'exercise' }
 
 export function mealSlot(t: EpochMs): Exclude<Slot, '长效' | '运动'> {
+  if (isBreakfastTime(t)) return '早餐'
   const h = new Date(t).getHours()
-  if (h >= 4 && h <= 10) return '早餐'
   if (h >= 11 && h <= 15) return '午餐'
   if (h >= 16 && h <= 21) return '晚餐'
   return '加餐'

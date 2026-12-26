@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { predict } from '../../src/engine/predict'
 import { INSULINS } from '../../src/engine/insulins'
 import { iobFraction } from '../../src/engine/insulinCurve'
+import { absorbedFraction } from '../../src/engine/carbs'
 import { basalDeviationEffect } from '../../src/engine/basal'
 
 const NOW = new Date(2026, 11, 10, 12).getTime()
@@ -68,5 +69,25 @@ describe('predict untilMin', () => {
     const p = predict({ ...base, basal, exercise: ex, untilMin: 600 })
     const q = predict({ ...base, basal, untilMin: 600 })
     expect(p.points.at(-1)!.bg).toBeLessThan(q.points.at(-1)!.bg)
+  })
+})
+
+describe('predict breakfast carb ratio', () => {
+  const at = (h: number, m = 0) => new Date(2026, 11, 10, h, m).getTime()
+  const params = { icr: 12, isf: 2.5, icrBreakfast: 9 }
+  const eventual = (a: { now: number; mealAt: number }) => predict({
+    ...base, now: a.now, bg: 8, params, meals: [{ time: a.mealAt, carbs: 45, absorptionMin: 180 }],
+  }).eventual
+
+  it('a breakfast meal raises glucose by the breakfast ratio', () => {
+    expect(eventual({ now: at(8), mealAt: at(8) })).toBeCloseTo(20.5, 1)
+    expect(eventual({ now: at(12), mealAt: at(12) })).toBeCloseTo(17.4, 1)
+  })
+  it('goes by the eating time, not the time of the trial', () => {
+    expect(eventual({ now: at(10, 50), mealAt: at(11, 5) })).toBeCloseTo(17.4, 1)
+  })
+  it('the rest of a breakfast still counts with the breakfast ratio after 11', () => {
+    const risen = eventual({ now: at(11, 30), mealAt: at(10, 30) }) - 8
+    expect(risen).toBeCloseTo(2.5 / 9 * 45 * (1 - absorbedFraction(60, 180)), 3)
   })
 })

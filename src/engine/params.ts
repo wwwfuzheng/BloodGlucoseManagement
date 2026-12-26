@@ -1,4 +1,5 @@
-import type { BasalHabit, BolusHabit, EpochMs, Targets } from './types'
+import type { BasalHabit, BolusHabit, EpochMs, Params, Targets } from './types'
+import { ABSORPTION } from './carbs'
 
 /** 估算结果：TDD、胰岛素敏感系数 ISF、碳水系数 ICR，以及 CSF = ISF / ICR */
 export interface ParamEstimate { tdd: number; icr: number; isf: number; csf: number; rule: '500/100' | '450/83' }
@@ -49,10 +50,41 @@ export function effectiveTargets(t: Targets, calibrationMode: boolean): Targets 
   }
 }
 
+/** 早餐时段：设备本地时间 fromHour 点起、untilHour 点前 */
+export const BREAKFAST = { fromHour: 4, untilHour: 11 } as const
+
+export function isBreakfastTime(t: EpochMs): boolean {
+  const h = new Date(t).getHours()
+  return h >= BREAKFAST.fromHour && h < BREAKFAST.untilHour
+}
+
+type MealTiming = { time: EpochMs; absorptionMin: number }
+
+const isQuickSugar = (meal: MealTiming): boolean => meal.absorptionMin <= ABSORPTION.veryFast
+
+/** 这一餐是否按早餐系数算（快糖不算） */
+export function usesBreakfastIcr(meal: MealTiming, p: Params): boolean {
+  return p.icrBreakfast !== undefined && isBreakfastTime(meal.time) && !isQuickSugar(meal)
+}
+
+/**
+ * 这一餐用的碳水系数。早餐时间的快糖取两个系数里较大的（按升得较少算），
+ * 免得高估补糖后的回升、把低血糖风险藏起来。
+ */
+export function mealIcr(meal: MealTiming, p: Params): number {
+  if (p.icrBreakfast === undefined || !isBreakfastTime(meal.time)) return p.icr
+  return isQuickSugar(meal) ? Math.max(p.icr, p.icrBreakfast) : p.icrBreakfast
+}
+
+/** 只取出系数（版本记录等对象上还有别的字段） */
+export function paramsOf(v: { icr: number; isf: number; icrBreakfast?: number }): Params {
+  return { icr: v.icr, isf: v.isf, icrBreakfast: v.icrBreakfast }
+}
+
 /** 按设备本地时间返回该时段的习惯剂量：04–10 点早餐，11–15 点午餐，16–21 点晚餐，其他 0 */
 export function habitDoseFor(now: EpochMs, habit: BolusHabit): number {
   const h = new Date(now).getHours()
-  if (h >= 4 && h <= 10) return habit.breakfast
+  if (isBreakfastTime(now)) return habit.breakfast
   if (h >= 11 && h <= 15) return habit.lunch
   if (h >= 16 && h <= 21) return habit.dinner
   return 0

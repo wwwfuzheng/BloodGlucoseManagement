@@ -1,5 +1,6 @@
 import type { DoseEvent, EpochMs, InsulinId, MealEvent, Targets } from './types'
 import { predict, type PredictInput } from './predict'
+import { mealIcr } from './params'
 
 export type CarbFlag = 'safetyRaisedLow' | 'safetyOverBand' | 'peakHigh' | 'noCarbsNeeded' | 'doseLarge'
 export type CarbAdvice =
@@ -27,7 +28,7 @@ export function adviseCarbs(
     doses: [...base.doses, plannedDose],
     meals: [...base.meals, { time: meal.time, absorptionMin: meal.absorptionMin, carbs }],
   })
-  const csf = base.params.isf / base.params.icr
+  const csf = base.params.isf / mealIcr(meal, base.params)
   const floor = Math.min(targets.safeLow, base.bg)
   const p0 = run(0)
   let low = Math.max(0, ceil5((targets.bandLow - p0.eventual) / csf))

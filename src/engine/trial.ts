@@ -10,6 +10,7 @@ import type { Warning } from './safety'
 import { adviseCarbs, adviseDose } from './advise'
 import type { CarbAdvice, DoseAdvice } from './advise'
 import { ABSORPTION } from './carbs'
+import { usesBreakfastIcr } from './params'
 
 const MIN = 60000
 const HOUR = 3_600_000
@@ -36,7 +37,9 @@ export type TrialResult =
       insulinSeries: { t: EpochMs; basalUph: number; bolusUph: number }[]
       carbAdvice?: CarbAdvice; doseAdvice?: DoseAdvice
       /** 只运动时的补糖建议按"现在吃、这么快吸收"算的（分钟）；按建议记录时用同一个吸收时间 */
-      snackAbsorptionMin?: number }
+      snackAbsorptionMin?: number
+      /** 计划的这一餐（或这一针要配的饭）按早餐系数算时，用的那个系数 */
+      breakfastIcr?: number }
 
 /** 只运动、没吃没打时的补糖下限（克）：血糖 < 5 → 15；5–7 → 10；否则 0 */
 export function exerciseSnackFloor(bg: number): number {
@@ -157,5 +160,8 @@ export function runTrial(form: TrialForm, ctx: TrialContext): TrialResult {
   if (carbAdvice) result.carbAdvice = carbAdvice
   if (doseAdvice) result.doseAdvice = doseAdvice
   if (snackAbsorptionMin !== undefined) result.snackAbsorptionMin = snackAbsorptionMin
+  if (!isBasal && (plannedBolus || plannedMeal) && usesBreakfastIcr({ time: mealTime, absorptionMin }, ctx.params)) {
+    result.breakfastIcr = ctx.params.icrBreakfast
+  }
   return result
 }

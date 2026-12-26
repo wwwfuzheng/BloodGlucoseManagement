@@ -1,11 +1,11 @@
 import { describe, it, expect } from 'vitest'
 import { runTrial, exerciseSnackFloor, exerciseSnackCap } from '../../src/engine/trial'
-import type { TrialForm, TrialContext } from '../../src/engine/trial'
+import type { TrialForm, TrialContext, TrialResult } from '../../src/engine/trial'
 import { INSULINS } from '../../src/engine/insulins'
 import { activitySeries, bolusIob } from '../../src/engine/insulinCurve'
 import { withAssumedBasal } from '../../src/engine/basal'
 import { adviseCarbs, adviseDose } from '../../src/engine/advise'
-import { DEFAULT_TARGETS } from '../../src/engine/params'
+import { APP_DEFAULT_TARGETS, DEFAULT_TARGETS } from '../../src/engine/params'
 import { formatHHmm } from '../../src/engine/time'
 
 const MIN = 60000
@@ -332,5 +332,41 @@ describe('runTrial', () => {
     if (a.status !== 'ok' || b.status !== 'ok') throw new Error('expected ok')
     if (a.doseAdvice?.kind !== 'range' || b.doseAdvice?.kind !== 'range') throw new Error('expected range advice')
     expect(b.doseAdvice.high).toBeLessThan(a.doseAdvice.high)
+  })
+})
+
+describe('runTrial breakfast carb ratio', () => {
+  const at = (h: number, m = 0) => new Date(2026, 11, 10, h, m).getTime()
+  const plain = { icr: 12, isf: 2.5 }
+  const p = { ...plain, icrBreakfast: 9 }
+  const run = (f: Partial<TrialForm>, params: TrialContext['params'], now = at(7, 30)) => {
+    const r = runTrial({ ...form, bg: 8, carbs: 45, ...f }, { ...ctx, now, params, targets: APP_DEFAULT_TARGETS })
+    if (r.status !== 'ok') throw new Error('expected ok')
+    return r as Extract<TrialResult, { status: 'ok' }>
+  }
+
+  it('advises more insulin and fewer carbs for breakfast', () => {
+    expect(run({ units: 4 }, plain).doseAdvice).toMatchObject({ low: 3, high: 4 })
+    const r = run({ units: 4 }, p)
+    expect(r.doseAdvice).toMatchObject({ low: 4, high: 5 })
+    expect(r.carbAdvice).toMatchObject({ low: 35, high: 35 })
+  })
+  it('reports the breakfast ratio only when it was used', () => {
+    expect(run({ units: 4 }, p).breakfastIcr).toBe(9)
+    expect(run({ units: 4, carbs: undefined }, p).breakfastIcr).toBe(9)
+    expect(run({ units: 0 }, p).breakfastIcr).toBe(9)
+    expect(run({ units: 4 }, plain).breakfastIcr).toBeUndefined()
+    expect(run({ units: 0, carbs: undefined }, p).breakfastIcr).toBeUndefined()
+    expect(run({ units: 4, absorptionMin: 60 }, p).breakfastIcr).toBeUndefined()
+    expect(run({ units: 4 }, p, at(12)).breakfastIcr).toBeUndefined()
+    expect(run({ units: 4, mealOffsetMin: 15 }, p, at(10, 50)).breakfastIcr).toBeUndefined()
+    expect(run({ units: 20, insulinId: 'glargineU300' }, p).breakfastIcr).toBeUndefined()
+  })
+  it('exercise snack at breakfast time does not use the smaller ratio', () => {
+    const f = { bg: 6, carbs: undefined, exercise: { kind: 'jog' as const, durationMin: 60, offsetMin: 0 as const } }
+    const a = run(f, plain), b = run(f, p)
+    expect(a.carbAdvice).toMatchObject({ kind: 'range' })
+    expect(b.carbAdvice).toEqual(a.carbAdvice)
+    expect(b.breakfastIcr).toBeUndefined()
   })
 })

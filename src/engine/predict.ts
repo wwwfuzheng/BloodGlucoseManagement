@@ -6,6 +6,7 @@ import { absorbedFraction } from './carbs'
 import { momentumEffect } from './momentum'
 import { basalDeviationEffect } from './basal'
 import { exerciseEffectFn } from './exercise'
+import { mealIcr } from './params'
 
 const MIN = 60000
 
@@ -21,7 +22,6 @@ export interface PredictInput {
 
 export function predict(input: PredictInput): Prediction {
   const { now, bg, trend, params, catalog, meals, basal } = input
-  const csf = params.isf / params.icr
   const boluses = input.doses.filter(d => catalog[d.insulinId].role === 'bolus')
 
   let horizon = 300
@@ -48,6 +48,9 @@ export function predict(input: PredictInput): Prediction {
     })
     : null
 
+  // 每餐让血糖升多少（每克），按这一餐的吃饭时间取系数；bgAt 调用很多次，先算好
+  const rises = meals.map(m => ({ m, csf: params.isf / mealIcr(m, params) }))
+
   const bgAt = (t: EpochMs): number => {
     let v = bg
     for (const d of boluses) {
@@ -55,7 +58,7 @@ export function predict(input: PredictInput): Prediction {
       v -= params.isf * d.units
         * (iobFraction(model, (now - d.time) / MIN) - iobFraction(model, (t - d.time) / MIN))
     }
-    for (const m of meals) {
+    for (const { m, csf } of rises) {
       v += csf * m.carbs
         * (absorbedFraction((t - m.time) / MIN, m.absorptionMin) - absorbedFraction((now - m.time) / MIN, m.absorptionMin))
     }
