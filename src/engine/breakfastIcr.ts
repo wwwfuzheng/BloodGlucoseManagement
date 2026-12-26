@@ -24,7 +24,7 @@ export interface BreakfastInput {
   recentLow: boolean
   /** 早餐后出现过低血糖的次数 */
   breakfastLows: number
-  /** 近 60 天里早餐后出现过低血糖的早餐系数（只算比当时的全天系数小的） */
+  /** 近 60 天里早餐后出现过低血糖的那几次，当时真正用的系数（没单独设早餐系数时就是全天系数） */
   lowRatios: number[]
 }
 

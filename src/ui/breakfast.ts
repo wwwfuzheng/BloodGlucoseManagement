@@ -124,18 +124,20 @@ export function breakfastReport(a: ReportInput): BreakfastReport {
   const dosed = dosedBreakfasts(a, BREAKFAST_RULES.days)
   const wentLow = (t: TrialRecord) => firstLow(t, a.history, now) !== undefined
   const versions = new Map(a.versions.map(v => [v.id, v]))
-  /** 那次试算用的系数；找不到那一版就按现在的算 */
-  const used = (t: TrialRecord) => versions.get(t.paramVersionId) ?? a.params
+  /** 那次早餐真正用的系数；找不到那一版就按现在的算 */
+  function usedIcr(t: TrialRecord) {
+    const p = versions.get(t.paramVersionId) ?? a.params
+    return p.icrBreakfast ?? p.icr
+  }
   const facts = periodFacts(a.trials, a.history.bg, profile, a.targets.hypo, now, BREAKFAST_RULES.days)
   return {
     advice: adviseBreakfastIcr({
       params: a.params, safeLow: a.targets.safeLow, breakfasts: usable,
       peers: [...samples.values()].filter(s => s.label !== '早餐'),
-      replays: dosed.map(t => lookBack(t, used(t).icrBreakfast ?? used(t).icr, a)),
+      replays: dosed.map(t => lookBack(t, usedIcr(t), a)),
       recentLow: facts.lowCount > 0 || rows.some(r => r.low),
       breakfastLows: dosed.filter(t => t.paramVersionId === profile.currentParamVersionId && wentLow(t)).length,
-      lowRatios: dosedBreakfasts(a, BREAKFAST_RULES.lowDays).filter(wentLow).map(used)
-        .flatMap(p => p.icrBreakfast !== undefined && p.icrBreakfast < p.icr ? [p.icrBreakfast] : []),
+      lowRatios: dosedBreakfasts(a, BREAKFAST_RULES.lowDays).filter(wentLow).map(usedIcr),
     }),
     total, usable: usable.length, days: new Set(usable.map(b => b.date)).size,
     meanError: usable.length ? usable.reduce((sum, b) => sum + b.error, 0) / usable.length : 0,

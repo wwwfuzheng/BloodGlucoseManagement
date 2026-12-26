@@ -253,13 +253,13 @@ describe('近期低血糖', () => {
 
 describe('早餐后出现过低血糖的系数，60 天内不再推荐', () => {
   const versions = [version('v'), version('old', { icrBreakfast: 10.9 }), version('old10', { icrBreakfast: 10 }),
-    version('larger', { icrBreakfast: 14 })]
+    version('larger', { icrBreakfast: 14 }), version('all8', { icr: 8 })]
   /** days 天前按 old 那一版吃早餐，2 小时后低血糖；之后改回了全天，没有再低 */
-  function afterLow(days: number, o: MealOptions = {}, value = 3.5, lowAfter = 120) {
+  function afterLow(days: number, o: MealOptions = {}, value = 3.5, lowAfter = 120, icr = 12.5) {
     const log = empty(), start = at(26 - days)
     eat(log, start, { versionId: 'old', reviewed: false, ...o })
     measure(log, start + lowAfter * MIN, value)
-    return report(log, { params: unset, versions }).advice
+    return report(log, { params: { ...unset, icr }, versions }).advice
   }
   const RISK = { kind: 'wait', reason: 'risk' }, STARTS = { kind: 'start', value: 10.9 }
 
@@ -276,8 +276,17 @@ describe('早餐后出现过低血糖的系数，60 天内不再推荐', () => {
     expect(afterLow(20, { reviewed: true, error: -4.5 }, 8)).toEqual(RISK)
     expect(afterLow(20, { insulinId: 'lispro' })).toEqual(RISK)
   })
-  it('那一版没有早餐系数、早餐系数不比全天小的，快糖、没打短效的，没有低血糖或药效过后才低的，都不算', () => {
-    for (const o of [{ versionId: 'v' }, { versionId: 'larger' }, { absorptionMin: 60 }, { units: 0 }]) {
+  it('按全天系数打的早餐也算：打得更少都低过，更不能多打', () => {
+    expect(afterLow(20, { versionId: 'v' })).toEqual(RISK)
+    expect(afterLow(61, { versionId: 'v' })).toMatchObject(STARTS)
+    expect(afterLow(20, { versionId: 'larger' })).toEqual(RISK)
+  })
+  it('和那一版真正用的系数比：以前全天是 8 时低过，不妨碍现在推荐 10.9', () => {
+    expect(afterLow(20, { versionId: 'all8' })).toMatchObject(STARTS)
+    expect(afterLow(20, { versionId: 'all8' }, 3.5, 120, 9)).toEqual(RISK) // 全天 9 时起点是 7.9，比 8 小
+  })
+  it('快糖、没打短效的，没有低血糖或药效过后才低的，都不算', () => {
+    for (const o of [{ absorptionMin: 60 }, { units: 0 }]) {
       expect(afterLow(20, o)).toMatchObject(STARTS)
     }
     expect(afterLow(20, {}, 4.5)).toMatchObject(STARTS)

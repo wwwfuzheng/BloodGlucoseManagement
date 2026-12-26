@@ -149,9 +149,10 @@ describe('早餐后出现过低血糖的系数，60 天内不再推荐', () => {
     expect(advise(10.9, VERY_HIGH, { lowRatios: [9, 10] }))
       .toEqual({ kind: 'tighten', value: 10.1, low: 8.4, high: 8.6, limited: 'safety' })
     expect(advise(10.9, VERY_HIGH, { lowRatios: [10.3] })).toEqual(RISK)
+    expect(advise(10.9, VERY_HIGH, { lowRatios: [12.5] })).toEqual(RISK)
   })
   it('不影响改大和改回全天', () => {
-    expect(advise(10.9, LOW, { lowRatios: [12.4] })).toEqual({ kind: 'loosen', value: 12, low: 11.7, high: 12 })
+    expect(advise(10.9, LOW, { lowRatios: [12.5] })).toEqual({ kind: 'loosen', value: 12, low: 11.7, high: 12 })
     expect(advise(10.9, [], { lowRatios: [10.9], breakfastLows: 1 })).toEqual({ kind: 'reset', value: 12.5, lows: 1 })
   })
 })
