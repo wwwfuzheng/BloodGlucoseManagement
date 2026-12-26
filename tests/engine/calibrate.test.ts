@@ -392,6 +392,34 @@ describe('calibrate', () => {
       expect(run([start(10, 29)], { current: set, insulinId: 'regular' }).skippedBreakfast).toBe(1)
       expect(run([start(10, 30)], { current: set, insulinId: 'regular' }).skippedBreakfast).toBe(0)
     })
+    describe('改小 25% 的下限', () => {
+      // 1 月 1 日 08:00 做了早餐那次；2 日存了新版本；3、4 日 12:00 测午饭
+      const lunch = (endBg: number, daysAgo: number) =>
+        mealTest(endBg, { startedAt: NOW - daysAgo * DAY, dueAt: NOW - daysAgo * DAY + 5 * HOUR })
+      const version = (createdAt: number, icr: number, icrBreakfast?: number) => ({ createdAt, icr, isf: 2.5, icrBreakfast })
+      const changedAt = NOW - 3 * DAY
+
+      it('跳过的早餐测试不能放宽下限', () => {
+        const current = { icr: 13, isf: 2.5, icrBreakfast: 10 }
+        const r = run([basalTest(), morning(13.6, 4), lunch(13.6, 2), lunch(13.6, 1)],
+          { current, versions: [version(changedAt, 13, 10), version(NOW - 30 * DAY, 10)] })
+        expect(r.skippedBreakfast).toBe(1)
+        expect(r.icr.value).toBeCloseTo(8, 1)
+        expect(r.proposal).toMatchObject({ icr: 9.8, limited: ['icr'] })
+      })
+      it('已经按早餐测试改小过的，不能再改小 25%', () => {
+        const current = { icr: 10, isf: 2.5, icrBreakfast: 10 }
+        const r = run([basalTest(), morning(14.45, 4), lunch(14.45, 2), lunch(14.45, 1)],
+          { current, versions: [version(changedAt, 10, 10), version(NOW - 30 * DAY, 13)] })
+        expect(r.icr.value).toBeCloseTo(7.6, 1)
+        expect(r.proposal).toMatchObject({ icr: 9.8, limited: ['icr'] })
+      })
+      it('没设早餐系数时和以前一样，以最早那次测试时的版本为准', () => {
+        const r = run([basalTest(), morning(13.6, 4), lunch(13.6, 2), lunch(13.6, 1)],
+          { current: { icr: 13, isf: 2.5 }, versions: [version(changedAt, 13), version(NOW - 30 * DAY, 10)] })
+        expect(r.proposal).toMatchObject({ icr: 8, limited: [] })
+      })
+    })
     it('早餐时偏低中止的定量餐仍算警告', () => {
       const low = morning(0, 1, { status: 'void', voidReason: 'low', endBg: undefined })
       expect(cautiousParams({ tests: [low], now: NOW, insulinId: 'aspart', current: set, safeLow: 5 }).icr)

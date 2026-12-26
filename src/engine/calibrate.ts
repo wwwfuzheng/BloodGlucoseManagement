@@ -248,6 +248,7 @@ export interface CalibResult {
  * 汇总测试结果并给出建议的系数（只是建议，由使用者确认后才保存）。
  * 系数变小 = 多打胰岛素：一次最多小 25%，那一步偏低过就不许变小；变大不限。
  * 幅度以这批测试开始前生效的系数为准（versions 新→旧），同一批测试反复保存不会越改越小。
+ * 有早餐测试没算进全天系数时，icr 另看算进来的测试开始前的版本，两者取较大的：跳过的测试不能放宽下限。
  */
 export function calibrate(a: {
   tests: CalibTest[]; now: EpochMs; insulinId: InsulinId; current: Params
@@ -274,12 +275,17 @@ export function calibrate(a: {
   if (basal !== 'pass' || (icr.value === undefined && isf.value === undefined)) return result
 
   const low = (kind: CalibKind) => recent.some(t => t.kind === kind && t.status === 'void' && t.voidReason === 'low')
-  const first = recent.find(t => t.kind !== 'basal')
-  const before = a.versions.find(v => first !== undefined && v.createdAt <= first.startedAt) ?? a.current
+  const inForce = (first: CalibTest | undefined) =>
+    a.versions.find(v => first !== undefined && v.createdAt <= first.startedAt) ?? a.current
+  const skipped = new Set(allMeals.filter(t => !meals.includes(t)))
+  const before = inForce(recent.find(t => t.kind !== 'basal'))
+  // 只改高下限：跳过的测试也不能丢开，靠它们改小过的系数不能接着再改小一次
+  const icrBefore = Math.max(before.icr, inForce(recent.find(t => t.kind !== 'basal' && !skipped.has(t))).icr)
   const limited: ('icr' | 'isf')[] = []
   const settle = (key: 'icr' | 'isf', s: CalibSummary, hadLow: boolean): number => {
     if (s.value === undefined) return a.current[key]
-    const floor = hadLow ? before[key] : before[key] * (1 - CALIB.maxTighten)
+    const base = key === 'icr' ? icrBefore : before.isf
+    const floor = hadLow ? base : base * (1 - CALIB.maxTighten)
     const rounded = Math.round(s.value * 10) / 10
     if (s.value >= floor - EPS && rounded >= floor - EPS) return rounded
     limited.push(key)
