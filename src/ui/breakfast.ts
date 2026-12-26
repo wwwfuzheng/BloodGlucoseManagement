@@ -1,6 +1,7 @@
 import type { ParamVersion, Profile, TrialRecord } from '../data/schema'
+import { checkParams } from '../engine/bounds'
 import {
-  adviseBreakfastIcr, BREAKFAST_RULES, ratiosToAvoid,
+  adviseBreakfastIcr, BREAKFAST_RULES, ratiosToAvoid, researchStart,
   type BreakfastAdvice, type BreakfastInput, type BreakfastSample, type PastBreakfast,
 } from '../engine/breakfastIcr'
 import { ABSORPTION, absorbedFraction } from '../engine/carbs'
@@ -195,5 +196,83 @@ export function breakfastReport(a: ReportInput): BreakfastReport {
     total, usable: usable.length, days: new Set(usable.map(b => b.date)).size,
     meanError: usable.length ? usable.reduce((sum, b) => sum + b.error, 0) / usable.length : 0,
     reasons: mostFrequent(reasons, 2),
+  }
+}
+
+/** 照建议改完以后的系数，确认框显示的和保存的都是它。没有数、或者数超出能填的范围时没有。和全天一样就不单独设 */
+export function breakfastChange(advice: BreakfastAdvice, p: Params): Params | undefined {
+  if (!('value' in advice) || checkParams(p.icr, p.isf, advice.value)) return
+  return { ...p, icrBreakfast: advice.value === p.icr ? undefined : advice.value }
+}
+
+const DAYS = `近 ${BREAKFAST_RULES.days} 天`
+
+/** 平均误差和建议的方向一致、四舍五入后不是 0 才写。按每克折算和直接平均，偶尔方向会不同 */
+function errorClause(meanError: number, direction: '高' | '低'): string {
+  const size = (direction === '高' ? meanError : -meanError).toFixed(1)
+  return Number(size) > 0 ? `，实测平均比预计${direction}约 ${size}` : ''
+}
+
+const LIMITED = {
+  step: '一次最多多打一成半，先改到这里，用几天再看。',
+  total: '这是上限。还偏高请找医生，不要再改小。',
+  safety: '看过去的早餐记录，再改小可能就打多了，先改到这里。',
+} as const
+
+const KEEP = {
+  notHigh: '早餐实测没有高于预计，不用多打。',
+  close: '早餐实测和预计接近。',
+  shared: '三餐都偏高，不只是早餐，先不用单独改早餐。可以和医生核对全天系数。',
+  atLimit: '早餐比全天多打约三成半。还偏高请找医生，不要再改小。',
+} as const
+
+const WAIT = {
+  recentLow: ['先不推荐多打', () => `${DAYS}出现过低血糖，请先和医生核对。`],
+  few: ['记录还不够', days => `要有 ${BREAKFAST_RULES.minDays} 天能比较的早餐，现在有 ${days} 天。`],
+  peers: ['还缺午餐或晚餐', () => `要有 ${BREAKFAST_RULES.minPeerDays} 天能比较的午餐或晚餐，才看得出是不是只有早餐偏高。`],
+  risk: ['先不推荐多打', () => '看过去的早餐记录，再加量可能就打多了。请先和医生核对。'],
+} as const satisfies Record<string, [title: string, line: (days: number) => string]>
+
+export interface BreakfastText { title: string; lines: string[]; action?: string }
+
+/** 早餐系数卡片的文案。算出来的数超出能填的范围时没有，免得照着填却存不了 */
+export function breakfastText({ advice, days, meanError }: BreakfastReport, p: Params): BreakfastText | undefined {
+  if ('value' in advice && !breakfastChange(advice, p)) return
+  const compared = `${DAYS}有 ${days} 天早餐能比较`
+  switch (advice.kind) {
+    case 'start': {
+      const { value, low, high } = advice
+      const lines = value > researchStart(p.icr)
+        ? ['这是按研究推的，又按你已有的早餐记录少加了一点。先用这个数，用几天再看。']
+        : [low < high ? `范围约 ${low}–${high} 克/单位，先从最保守的一头开始。` : '', '这是按研究推的，不是按你的记录算的。']
+      return { title: `推荐先用 ${value}`, lines: lines.filter(Boolean), action: `设为 ${value}` }
+    }
+    case 'tighten': {
+      const { value, low, high, limited } = advice
+      return {
+        title: `建议改成 ${value}`,
+        lines: [
+          `${compared}${errorClause(meanError, '高')}。`,
+          low < high ? `算下来约 ${low}–${high} 克/单位，取打得较少的一头。` : '',
+          limited ? LIMITED[limited] : '',
+        ].filter(Boolean),
+        action: `改成 ${value}`,
+      }
+    }
+    case 'loosen':
+      return {
+        title: `建议改成 ${advice.value}`,
+        lines: [`${compared}${errorClause(meanError, '低')}，早餐可能打多了。`], action: `改成 ${advice.value}`,
+      }
+    case 'reset':
+      return { title: '建议先改回和全天一样', lines: [`${DAYS}早餐后有 ${advice.lows} 次低血糖。`], action: '改回和全天一样' }
+    case 'keep': {
+      const title = advice.reason === 'atLimit' ? '已经到上限' : p.icrBreakfast === undefined ? '先不用设' : '先不用改'
+      return { title, lines: [KEEP[advice.reason]] }
+    }
+    case 'wait': {
+      const [title, line] = WAIT[advice.reason]
+      return { title, lines: [line(days)] }
+    }
   }
 }

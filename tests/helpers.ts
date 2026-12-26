@@ -1,6 +1,7 @@
 import { AppDB } from '../src/data/db'
-import { DexieRepository } from '../src/data/repo'
-import type { BackupData, DoseRecord } from '../src/data/schema'
+import { DexieRepository, type Repository } from '../src/data/repo'
+import type { BackupData, DoseRecord, Profile } from '../src/data/schema'
+import { candidateKey } from '../src/ui/candidate'
 
 export function freshRepo(): DexieRepository {
   return new DexieRepository(new AppDB('t-' + crypto.randomUUID()))
@@ -12,4 +13,24 @@ export function dose(id: string, time = 1000): DoseRecord {
 
 export const emptyData: BackupData = {
   paramVersions: [], doses: [], meals: [], bgReadings: [], trials: [], foods: [], exercises: [], calibTests: [],
+}
+
+/** 存一次能和预计比较的正餐：打针、吃饭、起始血糖 8，预计一直是 8，3 小时后复盘，实测是 8 + error */
+export async function saveReviewedMeal(repo: Repository, profile: Profile, start: number, error = 0): Promise<void> {
+  const MIN = 60_000, measured = start + 180 * MIN, insulinId = profile.bolusInsulinId
+  const [doseId, mealId, bgId, reviewId] = ['d', 'm', 'b', 'r'].map(x => x + start) as [string, string, string, string]
+  await repo.saveDose({ id: doseId, time: start, insulinId, units: 4, role: 'bolus', source: 'trial' })
+  await repo.saveMeal({ id: mealId, time: start, totalCarbs: 45, absorptionMin: 180, items: [] })
+  await repo.saveBg({ id: bgId, time: start, value: 8, trend: 'flat', source: 'trial' })
+  await repo.saveBg({ id: reviewId, time: measured, value: 8 + error, source: 'review' })
+  await repo.saveTrial({
+    id: 't' + start, createdAt: start, paramVersionId: profile.currentParamVersionId, targets: { ...profile.targets }, warnings: [],
+    form: { bg: 8, trend: 'flat', insulinId, units: 4, carbs: 45, mealOffsetMin: 0, absorptionMin: 180 },
+    prediction: [{ t: start, bg: 8 }, { t: start + 360 * MIN, bg: 8 }], doseId, mealId, bgId,
+    review: { dueAt: measured, actualBg: 8 + error, measuredAt: measured, bgId: reviewId, filledAt: measured },
+    context: {
+      iob: 0, durationMin: 300, curveOverrides: {}, exerciseScale: 1,
+      contextKey: candidateKey(profile), basalHabit: { ...profile.basalHabit, times: [...profile.basalHabit.times] },
+    },
+  })
 }

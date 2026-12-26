@@ -191,6 +191,9 @@ function loosen(cur: number, icr: number, own: Estimate): BreakfastAdvice {
   return { kind: 'loosen', value, low: Math.min(Math.max(own.low, up1(cur)), value), high: value }
 }
 
+/** 研究里最小的一档：没有自己的记录时先用这个数 */
+export const researchStart = (icr: number): number => up1(icr / BREAKFAST_RULES.start)
+
 /** 天数还不够给建议：先说早餐，再说午晚餐 */
 const waitForDays = (a: BreakfastInput): BreakfastAdvice =>
   ({ kind: 'wait', reason: distinctDays(a.breakfasts) < BREAKFAST_RULES.minDays ? 'few' : 'peers' })
@@ -201,7 +204,7 @@ const waitForDays = (a: BreakfastInput): BreakfastAdvice =>
  */
 function start(a: BreakfastInput, est?: Estimates): BreakfastAdvice {
   const { icr } = a.params
-  const research = up1(icr / BREAKFAST_RULES.start), value = Math.max(research, est?.net.mid ?? 0)
+  const research = researchStart(icr), value = Math.max(research, est?.net.mid ?? 0)
   if (est && !worthCut(value, icr)) return keepClose(est.own.mid, icr)
   if (!isSafe(a, value)) return { kind: 'wait', reason: 'risk' }
   if (a.tooStrong.length) return waitForDays(a)

@@ -11,11 +11,12 @@ import { useProfileStore } from '../../src/stores/profile'
 import { useRecordsStore } from '../../src/stores/records'
 import App from '../../src/App.vue'
 import ReviewPage from '../../src/pages/ReviewPage.vue'
-import { freshRepo } from '../helpers'
+import { freshRepo, saveReviewedMeal } from '../helpers'
 
-const dialog = vi.hoisted(() => ({ show: vi.fn(), fail: vi.fn() }))
+const dialog = vi.hoisted(() => ({ show: vi.fn(), fail: vi.fn(), success: vi.fn() }))
 vi.mock('vant', async (orig) => ({
-  ...(await orig<typeof import('vant')>()), showConfirmDialog: dialog.show, showFailToast: dialog.fail,
+  ...(await orig<typeof import('vant')>()),
+  showConfirmDialog: dialog.show, showFailToast: dialog.fail, showSuccessToast: dialog.success,
 }))
 
 const NOW = new Date(2026, 0, 5, 15, 0).getTime()
@@ -53,7 +54,7 @@ const btn = (w: ReturnType<typeof mount>, text: string) => w.findAll('button').f
 const filled = (id: string, actualBg: number, interfered = false): TrialRecord =>
   trial(id, { review: { dueAt: DUE, actualBg, interfered, filledAt: NOW - 1000 } })
 
-beforeEach(() => { dialog.show.mockReset(); dialog.fail.mockReset(); dialog.show.mockResolvedValue('confirm') })
+beforeEach(() => { dialog.show.mockReset(); dialog.fail.mockReset(); dialog.success.mockReset(); dialog.show.mockResolvedValue('confirm') })
 enableAutoUnmount(afterEach)
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
 
@@ -444,5 +445,181 @@ describe('ReviewPage', () => {
     const w2 = (await setup([filled('f0', 6.5 - 0.01)])).w
     expect(w2.find('.tile-mean .tile-value').text()).toBe('0.0')
     expect(w2.text()).not.toContain('-0.0')
+  })
+})
+
+describe('早餐系数卡片', () => {
+  const HIGH = [0.6, 1.4, 1, 1.2, 0.8], LOW = [-1, -1, -1]
+  const LINK = '早餐系数可以订正，去看看'
+  const daysAgo = (days: number, hour: number) => new Date(2026, 0, 5 - days, hour).getTime()
+  const card = (w: ReturnType<typeof mount>) => w.get('.breakfast-panel')
+  const versions = async () => (await useRepository().listParamVersions()).length
+  async function refreshed(done: () => void) {
+    document.dispatchEvent(new Event('visibilitychange'))
+    await vi.waitFor(done)
+  }
+  /** 4 天前起往前每天一次早餐，另有 3 次晚餐；全天 12.5、敏感 2.5。icrBreakfast 为 null 时不设 */
+  async function withBreakfasts(errors: number[], icrBreakfast: number | null = 10.9) {
+    const { w, profile } = await setup([])
+    if (icrBreakfast !== null) await profile.setParams({ icr: 12.5, isf: 2.5, icrBreakfast }, NOW - 3600000)
+    for (const [i, error] of errors.entries()) await saveReviewedMeal(useRepository(), profile.profile!, daysAgo(4 + i, 8), error)
+    for (const days of errors.length ? [4, 5, 6] : []) await saveReviewedMeal(useRepository(), profile.profile!, daysAgo(days, 18))
+    await refreshed(() => expect(w.text()).toContain(`已复盘 ${errors.length ? errors.length + 3 : 0} 次`))
+    return { w, profile }
+  }
+  async function openParams(w: ReturnType<typeof mount>) {
+    await btn(w, '我的系数')!.trigger('click')
+    await vi.waitFor(() => expect(w.find('.breakfast-panel').exists()).toBe(true))
+  }
+
+  it('排在现用系数后面、候选前面；读取中和读取失败时不出现', async () => {
+    const { w } = await withBreakfasts([])
+    const repo = useRepository(), stored = (await repo.getProfile())!
+    await repo.saveProfile({ ...stored, candidate: {
+      id: 'c', createdAt: NOW, baseVersionId: stored.currentParamVersionId, icr: 12.5, isf: 2, insulinId: 'aspart', contextKey: 'k', testIds: [],
+    } })
+    await refreshed(() => expect(w.text()).toContain('正在观察候选系数'))
+    await openParams(w)
+    const text = w.get('.review-page').text(), order = ['现在用的系数', '现在 10.9', '候选系数观察中', '原来的预测准吗？'].map(s => text.indexOf(s))
+    expect(order).not.toContain(-1)
+    expect(order).toEqual([...order].sort((a, b) => a - b))
+
+    const read = vi.spyOn(repo, 'listParamVersions').mockRejectedValueOnce(new Error('读取失败'))
+    await refreshed(() => expect(w.text()).toContain('复盘读取失败'))
+    expect(w.find('.breakfast-panel').exists()).toBe(false)
+    let finish!: () => void
+    read.mockReturnValueOnce(new Promise(resolve => { finish = () => resolve([]) }))
+    await btn(w, '重试')!.trigger('click')
+    expect(w.text()).toContain('正在读取复盘')
+    expect(w.find('.breakfast-panel').exists()).toBe(false)
+    finish()
+    await vi.waitFor(() => expect(w.find('.breakfast-panel').exists()).toBe(true))
+  })
+
+  it('确认框写清新旧系数和剂量，取消不保存，确认后存成新版本，卡片跟着更新', async () => {
+    const { w, profile } = await withBreakfasts(HIGH)
+    await openParams(w)
+    expect(card(w).text()).toContain('建议改成 10.1')
+    dialog.show.mockRejectedValueOnce('cancel')
+    await btn(w, '改成 10.1')!.trigger('click')
+    await vi.waitFor(() => expect(btn(w, '改成 10.1')!.attributes('disabled')).toBeUndefined())
+    expect(dialog.show.mock.calls[0]![0].message.split('\n')).toEqual([
+      '早餐碳水系数 10.9 → 10.1', '同样吃 45 克碳水，早餐短效从约 4.1 单位变成约 4.5 单位。',
+      '全天碳水系数和敏感系数不变。', '请先和医生核对。',
+    ])
+    expect(profile.params!.icrBreakfast).toBe(10.9)
+    expect(await versions()).toBe(2)
+
+    await btn(w, '改成 10.1')!.trigger('click')
+    await vi.waitFor(() => expect(card(w).text()).toContain('记录还不够'))
+    expect(card(w).text()).toContain('现在 10.1')
+    expect(card(w).find('button').exists()).toBe(false)
+    expect(profile.params).toMatchObject({ icr: 12.5, isf: 2.5, icrBreakfast: 10.1 })
+    expect(await versions()).toBe(3)
+    expect(dialog.success).toHaveBeenCalledOnce()
+    expect(dialog.fail).not.toHaveBeenCalled()
+  })
+
+  it('有候选在观察时，确认框写明会结束', async () => {
+    const { w, profile } = await withBreakfasts([], null)
+    const repo = useRepository(), stored = (await repo.getProfile())!
+    await repo.saveProfile({ ...stored, candidate: {
+      id: 'c', createdAt: NOW, baseVersionId: stored.currentParamVersionId, icr: 12.5, isf: 2, insulinId: 'aspart', contextKey: 'k', testIds: [],
+    } })
+    await refreshed(() => expect(w.text()).toContain('正在观察候选系数'))
+    await openParams(w)
+    await btn(w, '设为 10.9')!.trigger('click')
+    await vi.waitFor(() => expect(card(w).text()).toContain('现在 10.9'))
+    expect(dialog.show.mock.calls[0]![0].message).toContain('早餐碳水系数 12.5（和全天一样）→ 10.9')
+    expect(dialog.show.mock.calls[0]![0].message).toContain('会结束候选观察')
+    expect(profile.profile!.candidate).toBeUndefined()
+    expect(w.find('.candidate-panel').exists()).toBe(false)
+  })
+
+  it('连点两下只弹一次、只存一个版本', async () => {
+    const { w } = await withBreakfasts(HIGH)
+    await openParams(w)
+    let confirm!: () => void
+    dialog.show.mockReturnValueOnce(new Promise(resolve => { confirm = () => resolve('confirm') }))
+    const button = btn(w, '改成 10.1')!
+    void button.trigger('click')
+    void button.trigger('click')
+    await vi.waitFor(() => expect(button.attributes('disabled')).toBeDefined())
+    confirm()
+    await vi.waitFor(() => expect(card(w).text()).toContain('记录还不够'))
+    expect(dialog.show).toHaveBeenCalledOnce()
+    expect(await versions()).toBe(3)
+  })
+
+  it('确认框开着时按手机的返回键，算取消，按钮还能再点', async () => {
+    const { w, profile } = await withBreakfasts(HIGH)
+    await openParams(w)
+    let confirm!: () => void
+    dialog.show.mockReturnValueOnce(new Promise(resolve => { confirm = () => resolve('confirm') })) // Vant 被返回键关掉时不会有结果
+    await btn(w, '改成 10.1')!.trigger('click')
+    expect(btn(w, '改成 10.1')!.attributes('disabled')).toBeDefined()
+    window.dispatchEvent(new PopStateEvent('popstate'))
+    await vi.waitFor(() => expect(btn(w, '改成 10.1')!.attributes('disabled')).toBeUndefined())
+    confirm()
+    await flushPromises()
+    expect(await versions()).toBe(2)
+    await btn(w, '改成 10.1')!.trigger('click')
+    await vi.waitFor(() => expect(profile.params!.icrBreakfast).toBe(10.1))
+  })
+
+  it('确认时记录已经变了：不保存，说明原因，卡片换成最新的', async () => {
+    const { w, profile } = await withBreakfasts(HIGH)
+    await openParams(w)
+    dialog.show.mockImplementationOnce(async () => {
+      await useRepository().saveBg({ id: 'low', time: daysAgo(4, 10), value: 3.4, source: 'manual' })
+      return 'confirm'
+    })
+    await btn(w, '改成 10.1')!.trigger('click')
+    await vi.waitFor(() => expect(card(w).text()).toContain('建议先改回和全天一样'))
+    expect(dialog.fail).toHaveBeenCalledWith('记录已变化，请重新核对')
+    expect(dialog.success).not.toHaveBeenCalled()
+    expect(profile.params!.icrBreakfast).toBe(10.9)
+    expect(await versions()).toBe(2)
+
+    await btn(w, '改回和全天一样')!.trigger('click')
+    await vi.waitFor(() => expect(card(w).text()).toContain('现在和全天一样'))
+    expect(dialog.show.mock.lastCall![0].message).toContain('早餐碳水系数 10.9 → 12.5（和全天一样）')
+    expect(profile.params!.icrBreakfast).toBeUndefined()
+    expect(card(w).find('button').exists()).toBe(false)
+  })
+
+  it('保存失败时告诉使用者，系数不变，可以再试', async () => {
+    const { w, profile } = await withBreakfasts(HIGH)
+    await openParams(w)
+    vi.spyOn(useRepository(), 'saveProfile').mockRejectedValueOnce(new Error('存储空间不足'))
+    await btn(w, '改成 10.1')!.trigger('click')
+    await vi.waitFor(() => expect(dialog.fail).toHaveBeenCalledWith('存储空间不足'))
+    await vi.waitFor(() => expect(btn(w, '改成 10.1')!.attributes('disabled')).toBeUndefined())
+    expect(profile.params!.icrBreakfast).toBe(10.9)
+    expect(await versions()).toBe(2)
+  })
+
+  it('每日复盘：可以订正时有入口，只是推荐起点时没有', async () => {
+    const link = (w: ReturnType<typeof mount>) => w.findAll('.daily a').find(a => a.text() === LINK)
+    for (const errors of [HIGH, LOW]) {
+      const { w } = await withBreakfasts(errors)
+      expect(link(w)!.attributes('href')).toBe('#/review?tab=params')
+    }
+    const { w } = await withBreakfasts([], null)
+    expect(link(w)).toBeUndefined()
+    await openParams(w)
+    expect(card(w).text()).toContain('推荐先用 10.9')
+  })
+
+  it('每日复盘有低血糖提醒时，不提多打，改回和全天一样的照样提', async () => {
+    const { w } = await withBreakfasts(HIGH)
+    const shown = () => w.get('.daily').text().includes(LINK)
+    expect(shown()).toBe(true)
+    await useRepository().saveBg({ id: 'low', time: daysAgo(1, 15), value: 3.4, source: 'manual' })
+    await refreshed(() => expect(w.find('.daily-risk').exists()).toBe(true))
+    expect(shown()).toBe(false)
+    await useRepository().saveBg({ id: 'breakfast', time: daysAgo(4, 10), value: 3.4, source: 'manual' })
+    await refreshed(() => expect(shown()).toBe(true))
+    expect(w.find('.daily-risk').exists()).toBe(true)
   })
 })

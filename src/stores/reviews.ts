@@ -1,7 +1,10 @@
-import type { BgReading, TrialRecord } from '../data/schema'
+import type { BgReading, ParamVersion, TrialRecord } from '../data/schema'
 import { newId, useRepository } from '../data/repo'
+import { paramsOf } from '../engine/params'
+import { breakfastReport, type BreakfastReport } from '../ui/breakfast'
 import { usedReadings } from '../ui/reviewQueue'
 import { buildReviewRow, firstLow, MATCH_MS, reviewTimes, type ReviewHistory, type ReviewRow } from '../ui/reviewEvidence'
+import { useProfileStore } from './profile'
 
 const MIN = 60_000
 export async function readReviews(now: number) {
@@ -34,6 +37,16 @@ export async function readReviews(now: number) {
 
 export async function readReviewRows(now: number) {
   return (await readReviews(now)).comparison
+}
+
+/** 复盘页显示和确认保存时重算都走这里，两边用的数据才一样。还没设置好时没有 */
+export function breakfastFrom(
+  { trials, history, rows }: { trials: TrialRecord[]; history: ReviewHistory; rows: ReviewRow[] },
+  versions: ParamVersion[], now: number,
+): BreakfastReport | undefined {
+  const { profile, params, targets } = useProfileStore()
+  if (!profile || !params) return
+  return breakfastReport({ trials, history, rows, versions, profile, params: paramsOf(params), targets, now })
 }
 
 export interface ReviewInput {

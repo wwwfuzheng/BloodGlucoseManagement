@@ -7,8 +7,9 @@ import { useTrialStore } from '../../src/stores/trial'
 import { runTrial } from '../../src/engine/trial'
 import { useProfileStore } from '../../src/stores/profile'
 import { useRecordsStore } from '../../src/stores/records'
+import { breakfastFrom, readReviews } from '../../src/stores/reviews'
 import type { InsulinId } from '../../src/engine/types'
-import { freshRepo } from '../helpers'
+import { freshRepo, saveReviewedMeal } from '../helpers'
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR
 const NOW = new Date(2026, 0, 5, 12, 0).getTime()
@@ -372,4 +373,126 @@ it('专项测试终点已有冲突读数或选中读数已删，保留测试，�
   await expect(calib.finish({ endBg: b.value, endBgId: b.id }, time)).rejects.toThrow('已变化')
   expect(calib.running).toBeDefined()
   expect(await repo.listBg(time, time)).toHaveLength(0)
+})
+
+describe('按建议改早餐系数', () => {
+  const CHANGED = '记录已变化，请重新核对'
+  const daysAgo = (days: number, hour: number) => new Date(2026, 0, 5 - days, hour).getTime()
+  /** 4–8 天前的早餐，4–6 天前的晚餐；全天 12.5、敏感 2.5 */
+  async function withBreakfasts(icrBreakfast: number | undefined, errors: number[]) {
+    const s = await setup()
+    if (icrBreakfast !== undefined) await s.profile.setParams({ icr: 12.5, isf: 2.5, icrBreakfast }, NOW - 20 * DAY)
+    for (const [i, error] of errors.entries()) await saveReviewedMeal(s.repo, s.profile.profile!, daysAgo(4 + i, 8), error)
+    for (const days of errors.length ? [4, 5, 6] : []) await saveReviewedMeal(s.repo, s.profile.profile!, daysAgo(days, 18))
+    /** 和复盘页一样的算法 */
+    const advice = async (now = NOW) => breakfastFrom(await readReviews(now), await s.repo.listParamVersions(), now)!.advice
+    return { ...s, advice }
+  }
+  const HIGH = [0.6, 1.4, 1, 1.2, 0.8]
+
+  it('多打：只改早餐系数，存成新版本，内存和数据库一致', async () => {
+    const { calib, profile, repo, advice } = await withBreakfasts(10.9, HIGH)
+    const shown = await advice()
+    expect(shown).toEqual({ kind: 'tighten', value: 10.1, low: 9.8, high: 10.1 })
+    await calib.adoptBreakfast(shown, NOW)
+    expect(profile.params).toMatchObject({ icr: 12.5, isf: 2.5, icrBreakfast: 10.1, source: 'calibrated', createdAt: NOW })
+    const stored = (await repo.getProfile())!
+    expect(stored).toEqual(profile.profile)
+    expect(await repo.getParamVersion(stored.currentParamVersionId)).toEqual(profile.params)
+    expect(await advice()).toEqual({ kind: 'wait', reason: 'few' })
+  })
+
+  it('起点：记为手动设置，候选观察跟着结束', async () => {
+    const { calib, profile, repo, advice } = await withBreakfasts(undefined, [])
+    await repo.saveCalibTest(done({}))
+    for (const h of [60, 30]) {
+      await repo.saveCalibTest(done({ id: 'corr' + h, kind: 'correction', startedAt: NOW - h * HOUR, startBg: 13,
+        units: 2, endBg: 10.5, minBg: undefined, maxBg: undefined }))
+    }
+    await calib.load(NOW)
+    await calib.observe(NOW)
+    expect(profile.profile!.candidate).toBeDefined()
+    await calib.adoptBreakfast(await advice(), NOW)
+    expect(profile.params).toMatchObject({ icr: 12.5, isf: 2.5, icrBreakfast: 10.9, source: 'manual' })
+    expect(profile.profile!.candidate).toBeUndefined()
+    expect((await repo.getProfile())!.candidate).toBeUndefined()
+  })
+
+  it('早餐后低过：改回全天就是不单独设，同样的记录不会又推荐刚停用的数', async () => {
+    const { calib, profile, repo, advice } = await withBreakfasts(10.9, HIGH)
+    await repo.saveBg({ id: 'low', time: daysAgo(4, 10), value: 3.4, source: 'manual' })
+    const shown = await advice()
+    expect(shown).toEqual({ kind: 'reset', value: 12.5, lows: 1 })
+    await calib.adoptBreakfast(shown, NOW)
+    expect(profile.params).toMatchObject({ icr: 12.5, isf: 2.5, icrBreakfast: undefined, source: 'manual' })
+    expect(await advice()).toEqual({ kind: 'wait', reason: 'recentLow' })
+    expect(await advice(NOW + 20 * DAY)).toEqual({ kind: 'wait', reason: 'risk' }) // 低血糖过了 14 天
+  })
+
+  it('打多了、改大到全天：也是不单独设，同样的记录不会又推荐刚停用的数', async () => {
+    const { calib, profile, advice } = await withBreakfasts(10.9, [-2, -2, -2, -2, -2])
+    const shown = await advice()
+    expect(shown).toMatchObject({ kind: 'loosen', value: 12.5 })
+    await calib.adoptBreakfast(shown, NOW)
+    expect(profile.params).toMatchObject({ icr: 12.5, isf: 2.5, icrBreakfast: undefined, source: 'calibrated' })
+    expect(await advice()).toEqual({ kind: 'wait', reason: 'few' })
+    expect(await advice(NOW + 20 * DAY)).toEqual({ kind: 'wait', reason: 'few' })
+  })
+
+  it('确认前又记了低血糖，建议变了，不保存', async () => {
+    const { calib, profile, repo, advice } = await withBreakfasts(10.9, HIGH)
+    const shown = await advice(), before = profile.params!.id
+    await repo.saveBg({ id: 'low', time: NOW - HOUR, value: 3.4, source: 'manual' })
+    await expect(calib.adoptBreakfast(shown, NOW)).rejects.toThrow(CHANGED)
+    expect(profile.params!.id).toBe(before)
+    expect(await repo.listParamVersions()).toHaveLength(2)
+    expect(calib.busy).toBe(false)
+  })
+
+  it('不是现在算出来的数、没有数的建议，都不保存', async () => {
+    const { calib, repo, advice } = await withBreakfasts(10.9, HIGH)
+    await expect(calib.adoptBreakfast({ kind: 'tighten', value: 9.8, low: 9.8, high: 10.1 }, NOW)).rejects.toThrow(CHANGED)
+    await repo.saveBg({ id: 'low', time: NOW - HOUR, value: 3.4, source: 'manual' })
+    const wait = await advice()
+    expect(wait).toEqual({ kind: 'wait', reason: 'recentLow' })
+    await expect(calib.adoptBreakfast(wait, NOW)).rejects.toThrow(CHANGED)
+    expect(await repo.listParamVersions()).toHaveLength(2)
+  })
+
+  it('别处换过系数、改过设置，不保存', async () => {
+    const { calib, profile, repo, advice } = await withBreakfasts(undefined, [])
+    const shown = await advice(), stored = (await repo.getProfile())!
+    const other = await repo.addParamVersion({ createdAt: NOW - HOUR, icr: 12.5, isf: 2, icrBreakfast: undefined, source: 'manual' })
+    for (const change of [{ currentParamVersionId: other.id }, { maxBolus: 5 }]) {
+      await repo.saveProfile({ ...stored, ...change })
+      await expect(calib.adoptBreakfast(shown, NOW)).rejects.toThrow(CHANGED)
+      expect(await repo.getProfile()).toEqual({ ...stored, ...change })
+    }
+    expect(profile.params!.id).toBe(stored.currentParamVersionId)
+    expect(await repo.listParamVersions()).toHaveLength(2)
+  })
+
+  it('连点两下只存一个版本，写入失败时什么都不变', async () => {
+    const { calib, profile, repo, advice } = await withBreakfasts(undefined, [])
+    const shown = await advice(), before = profile.params!.id
+    vi.spyOn(repo, 'saveProfile').mockRejectedValueOnce(new Error('disk'))
+    await expect(calib.adoptBreakfast(shown, NOW)).rejects.toThrow('disk')
+    expect(profile.params!.id).toBe(before)
+    expect(await repo.listParamVersions()).toHaveLength(1)
+    const results = await Promise.allSettled([calib.adoptBreakfast(shown, NOW), calib.adoptBreakfast(shown, NOW)])
+    expect(results.map(r => r.status)).toEqual(['fulfilled', 'rejected'])
+    expect(await repo.listParamVersions()).toHaveLength(2)
+  })
+
+  it('动态血糖仪的读数不影响建议，同样的数手记下来才影响', async () => {
+    const { calib, profile, repo, advice } = await withBreakfasts(10.9, HIGH)
+    const shown = await advice(), low = { time: daysAgo(4, 10), value: 4 }
+    await repo.putCgm([low, { ...low, time: low.time + 5 * MIN, value: 3 }])
+    expect(await advice()).toEqual(shown)
+    await repo.saveBg({ id: 'manual', ...low, source: 'manual' })
+    expect(await advice()).toEqual({ kind: 'wait', reason: 'risk' })
+    await repo.deleteBg('manual')
+    await calib.adoptBreakfast(shown, NOW)
+    expect(profile.params!.icrBreakfast).toBe(10.1)
+  })
 })

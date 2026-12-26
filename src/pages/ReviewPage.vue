@@ -1,17 +1,21 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
-import { showConfirmDialog, showFailToast } from 'vant'
+import { showConfirmDialog, showFailToast, showSuccessToast } from 'vant'
+import { paramsOf } from '../engine/params'
 import { formatHHmm, localDateKey, localTimeOn } from '../engine/time'
 import { reviewStats, shouldOfferExitCalibration } from '../engine/review'
 import { useRepository } from '../data/repo'
-import type { CalibRecord, TrialRecord } from '../data/schema'
+import type { CalibRecord, ParamVersion, TrialRecord } from '../data/schema'
+import { useCalibrateStore } from '../stores/calibrate'
 import { useProfileStore } from '../stores/profile'
 import { useRecordsStore } from '../stores/records'
 import { useReviewBadge } from '../stores/reviewBadge'
 import PageHeader from '../components/ui/PageHeader.vue'
 import EmptyState from '../components/ui/EmptyState.vue'
 import { useRoute, useRouter } from 'vue-router'
-import { readReviews, ReviewError, saveReview, type ReviewInput } from '../stores/reviews'
+import { breakfastFrom, readReviews, ReviewError, saveReview, type ReviewInput } from '../stores/reviews'
+import { breakfastChange } from '../ui/breakfast'
+import { breakfastDose, breakfastLine } from '../ui/paramText'
 import type { ReviewHistory, ReviewRow } from '../ui/reviewEvidence'
 import { DEFAULT_REVIEW_WINDOW, reviewHeadline } from '../ui/reviewInsights'
 import { hasMealOrBolus, periodFacts } from '../ui/reviewPeriod'
@@ -19,7 +23,9 @@ import { quickMatches, usedReadings } from '../ui/reviewQueue'
 import ReviewEntry from '../components/ReviewEntry.vue'
 import ReviewInsights from '../components/ReviewInsights.vue'
 import ParamMeaning from '../components/ParamMeaning.vue'
+import BreakfastPanel from '../components/BreakfastPanel.vue'
 import CandidatePanel from '../components/CandidatePanel.vue'
+import { useDataDialogs } from './settings/useDataDialogs'
 
 const router = useRouter()
 const route = useRoute()
@@ -32,6 +38,7 @@ function switchTab(show: boolean) {
 const profile = useProfileStore()
 const records = useRecordsStore()
 const reviews = useReviewBadge()
+const calib = useCalibrateStore()
 const PAGE_SIZE = 5
 const limit = ref(PAGE_SIZE)
 const due = shallowRef<TrialRecord[]>([])
@@ -41,6 +48,7 @@ const now = ref(Date.now())
 const history = shallowRef<ReviewHistory>({ bg: [], doses: [], meals: [], exercises: [] })
 const rows = shallowRef<ReviewRow[]>([])
 const comparison = shallowRef<ReviewRow[]>([])
+const versions = shallowRef<ParamVersion[]>([])
 const completedLimit = ref(PAGE_SIZE)
 function prioritized<T>(list: T[], id: (t: T) => string) {
   if (!focus.value) return list
@@ -75,6 +83,11 @@ const currentCount = computed(() => rows.value.filter(r => r.quality !== 'exclud
   && r.trial.paramVersionId === profile.params?.id && r.trial.form.insulinId === profile.profile?.bolusInsulinId).length)
 const remind = computed(() => shouldOfferExitCalibration(!!profile.profile?.calibrationMode, currentCount.value)
   && !rows.value.some(r => r.low && r.trial.paramVersionId === profile.params?.id))
+const breakfast = computed(() => breakfastFrom({ trials: trials.value, history: history.value, rows: rows.value }, versions.value, now.value))
+/** 照早餐建议改完以后的系数，没有可改的就没有 */
+const breakfastNext = computed(() => breakfast.value && profile.params && breakfastChange(breakfast.value.advice, paramsOf(profile.params)))
+// 只是推荐起点时不提，免得天天提醒。近 14 天有低血糖时不会建议多打（tighten），不会和页面上方的低血糖提醒矛盾
+const canCorrectBreakfast = computed(() => !!breakfastNext.value && breakfast.value?.advice.kind !== 'start')
 const busy = ref(false)
 const state = ref<'loading' | 'ready' | 'error'>('loading')
 const notice = ref('')
@@ -83,8 +96,9 @@ async function refresh() {
   const time = Date.now()
   if (state.value === 'error') state.value = 'loading'
   try {
-    const [pending, data, tests, stored] = await Promise.all([
+    const [pending, data, tests, stored, savedVersions] = await Promise.all([
       reviews.loadDue(time), readReviews(time), useRepository().listCalibTests().catch(() => []), useRepository().getProfile(),
+      useRepository().listParamVersions(),
     ])
     if (!pending) { state.value = 'error'; return }
     if (JSON.stringify(stored) !== JSON.stringify(profile.profile)) await profile.load()
@@ -96,6 +110,7 @@ async function refresh() {
     due.value = pending
     rows.value = data.rows
     comparison.value = data.comparison
+    versions.value = savedVersions
     state.value = 'ready'
   } catch {
     state.value = 'error'
@@ -176,6 +191,33 @@ async function remove(scope: TrialRecord | 'older' | 'all') {
   }
 }
 
+// 从每日复盘的入口点过来，按返回键还在这一页，确认框要算取消，不然按钮一直不能点
+const beginDialog = useDataDialogs()
+async function adoptBreakfast() {
+  const advice = breakfast.value?.advice, next = breakfastNext.value, current = profile.params
+  if (busy.value || !advice || !next || !current) return
+  const from = paramsOf(current)
+  busy.value = true
+  try {
+    const choice = await beginDialog()({
+      title: '保存早餐系数',
+      message: [
+        breakfastLine(from, next), breakfastDose(from, next), '全天碳水系数和敏感系数不变。', '请先和医生核对。',
+        profile.profile?.candidate ? '保存后会结束候选观察。' : '',
+      ].filter(Boolean).join('\n'),
+      confirmButtonText: '已核对，保存',
+    })
+    if (choice !== 'confirm') return
+    try {
+      await calib.adoptBreakfast(advice, Date.now())
+      showSuccessToast('已保存')
+    } catch (e) { showFailToast(e instanceof Error ? e.message : '保存失败') }
+    await refresh()
+  } finally {
+    busy.value = false
+  }
+}
+
 const delayHours = computed(() => Math.round(((profile.profile?.reviewDelayMin ?? 180) / 60) * 10) / 10)
 const signed = (x: number) => (Math.abs(x) < 0.05 ? '0.0' : (x > 0 ? '+' : '') + x.toFixed(1))
 </script>
@@ -206,6 +248,7 @@ const signed = (x: number) => (Math.abs(x) < 0.05 ? '0.0' : (x > 0 ? '+' : '') +
             <p>复盘不会自动改系数。若多次偏差较大，请和医生核对记录，商量是否需要专项测试。</p>
             <a class="settings" href="#/settings?section=params">去设置查看系数版本</a>
           </section>
+          <BreakfastPanel v-if="breakfast" :report="breakfast" :busy="busy || calib.busy" @adopt="adoptBreakfast" />
           <CandidatePanel v-if="profile.profile?.candidate" :rows="comparison" />
         </ReviewInsights>
       </template>
@@ -219,6 +262,7 @@ const signed = (x: number) => (Math.abs(x) < 0.05 ? '0.0' : (x > 0 ? '+' : '') +
         <p v-else-if="rows.length" class="headline">{{ headline }}</p>
         <a v-if="runningTest" class="running-test" href="#/calibrate">专项测试{{ runningTest.dueAt <= now ? '已到时间' : '进行中' }} · {{ displayTime(runningTest.dueAt) }} 核对结果</a>
         <a v-if="profile.profile?.candidate" class="settings" href="#/review?tab=params">正在观察候选系数，查看对照</a>
+        <a v-if="canCorrectBreakfast" class="settings" href="#/review?tab=params">早餐系数可以订正，去看看</a>
         <div v-if="nextDue" class="next-review">
           <strong>下次核对 · {{ displayTime(nextDue) }}</strong>
           <p>{{ due.length ? '这条现在不用填' : '现在还没有待复盘的试算，不用提前填' }}，到时再看血糖仪上的实测值。</p>

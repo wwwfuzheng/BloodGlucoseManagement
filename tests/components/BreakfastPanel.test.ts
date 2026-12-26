@@ -1,0 +1,79 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, expect, it } from 'vitest'
+import { enableAutoUnmount, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import Vant from 'vant'
+import { setRepository } from '../../src/data/repo'
+import type { BreakfastAdvice } from '../../src/engine/breakfastIcr'
+import { useProfileStore } from '../../src/stores/profile'
+import type { BreakfastReport } from '../../src/ui/breakfast'
+import BreakfastPanel from '../../src/components/BreakfastPanel.vue'
+import { freshRepo } from '../helpers'
+
+const TIGHTEN: BreakfastAdvice = { kind: 'tighten', value: 10.1, low: 9.8, high: 10.1 }
+const START: BreakfastAdvice = { kind: 'start', value: 10.9, low: 9.3, high: 10.9 }
+const NOW = new Date(2026, 0, 5, 12).getTime()
+
+beforeEach(async () => {
+  setRepository(freshRepo())
+  setActivePinia(createPinia())
+  await useProfileStore().completeSetup({
+    bolusInsulinId: 'aspart', basalHabit: { insulinId: 'glargineU300', times: ['08:00'], unitsPerDose: 20 },
+    bolusHabit: { breakfast: 6, lunch: 6, dinner: 8 }, penStep: 1, icr: 12.5, isf: 2.5,
+  }, NOW)
+})
+enableAutoUnmount(afterEach)
+
+function show(advice: BreakfastAdvice, more: Partial<BreakfastReport> = {}, busy = false) {
+  const report: BreakfastReport = { advice, total: 5, usable: 5, days: 5, meanError: 1, reasons: [], ...more }
+  return mount(BreakfastPanel, { props: { report, busy }, global: { plugins: [Vant] } })
+}
+const links = (w: ReturnType<typeof show>) => w.findAll('a').map(a => [a.text(), a.attributes('href')])
+const FILL_IN = ['自己填，或停用', '#/settings?section=params']
+
+it('写现在的早餐系数、建议和理由，点按钮只发出事件', async () => {
+  const profile = useProfileStore()
+  await profile.setParams({ icr: 12.5, isf: 2.5, icrBreakfast: 10.9 }, NOW + 1)
+  const w = show(TIGHTEN)
+  expect(w.get('h2').text()).toBe('早餐系数')
+  for (const text of ['现在 10.9', '建议改成 10.1', '近 14 天有 5 天早餐能比较，实测平均比预计高约 1.0。',
+    '算下来约 9.8–10.1 克/单位，取打得较少的一头。']) expect(w.text()).toContain(text)
+  expect(w.text()).not.toContain('没用上')
+  expect(links(w)).toEqual([FILL_IN])
+  await w.get('button').trigger('click')
+  expect(w.get('button').text()).toBe('改成 10.1')
+  expect(w.emitted('adopt')).toHaveLength(1)
+  expect(profile.params!.icrBreakfast).toBe(10.9)
+})
+
+it('没设时写和全天一样；给起点时要先确认上午稳不稳', () => {
+  const w = show(START)
+  expect(w.text()).toContain('现在和全天一样')
+  expect(w.get('button').text()).toBe('设为 10.9')
+  expect(links(w)).toEqual([['先确认上午不吃不打时血糖稳', '#/calibrate'], FILL_IN])
+  expect(links(show({ ...START, value: 11.3, low: 11.3, high: 11.3 }))[0]).toEqual(['先确认上午不吃不打时血糖稳', '#/calibrate'])
+})
+
+it('有早餐没用上时写几次和主要原因', () => {
+  const few: BreakfastAdvice = { kind: 'wait', reason: 'few' }
+  expect(show(few, { usable: 2, reasons: ['期间有额外进食'] }).text()).toContain('有 3 次早餐没用上，主要是：期间有额外进食')
+  expect(show(few, { usable: 2, reasons: ['期间有额外进食', '已标记有干扰'] }).text()).toContain('主要是：期间有额外进食、已标记有干扰')
+  const unexplained = show(few, { usable: 4 }).text()
+  expect(unexplained).toContain('有 1 次早餐没用上')
+  expect(unexplained).not.toContain('主要是')
+})
+
+it('不给数时没有按钮，保存中按钮不能点', async () => {
+  expect(show({ kind: 'wait', reason: 'risk' }).find('button').exists()).toBe(false)
+  const w = show(START, {}, true)
+  await w.get('button').trigger('click')
+  expect(w.emitted('adopt')).toBeUndefined()
+})
+
+it('算出来的数存不了时，只留自己填的入口', async () => {
+  await useProfileStore().setParams({ icr: 2.1, isf: 2.5, icrBreakfast: undefined }, NOW + 1)
+  const w = show({ kind: 'start', value: 1.9, low: 1.9, high: 1.9 })
+  expect(w.find('button').exists()).toBe(false)
+  expect(w.text()).not.toContain('1.9')
+  expect(links(w)).toEqual([FILL_IN])
+})

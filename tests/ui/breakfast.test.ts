@@ -3,7 +3,7 @@ import type { ParamVersion, Profile, TrialRecord } from '../../src/data/schema'
 import { APP_DEFAULT_TARGETS } from '../../src/engine/params'
 import type { BreakfastAdvice } from '../../src/engine/breakfastIcr'
 import type { InsulinId, Params } from '../../src/engine/types'
-import { breakfastReport } from '../../src/ui/breakfast'
+import { breakfastChange, breakfastReport, breakfastText, type BreakfastReport } from '../../src/ui/breakfast'
 import { candidateKey } from '../../src/ui/candidate'
 import { buildReviewRow, type ReviewHistory, type ReviewRow } from '../../src/ui/reviewEvidence'
 
@@ -721,5 +721,91 @@ describe('回头核对用哪些实测', () => {
     expect(report(log).advice).toMatchObject({ kind: 'tighten', value: 9.5, limited: 'step' })
     measure(log, at(24, 13), 6.2)
     expect(report(log).advice).toMatchObject({ kind: 'tighten', value: 9.8, limited: 'safety' })
+  })
+})
+
+describe('卡片上的文案', () => {
+  const NOTE = '这是按研究推的，不是按你的记录算的。'
+  const text = (advice: BreakfastAdvice, more: Partial<BreakfastReport> = {}, p = params) =>
+    breakfastText({ advice, total: 5, usable: 5, days: 5, meanError: 1, reasons: [], ...more }, p)
+  const tighten = (more: object = {}): BreakfastAdvice => ({ kind: 'tighten', value: 10.1, low: 9.8, high: 10.1, ...more })
+
+  it('起点就是研究的数：写研究范围，说明不是按他的记录算的', () => {
+    expect(text({ kind: 'start', value: 10.9, low: 9.3, high: 10.9 }, {}, unset)).toEqual({
+      title: '推荐先用 10.9', lines: ['范围约 9.3–10.9 克/单位，先从最保守的一头开始。', NOTE], action: '设为 10.9',
+    })
+    expect(text({ kind: 'start', value: 10.9, low: 10.9, high: 10.9 }, {}, unset)!.lines).toEqual([NOTE])
+  })
+  it('起点按他自己的平均少加了一点时，不说是研究的数', () => {
+    expect(text({ kind: 'start', value: 11.3, low: 11.3, high: 11.3 }, {}, unset)).toEqual({
+      title: '推荐先用 11.3', lines: ['这是按研究推的，又按你已有的早餐记录少加了一点。先用这个数，用几天再看。'], action: '设为 11.3',
+    })
+  })
+  it('改小：几天、平均高多少、算出的范围', () => {
+    expect(text(tighten())).toEqual({
+      title: '建议改成 10.1',
+      lines: ['近 14 天有 5 天早餐能比较，实测平均比预计高约 1.0。', '算下来约 9.8–10.1 克/单位，取打得较少的一头。'],
+      action: '改成 10.1',
+    })
+  })
+  it.each([
+    ['step', '一次最多多打一成半，先改到这里，用几天再看。'], ['total', '这是上限。还偏高请找医生，不要再改小。'],
+    ['safety', '看过去的早餐记录，再改小可能就打多了，先改到这里。'],
+  ])('改小被限制住（%s）：不写范围，写为什么只改到这里', (limited, reason) => {
+    expect(text(tighten({ low: 10.1, limited }))!.lines).toEqual(['近 14 天有 5 天早餐能比较，实测平均比预计高约 1.0。', reason])
+  })
+  it('改大', () => {
+    const loosen: BreakfastAdvice = { kind: 'loosen', value: 12, low: 11.7, high: 12 }
+    expect(text(loosen, { days: 3, meanError: -0.8 })).toEqual({
+      title: '建议改成 12', lines: ['近 14 天有 3 天早餐能比较，实测平均比预计低约 0.8，早餐可能打多了。'], action: '改成 12',
+    })
+    for (const meanError of [0.2, 0.04, 0, -0.04]) {
+      expect(text(loosen, { days: 3, meanError })!.lines).toEqual(['近 14 天有 3 天早餐能比较，早餐可能打多了。'])
+    }
+  })
+  it('平均误差四舍五入后是 0、或者和建议的方向相反时，不写那一句', () => {
+    for (const meanError of [0.04, 0, -0.04, -0.3]) expect(text(tighten(), { meanError })!.lines[0]).toBe('近 14 天有 5 天早餐能比较。')
+    expect(text(tighten(), { meanError: 0.05 })!.lines[0]).toContain('高约 0.1')
+  })
+  it('早餐后低过：改回和全天一样', () => {
+    expect(text({ kind: 'reset', value: 12.5, lows: 2 })).toEqual({
+      title: '建议先改回和全天一样', lines: ['近 14 天早餐后有 2 次低血糖。'], action: '改回和全天一样',
+    })
+  })
+  it.each<[BreakfastAdvice, string, string]>([
+    [{ kind: 'keep', reason: 'notHigh' }, '先不用改', '早餐实测没有高于预计，不用多打。'],
+    [{ kind: 'keep', reason: 'close' }, '先不用改', '早餐实测和预计接近。'],
+    [{ kind: 'keep', reason: 'shared' }, '先不用改', '三餐都偏高，不只是早餐，先不用单独改早餐。可以和医生核对全天系数。'],
+    [{ kind: 'keep', reason: 'atLimit' }, '已经到上限', '早餐比全天多打约三成半。还偏高请找医生，不要再改小。'],
+    [{ kind: 'wait', reason: 'recentLow' }, '先不推荐多打', '近 14 天出现过低血糖，请先和医生核对。'],
+    [{ kind: 'wait', reason: 'few' }, '记录还不够', '要有 5 天能比较的早餐，现在有 2 天。'],
+    [{ kind: 'wait', reason: 'peers' }, '还缺午餐或晚餐', '要有 3 天能比较的午餐或晚餐，才看得出是不是只有早餐偏高。'],
+    [{ kind: 'wait', reason: 'risk' }, '先不推荐多打', '看过去的早餐记录，再加量可能就打多了。请先和医生核对。'],
+  ])('%o 不给按钮', (advice, title, line) => {
+    expect(text(advice, { days: 2 })).toEqual({ title, lines: [line] })
+  })
+  it('没设早餐系数时写「先不用设」', () => {
+    for (const reason of ['notHigh', 'close', 'shared'] as const) {
+      expect(text({ kind: 'keep', reason }, {}, unset)!.title).toBe('先不用设')
+    }
+  })
+  it('算出来的数存不了时什么都不写', () => {
+    const p = { ...unset, icr: 2.2 }, advice: BreakfastAdvice = { kind: 'start', value: 2, low: 2, high: 2 }
+    expect(text(advice, {}, p)).toMatchObject({ action: '设为 2' })
+    expect(text({ ...advice, value: 1.9 }, {}, p)).toBeUndefined()
+  })
+})
+
+describe('照建议改完以后的系数', () => {
+  it('只改早餐系数，和全天一样时就是不单独设', () => {
+    expect(breakfastChange({ kind: 'tighten', value: 10.1, low: 9.8, high: 10.1 }, params)).toEqual({ ...params, icrBreakfast: 10.1 })
+    for (const advice of [{ kind: 'reset', value: 12.5, lows: 1 }, { kind: 'loosen', value: 12.5, low: 12, high: 12.5 }] as const) {
+      expect(breakfastChange(advice, params)).toEqual({ icr: 12.5, isf: 2.5, icrBreakfast: undefined })
+    }
+  })
+  it('没有数、或者数在 2–50 以外，就没有可改的', () => {
+    expect(breakfastChange({ kind: 'wait', reason: 'few' }, params)).toBeUndefined()
+    expect(breakfastChange({ kind: 'keep', reason: 'close' }, params)).toBeUndefined()
+    expect(breakfastChange({ kind: 'start', value: 1.9, low: 1.9, high: 1.9 }, { ...unset, icr: 2.1 })).toBeUndefined()
   })
 })

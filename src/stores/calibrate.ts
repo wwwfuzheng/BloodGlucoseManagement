@@ -6,14 +6,16 @@ import {
 } from '../engine/calibrate'
 import { basalDeviationEffect, basalReminderDue, withAssumedBasal } from '../engine/basal'
 import { checkParams } from '../engine/bounds'
+import type { BreakfastAdvice } from '../engine/breakfastIcr'
 import { paramsOf } from '../engine/params'
 import { validateInputs } from '../engine/safety'
 import { localDateKey } from '../engine/time'
 import { newId, useRepository } from '../data/repo'
 import type { BgReading, CalibRecord, Candidate, DoseRecord, MealRecord, ParamVersion } from '../data/schema'
+import { breakfastChange } from '../ui/breakfast'
 import { adoptionBlock, candidateKey, sourceTests, type Comparison } from '../ui/candidate'
 import { compareCandidate } from '../ui/reviewInsights'
-import { readReviewRows } from './reviews'
+import { breakfastFrom, readReviewRows, readReviews } from './reviews'
 import { useProfileStore, validSource, writeVersion } from './profile'
 import { useRecordsStore } from './records'
 import { BG_STALE_MS } from './trial'
@@ -316,6 +318,25 @@ export const useCalibrateStore = defineStore('calibrate', {
             createdAt: now, icr: c.icr, isf: c.isf, icrBreakfast: profile.params.icrBreakfast,
             source: 'calibrated', candidateId: c.id,
           })
+        })
+        profile.profile = saved.profile
+        profile.params = saved.params
+      })
+    },
+    /** 保存复盘页上的早餐系数建议。shown 是他看着确认的那条，在同一事务里按最新记录重算，不一样就不保存。 */
+    async adoptBreakfast(shown: BreakfastAdvice, now: EpochMs) {
+      await this.exclusive(async () => {
+        const repo = useRepository()
+        const profile = useProfileStore()
+        const saved = await repo.transaction(async () => {
+          const p = await repo.getProfile()
+          const advice = breakfastFrom(await readReviews(now), await repo.listParamVersions(), now)?.advice
+          const next = profile.params && advice && breakfastChange(advice, paramsOf(profile.params))
+          // 设置整份比：换了版本、改了目标、别处开始了候选观察，都和确认时看到的不一样
+          if (!p || !next || JSON.stringify(p) !== JSON.stringify(profile.profile)
+              || JSON.stringify(advice) !== JSON.stringify(shown)) throw new Error('记录已变化，请重新核对')
+          const byRecords = advice.kind === 'tighten' || advice.kind === 'loosen'
+          return writeVersion(p, { createdAt: now, ...next, source: byRecords ? 'calibrated' : 'manual' })
         })
         profile.profile = saved.profile
         profile.params = saved.params
