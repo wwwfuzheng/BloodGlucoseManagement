@@ -304,6 +304,28 @@ describe('SettingsPage', () => {
     expect((field(w, 'icr').element as HTMLInputElement).value).toBe(String(first.icr))
   })
 
+  it('保存系数沿用现在的早餐系数，恢复历史版本用那一版的早餐系数', async () => {
+    const { w, profile } = await setup()
+    await profile.setParams({ icr: 12.5, isf: 2.5, icrBreakfast: 9 }, 2000)
+    const withBreakfast = profile.params!
+    await open(w, '计算系数')
+    await field(w, 'icr').setValue('11')
+    await click(w, '保存系数')
+    expect(profile.params).toMatchObject({ icr: 11, icrBreakfast: 9 })
+    const restore = async (id: string) => {
+      const list = await useRepository().listParamVersions() // 新→旧，和页面上的顺序一致
+      const row = w.findAll('.history li')[list.findIndex(v => v.id === id)]!
+      await row.get('button').trigger('click')
+      await settle()
+    }
+    const first = (await useRepository().listParamVersions()).at(-1)!
+    await restore(first.id)
+    expect(profile.params).toMatchObject({ restoredFrom: first.id })
+    expect(profile.params!.icrBreakfast).toBeUndefined()
+    await restore(withBreakfast.id)
+    expect(profile.params).toMatchObject({ restoredFrom: withBreakfast.id, icr: 12.5, icrBreakfast: 9 })
+  })
+
   it('rejects non-positive ICR', async () => {
     const { w } = await setup()
     await open(w, '计算系数')

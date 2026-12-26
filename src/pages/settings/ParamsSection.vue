@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { showConfirmDialog, showFailToast } from 'vant'
 import { habitEstimate } from '../../ui/candidate'
 import { checkParams } from '../../engine/bounds'
+import { paramsOf } from '../../engine/params'
 import { confirmNearEstimate } from '../confirmParams'
 import { formatHHmm, localDateKey } from '../../engine/time'
 import type { EpochMs } from '../../engine/types'
@@ -36,7 +37,7 @@ async function restore(v: ParamVersion) {
   if (restoring.value || store.params?.id !== current.id) return
   restoring.value = true
   try {
-    await store.setParams(v.icr, v.isf, 'manual', Date.now(), v.id)
+    await store.setParams(paramsOf(v), Date.now(), { restoredFrom: v.id })
     icrText.value = String(v.icr)
     isfText.value = String(v.isf)
     await loadVersions()
@@ -51,7 +52,7 @@ async function saveParams() {
   if (err) { showFailToast(err); return }
   if (!(await confirmNearEstimate(icr, isf, estimate.value))) return
   try {
-    await store.setParams(icr, isf, 'manual', Date.now())
+    await store.setParams({ icr, isf, icrBreakfast: store.params?.icrBreakfast }, Date.now())
     await loadVersions()
     saved()
   } catch (e) { showFailToast(msg(e, '保存失败')) }

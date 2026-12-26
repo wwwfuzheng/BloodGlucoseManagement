@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
-import type { BasalHabit, BolusHabit, EpochMs, InsulinId } from '../engine/types'
-import { APP_DEFAULT_TARGETS, effectiveTargets, estimateParams } from '../engine/params'
+import type { BasalHabit, BolusHabit, EpochMs, InsulinId, Params } from '../engine/types'
+import { APP_DEFAULT_TARGETS, effectiveTargets, estimateParams, paramsOf } from '../engine/params'
 import { EXERCISE_SCALE } from '../engine/exercise'
 import { resolveCatalog } from '../engine/insulinCurve'
 import { checkParams } from '../engine/bounds'
@@ -25,7 +25,7 @@ export async function validSource(p: Profile, candidate: Candidate): Promise<boo
   const source = sourceTests(tests, candidate)
   if (!current || current.createdAt > candidate.createdAt || tests.some(t => t.status === 'running') || source.length !== candidate.testIds.length
       || source.some((t, i) => t.id !== candidate.testIds[i] || (t.finishedAt ?? t.dueAt) > candidate.createdAt)) return false
-  const next = calibrate({ tests, current, versions, now: candidate.createdAt, insulinId: candidate.insulinId }).proposal
+  const next = calibrate({ tests, current: paramsOf(current), versions, now: candidate.createdAt, insulinId: candidate.insulinId }).proposal
   if (!next?.changed || next.icr !== candidate.icr || next.isf !== candidate.isf) return false
 
   // 复核专项测试期间的干扰和关联记录。旧测试可能没有结束血糖的 id。
@@ -59,8 +59,12 @@ export async function validSource(p: Profile, candidate: Candidate): Promise<boo
 }
 
 /** 在调用方事务内同时保存版本与指针。提交后调用方再一起更新内存。 */
-export async function writeVersion(p: Omit<Profile, 'currentParamVersionId'>, value: Omit<ParamVersion, 'id'>) {
-  const err = checkParams(value.icr, value.isf)
+// icrBreakfast 是必填键：漏传会让类型检查报错，免得新版本悄悄丢掉早餐系数
+export async function writeVersion(
+  p: Omit<Profile, 'currentParamVersionId'>,
+  value: Omit<ParamVersion, 'id' | 'icrBreakfast'> & { icrBreakfast: number | undefined },
+) {
+  const err = checkParams(value.icr, value.isf, value.icrBreakfast)
   if (err) throw new Error(err)
   const repo = useRepository()
   const params = await repo.addParamVersion(value)
@@ -135,7 +139,9 @@ export const useProfileStore = defineStore('profile', {
       }
       if (input.weightKg !== undefined) profile.weightKg = input.weightKg
       else delete profile.weightKg
-      const saved = await repo.transaction(() => writeVersion(profile, { createdAt: now, icr, isf, source }))
+      const saved = await repo.transaction(() => writeVersion(profile, {
+        createdAt: now, icr, isf, icrBreakfast: undefined, source, // 重新设置会清掉早餐系数
+      }))
       this.profile = saved.profile
       this.params = saved.params
       this.loaded = true
@@ -153,17 +159,22 @@ export const useProfileStore = defineStore('profile', {
         return next
       })
     },
-    async setParams(icr: number, isf: number, source: 'manual', now: EpochMs, restoredFrom?: string) {
+    async setParams(params: Params, now: EpochMs, opts?: { restoredFrom?: string }) {
       if (!this.profile) throw new Error('尚未完成设置')
+      const { icr, isf, icrBreakfast } = params
+      const restoredFrom = opts?.restoredFrom
       const repo = useRepository()
       const saved = await repo.transaction(async () => {
         const p = await repo.getProfile()
         if (!p || p.currentParamVersionId !== this.params?.id) throw new Error('设置已改变，请重新打开')
         if (restoredFrom) {
           const old = await repo.getParamVersion(restoredFrom)
-          if (!old || old.id === p.currentParamVersionId || old.icr !== icr || old.isf !== isf) throw new Error('原版本已改变，请重新核对')
+          if (!old || old.id === p.currentParamVersionId || old.icr !== icr || old.isf !== isf
+              || old.icrBreakfast !== icrBreakfast) throw new Error('原版本已改变，请重新核对')
         }
-        return writeVersion(p, { createdAt: now, icr, isf, source, ...(restoredFrom ? { restoredFrom } : {}) })
+        return writeVersion(p, {
+          createdAt: now, icr, isf, icrBreakfast, source: 'manual', ...(restoredFrom ? { restoredFrom } : {}),
+        })
       })
       this.profile = saved.profile
       this.params = saved.params

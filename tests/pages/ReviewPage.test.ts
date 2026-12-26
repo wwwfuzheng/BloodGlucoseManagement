@@ -234,7 +234,7 @@ describe('ReviewPage', () => {
 
   it('我的系数先写现在的系数和意思，统计在后；有低血糖时提醒排在最前', async () => {
     const { w, profile } = await setup([filled('t', 7.2)])
-    await profile.setParams(10, 2.5, 'manual', NOW)
+    await profile.setParams({ icr: 10, isf: 2.5 }, NOW)
     await click(w, '我的系数')
     const text = () => w.get('.review-page').text()
     const order = (...parts: string[]) => parts.map(p => { expect(text(), p).toContain(p); return text().indexOf(p) })

@@ -14,6 +14,14 @@ describe('plausibility bounds (FR-I5)', () => {
     expect(checkParams(12, 0.4)).toBe('ISF 应在 0.5–10 之间')
     expect(checkParams(12, 10.1)).toBe('ISF 应在 0.5–10 之间')
   })
+  it('早餐碳水系数可以不填，填了就要在 2–50 之间', () => {
+    expect(checkParams(12, 2.5, undefined)).toBeNull()
+    expect(checkParams(12, 2.5, 2)).toBeNull()
+    expect(checkParams(12, 2.5, 50)).toBeNull()
+    expect(checkParams(12, 2.5, 1.9)).toBe('早餐碳水系数应在 2–50 之间')
+    expect(checkParams(12, 2.5, 51)).toBe('早餐碳水系数应在 2–50 之间')
+    expect(checkParams(12, 2.5, NaN)).toBe('早餐碳水系数应在 2–50 之间')
+  })
   it('max bolus 1–50', () => {
     expect(checkMaxBolus(15)).toBeNull()
     expect(checkMaxBolus(1)).toBeNull()

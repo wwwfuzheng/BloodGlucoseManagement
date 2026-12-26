@@ -37,7 +37,7 @@ describe('DexieRepository', () => {
   })
   it('getMeta defaults and persists', async () => {
     const repo = freshRepo()
-    expect(await repo.getMeta()).toEqual({ key: 'meta', schemaVersion: 4 })
+    expect(await repo.getMeta()).toEqual({ key: 'meta', schemaVersion: 5 })
     await repo.saveMeta({ key: 'meta', schemaVersion: 1, lastBackupAt: 7 })
     expect((await repo.getMeta()).lastBackupAt).toBe(7)
   })

@@ -312,7 +312,10 @@ export const useCalibrateStore = defineStore('calibrate', {
           const block = adoptionBlock(report)
           if (block) throw new Error(block)
           if (JSON.stringify(reviewed) !== JSON.stringify(report)) throw new Error('对照结果已变化，请重新核对')
-          return writeVersion(p, { createdAt: now, icr: c.icr, isf: c.isf, source: 'calibrated', candidateId: c.id })
+          return writeVersion(p, {
+            createdAt: now, icr: c.icr, isf: c.isf, icrBreakfast: profile.params.icrBreakfast,
+            source: 'calibrated', candidateId: c.id,
+          })
         })
         profile.profile = saved.profile
         profile.params = saved.params

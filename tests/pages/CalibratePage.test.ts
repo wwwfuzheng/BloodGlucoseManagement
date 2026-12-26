@@ -337,8 +337,9 @@ describe('entry points', () => {
 
 
 describe('候选系数核对', () => {
-  async function observe(samples: number, result: 'candidate' | 'active' | 'low' = 'candidate') {
+  async function observe(samples: number, result: 'candidate' | 'active' | 'low' = 'candidate', icrBreakfast?: number) {
     const { repo, profile, router, pinia } = await setup([done({}), corr(60), corr(30)])
+    if (icrBreakfast !== undefined) await profile.setParams({ icr: 12.5, isf: 2.5, icrBreakfast }, NOW - 10 * DAY)
     await useCalibrateStore().observe(NOW)
     const trial = useTrialStore()
     for (let i = 1; i <= samples; i++) {
@@ -391,6 +392,13 @@ describe('候选系数核对', () => {
     expect(profile.profile!.candidate).toBeUndefined()
     expect(await repo.listParamVersions()).toHaveLength(2)
     expect((await repo.listTrials()).every(t => t.paramVersionId !== profile.params!.id)).toBe(true)
+  })
+
+  it('启用候选系数时保留现在的早餐系数', async () => {
+    const { w, profile, id } = await observe(3, 'candidate', 9)
+    await click(w, '.van-checkbox')
+    await click(w, '.adopt')
+    expect(profile.params).toMatchObject({ isf: 2, icrBreakfast: 9, source: 'calibrated', candidateId: id })
   })
 
   it('确认前复盘读数被删除，重新核验并拒绝启用', async () => {

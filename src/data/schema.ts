@@ -8,7 +8,7 @@ import type { WarningCode } from '../engine/safety'
 import type { ExerciseEffectLevel } from '../engine/exercise'
 import type { CalibTest } from '../engine/calibrate'
 
-export const SCHEMA_VERSION = 4
+export const SCHEMA_VERSION = 5
 
 export interface Candidate {
   id: string; createdAt: EpochMs; baseVersionId: string; icr: number; isf: number
@@ -24,7 +24,7 @@ export interface Profile {
   exerciseLevel?: ExerciseEffectLevel
   candidate?: Candidate
 }
-export interface ParamVersion { id: string; createdAt: EpochMs; icr: number; isf: number; source: 'estimated' | 'manual' | 'calibrated'; restoredFrom?: string; candidateId?: string }
+export interface ParamVersion { id: string; createdAt: EpochMs; icr: number; isf: number; icrBreakfast?: number; source: 'estimated' | 'manual' | 'calibrated'; restoredFrom?: string; candidateId?: string }
 export interface DoseRecord extends DoseEvent { id: string; role: 'bolus' | 'basal'; source: 'trial' | 'manual'; note?: string }
 export interface ExerciseRecord extends ExerciseEvent { id: string; source: 'trial' | 'manual'; note?: string }
 /** grams：按克重填的食物，用户填的克数；portions 始终是换算好的份数 */

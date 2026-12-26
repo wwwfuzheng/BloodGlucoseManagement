@@ -83,8 +83,8 @@ const isBgReading = (x: unknown): x is BgReading =>
   isObj(x) && isStr(x.id) && isNum(x.time) && isNum(x.value) && isOneOf(x.source, ['trial', 'review', 'manual'])
   && (x.trend === undefined || isTrend(x.trend))
 const isParamVersion = (x: unknown): x is ParamVersion =>
-  isObj(x) && isStr(x.id) && isNum(x.createdAt) && isNum(x.icr) && isNum(x.isf)
-  && checkParams(x.icr as number, x.isf as number) === null
+  isObj(x) && isStr(x.id) && isNum(x.createdAt) && isNum(x.icr) && isNum(x.isf) && isOptNum(x.icrBreakfast)
+  && checkParams(x.icr as number, x.isf as number, x.icrBreakfast as number | undefined) === null
   && isOneOf(x.source, ['estimated', 'manual', 'calibrated']) && isOptId(x.restoredFrom) && isOptId(x.candidateId)
 const isPredPoint = (x: unknown) => isObj(x) && isNum(x.t) && isNum(x.bg)
 const isTrialRecord = (x: unknown): x is TrialRecord =>

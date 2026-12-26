@@ -243,7 +243,7 @@ describe('calibrate store', () => {
       await calib.observe(NOW)
       await profile.updateProfile({ backupIntervalDays: 14 })
       expect(profile.profile!.candidate).toBeDefined()
-      if (change === 'version') await profile.setParams(11, 2, 'manual', NOW + MIN)
+      if (change === 'version') await profile.setParams({ icr: 11, isf: 2 }, NOW + MIN)
       if (change === 'settings') await profile.updateProfile({ exerciseLevel: 'high' })
       if (change === 'restart') await calib.restart(NOW + MIN)
       expect(profile.profile!.candidate).toBeUndefined()

@@ -26,6 +26,37 @@ describe('backup', () => {
     expect(await b.exportAll()).toEqual(await a.exportAll())
   })
 
+  it('早餐碳水系数：第 4、5 版都能导入，导出再导入不丢', async () => {
+    const version = { id: 'v', createdAt: 1, icr: 12, isf: 2.5, source: 'manual' as const }
+    for (const [schemaVersion, row] of [[4, version], [5, version], [5, { ...version, icrBreakfast: 9 }]] as const) {
+      const repo = freshRepo()
+      const file = parseBackup(JSON.stringify({ app: 'bg-trial', schemaVersion, exportedAt: 0, data: { ...emptyData, paramVersions: [row] } }))
+      await importBackup(repo, file, 'replace')
+      expect(await repo.listParamVersions()).toEqual([row])
+    }
+    const a = freshRepo()
+    await a.addParamVersion({ createdAt: 1, icr: 12, isf: 2.5, icrBreakfast: 9, source: 'manual' })
+    const file = await exportBackup(a, 1000)
+    expect(file.schemaVersion).toBe(5)
+    const b = freshRepo()
+    await importBackup(b, parseBackup(JSON.stringify(file)), 'replace')
+    expect((await b.listParamVersions())[0]!.icrBreakfast).toBe(9)
+  })
+
+  it('早餐碳水系数不合法的备份整个拒绝', async () => {
+    for (const icrBreakfast of [1, 51, '9', null]) {
+      const repo = freshRepo()
+      await repo.saveDose(dose('keep'))
+      const file = parseBackup(JSON.stringify({
+        app: 'bg-trial', schemaVersion: 5, exportedAt: 0,
+        data: { ...emptyData, paramVersions: [{ id: 'v', createdAt: 1, icr: 12, isf: 2.5, icrBreakfast, source: 'manual' }] },
+      }))
+      await expect(importBackup(repo, file, 'replace'), String(icrBreakfast)).rejects.toThrow('备份内容有误，未导入任何数据')
+      expect(await repo.listParamVersions()).toEqual([])
+      expect((await repo.listDoses(0, Infinity)).map(d => d.id)).toEqual(['keep'])
+    }
+  })
+
   it('rejects garbage and newer schema without touching data', async () => {
     const repo = freshRepo()
     await repo.saveDose(dose('keep'))
@@ -34,7 +65,7 @@ describe('backup', () => {
     expect(() => parseBackup(JSON.stringify({ app: 'other' }))).toThrow('不是有效的备份文件')
     expect(() => parseBackup(JSON.stringify({ app: 'bg-trial', schemaVersion: '1', data: emptyData }))).toThrow('不是有效的备份文件')
     expect(() => parseBackup(JSON.stringify({ app: 'bg-trial', schemaVersion: 1, exportedAt: 0, data: { doses: [] } }))).toThrow('不是有效的备份文件')
-    expect(() => parseBackup(JSON.stringify({ app: 'bg-trial', schemaVersion: 5, exportedAt: 0, data: emptyData }))).toThrow('备份来自更新版本的应用，请先升级')
+    expect(() => parseBackup(JSON.stringify({ app: 'bg-trial', schemaVersion: 6, exportedAt: 0, data: emptyData }))).toThrow('备份来自更新版本的应用，请先升级')
     expect(() => parseBackup('{oops')).toThrow(BackupError)
     expect((await repo.listDoses(0, Infinity)).map(d => d.id)).toEqual(['keep'])
   })

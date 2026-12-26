@@ -59,10 +59,35 @@ describe('profile store', () => {
   })
   it('setParams keeps history', async () => {
     await store.completeSetup(input, 1000)
-    await store.setParams(11, 2.8, 'manual', 2000)
+    await store.setParams({ icr: 11, isf: 2.8 }, 2000)
     expect(store.params).toMatchObject({ icr: 11, isf: 2.8, source: 'manual' })
     expect(store.profile!.currentParamVersionId).toBe(store.params!.id)
     expect(await useRepository().listParamVersions()).toHaveLength(2)
+  })
+  it('早餐系数随版本保存，恢复时三个系数都要对得上，重新设置后清掉', async () => {
+    await store.completeSetup(input, 1000)
+    await store.setParams({ icr: 12, isf: 2.5, icrBreakfast: 9 }, 2000)
+    expect(store.params).toMatchObject({ icr: 12, isf: 2.5, icrBreakfast: 9, source: 'manual' })
+    const old = store.params!
+    setActivePinia(createPinia())
+    store = useProfileStore()
+    await store.load()
+    expect(store.params!.icrBreakfast).toBe(9)
+
+    await store.setParams({ icr: 11, isf: 2.5 }, 2500)
+    for (const icrBreakfast of [8, undefined]) {
+      await expect(store.setParams({ icr: 12, isf: 2.5, icrBreakfast }, 3000, { restoredFrom: old.id })).rejects.toThrow('原版本已改变')
+    }
+    await store.setParams({ icr: 12, isf: 2.5, icrBreakfast: 9 }, 3000, { restoredFrom: old.id })
+    expect(store.params).toMatchObject({ icrBreakfast: 9, restoredFrom: old.id, source: 'manual' })
+
+    await store.completeSetup(input, 4000)
+    expect(store.params!.icrBreakfast).toBeUndefined()
+  })
+  it('早餐系数超出范围不保存', async () => {
+    await store.completeSetup(input, 1000)
+    await expect(store.setParams({ icr: 12, isf: 2.5, icrBreakfast: 1 }, 2000)).rejects.toThrow('早餐碳水系数应在 2–50 之间')
+    expect(await useRepository().listParamVersions()).toHaveLength(1)
   })
   it('updateProfile persists a patch', async () => {
     await store.completeSetup(input, 1000)

@@ -10,9 +10,10 @@ const within = (x: number, [lo, hi]: readonly [number, number]) => Number.isFini
 const range1 = ([lo, hi]: readonly [number, number]) => `${lo.toFixed(1)}–${hi.toFixed(1)}`
 const range = ([lo, hi]: readonly [number, number]) => `${lo}–${hi}`
 
-/** ICR 2–50、ISF 0.5–10；合法返回 null，否则返回点名字段与范围的提示 */
-export function checkParams(icr: number, isf: number): string | null {
+/** ICR 2–50、ISF 0.5–10，早餐碳水系数可不填、范围同 ICR；合法返回 null，否则返回点名字段与范围的提示 */
+export function checkParams(icr: number, isf: number, icrBreakfast?: number): string | null {
   if (!within(icr, BOUNDS.icr)) return `ICR 应在 ${range(BOUNDS.icr)} 之间`
+  if (icrBreakfast !== undefined && !within(icrBreakfast, BOUNDS.icr)) return `早餐碳水系数应在 ${range(BOUNDS.icr)} 之间`
   if (!within(isf, BOUNDS.isf)) return `ISF 应在 ${range(BOUNDS.isf)} 之间`
   return null
 }
