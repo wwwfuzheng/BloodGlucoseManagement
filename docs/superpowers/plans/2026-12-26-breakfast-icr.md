@@ -264,7 +264,7 @@ export function breakfastReport(a: { rows: ReviewRow[]; trials: TrialRecord[]; h
 | 偏高很多 | 10.9 | 3, 3.4, 2.6, 3, 3 | — | `tighten` 9.5，`limited: 'step'` |
 | 同上，只有 4 天 | 10.9 | 去掉最后一个 | — | `wait few` |
 | 同上，午晚餐只有 2 天 | 10.9 | 同「偏高很多」 | — | `wait peers` |
-| 三餐都高 1.2 | 10.9 | 1.2, 1, 1.4, 1.2, 1.2 | 午晚餐误差 1.2 | `keep close` |
+| 三餐都高 1.2 | 10.9 | 1.2, 1, 1.4, 1.2, 1.2 | 午晚餐误差 1.2 | `keep shared` |
 | 忽高忽低 | 10.9 | 4, −3, 3, −2, 1 | — | `keep close` |
 | 接近总上限 | 9.9 | 同「偏高很多」 | — | `tighten` 9.3，`limited: 'total'` |
 | 已到总上限 | 9.3 | 同「偏高很多」 | — | `keep atLimit` |
@@ -293,6 +293,14 @@ cur = icrBreakfast ?? icr；up1 = 向上取一位小数
    核对不过就每次加 0.1，加到 v > cur × 0.95 → wait risk
 核对：每条实测 value − isf × carbs × (1/v − 1/cur) × acted ≥ safeLow
 ```
+
+**实现时的改动**（原因见设计第 4 节「写代码时补的三条」，和上面的步骤冲突时以这里为准）：
+
+- `replays` 每条多一个 `icr`（那次试算用的早餐系数），多打的量按 `max(0, 1/v − 1/icr)` 算。回头核对看近 14 天所有版本的早餐，不只现用版本，所以 `breakfastReport` 多一个参数 `versions`。
+- `BreakfastInput` 多一个 `lowRatios`：近 60 天早餐后低血糖过的那几次当时用的系数（`icrBreakfast ?? icr`）。`start` 和 `tighten` 的值必须比它们都大。
+- 没设早餐系数、满 3 天时，起点取 `max(up1(icr / 1.15), up1(isf / (isf/icr + m)))`，大于 `icr × 0.95` 就是 `keep`。
+- 第 3 步改用没扣 `shared` 的平均值和标准误差。
+- `keep` 多一个原因 `shared`：不扣三餐共有的部分就会建议改、扣掉后不用改。
 
 - [ ] **Step 4:** 重跑，预期通过。再加一个固定种子的随机测试（2000 组）：`tighten` 和 `start` 的值不小于 `icr / 1.35` 和 `cur / 1.15`，并通过核对。
 - [ ] **Step 5: 写样本和长效规则的失败测试**
