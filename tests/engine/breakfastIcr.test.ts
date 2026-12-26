@@ -195,9 +195,10 @@ describe('哪些系数最近一次用的时候打多了', () => {
   /** 12 月 day 日 8:00 的早餐 */
   const on = (day: number, error: number, icr = 10.9, carbs = 45, hour = 8) => {
     const time = new Date(2026, 11, day, hour).getTime()
-    return { icr, time, date: localDateKey(time), carbs, absorbed: 1, error }
+    return { icr, time, date: localDateKey(time), carbs, absorbed: 1, error, setup: 'a' }
   }
   const run = (from: number, errs: number[], icr = 10.9) => errs.map((e, i) => on(from + i, e, icr))
+  const inSetup = (setup: string, rows: ReturnType<typeof on>[]) => rows.map(b => ({ ...b, setup }))
 
   it('最近满 3 天的平均低于当时的预计', () => {
     expect(tooStrongRatios([])).toEqual([])
@@ -232,6 +233,21 @@ describe('哪些系数最近一次用的时候打多了', () => {
   })
   it('各个系数分开看，不互相抵消', () => {
     expect(tooStrongRatios([...run(1, [-1, -1, -1]), ...run(4, [3, 3, 3], 12.5), ...run(7, [-1, -1], 9)])).toEqual([10.9])
+  })
+  it('同一个系数，设置不同的几次夹在中间，不会把偏低抵消掉', () => {
+    const lows = [18, 20, 24].map(day => on(day, -1.5)), highs = [19, 21, 22, 23, 25].map(day => on(day, 3))
+    expect(tooStrongRatios([...lows, ...highs])).toEqual([])
+    expect(tooStrongRatios([...lows, ...inSetup('b', highs)])).toEqual([10.9])
+  })
+  it('每种设置各看自己最后一次为止的 14 天', () => {
+    const later = inSetup('b', run(20, [3, 3, 3]))
+    expect(tooStrongRatios([...run(1, [-1, -1, -1]), ...later])).toEqual([10.9])
+    expect(tooStrongRatios([on(1, -3), on(14, 1), on(15, 1), ...later])).toEqual([])
+  })
+  it('单独一种设置不满 3 天，合起来满了也算；不同系数的不合在一起', () => {
+    expect(tooStrongRatios([...run(1, [-1, -1]), ...inSetup('b', [on(3, -1)])])).toEqual([10.9])
+    expect(tooStrongRatios([...run(1, [-1, -1]), ...inSetup('b', [on(3, 3)])])).toEqual([])
+    expect(tooStrongRatios([...run(1, [-1, -1]), ...run(3, [-1, -1], 12.5)])).toEqual([])
   })
   it('按每克碳水平均：吃得少那次低得多，算得更重', () => {
     expect(tooStrongRatios([on(1, -1.2, 10.9, 30), on(2, 0.9, 10.9, 55), on(3, 0.8, 10.9, 55)])).toEqual([10.9])

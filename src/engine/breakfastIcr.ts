@@ -51,8 +51,18 @@ const distinctDays = (rows: { date: string }[]): number => new Set(rows.map(r =>
 /** 每克碳水比预计多升了多少（多为正） */
 const perGram = (b: BreakfastSample): number => b.error / (b.carbs * b.absorbed)
 
-/** 用过的早餐。icr 是那次真正用的系数，time 是试算的时刻 */
-export interface PastBreakfast extends BreakfastSample { icr: number; time: EpochMs }
+/** 用过的早餐。icr 是那次真正用的系数，time 是试算的时刻，setup 是当时的设置（一样的才会放在一起推算） */
+export interface PastBreakfast extends BreakfastSample { icr: number; time: EpochMs; setup: string }
+
+function groupBy<T, K>(rows: T[], keyOf: (row: T) => K): Map<K, T[]> {
+  const groups = new Map<K, T[]>()
+  for (const row of rows) {
+    const key = keyOf(row), group = groups.get(key)
+    if (group) group.push(row)
+    else groups.set(key, [row])
+  }
+  return groups
+}
 
 /** 最后一次为止的 14 个本地日（含），新的在前 */
 function lastDaysOfUse(group: PastBreakfast[]): PastBreakfast[] {
@@ -77,9 +87,12 @@ function endedTooStrong(group: PastBreakfast[]): boolean {
 /**
  * 最近一次用时打多了的系数。建议「少打」或「不用多打」时依据的，总是那个系数最近的一段记录，
  * 所以从最后一次往前的每一段都要看；不能用总平均，早先的偏高会把最近的偏低抵消掉。
+ * 那些建议只用设置相同的记录，所以每种设置还要单独看一遍，免得夹在中间的其他记录把偏低抵消掉。
  */
 export function tooStrongRatios(past: PastBreakfast[]): number[] {
-  return [...new Set(past.map(b => b.icr))].filter(icr => endedTooStrong(past.filter(b => b.icr === icr)))
+  return [...groupBy(past, b => b.icr)]
+    .filter(([, rows]) => [rows, ...groupBy(rows, b => b.setup).values()].some(endedTooStrong))
+    .map(([icr]) => icr)
 }
 
 /** 三餐都偏高的部分，不算早餐的。午晚餐不满 3 天时当作没有；偏低时不反过来加给早餐 */

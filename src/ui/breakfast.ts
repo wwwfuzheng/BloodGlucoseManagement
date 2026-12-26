@@ -138,12 +138,17 @@ function sortBreakfasts(rows: ReviewRow[], compared: Map<string, Compared>, prof
   return { total: once.size, usable, reasons }
 }
 
+/** 试算当时的系数版本、针型、设置和核对时间，都用存下的值。mealSample 按这几样挑记录，要一致 */
+const setupOf = ({ paramVersionId, form, context, review, createdAt }: TrialRecord): string =>
+  JSON.stringify([paramVersionId, form.insulinId, context?.contextKey, review!.dueAt - createdAt])
+
 /** 近 60 天能比较的早餐。每次只和自己当时的预测比，不看现在的版本和设置，免得换个版本就忘了打多过 */
 function pastBreakfasts(a: ReportInput, usedIcr: (t: TrialRecord) => number): PastBreakfast[] {
   const rows = reviewedIn(a, BREAKFAST_RULES.pastDays).filter(r => isBreakfast(r.trial))
   return [...comparable(rows, row => reviewedMeal(row, a.now)).values()].flatMap(found => {
     const breakfast = breakfastSample(found)
-    return breakfast ? [{ ...breakfast, icr: usedIcr(found.trial), time: found.trial.createdAt }] : []
+    if (!breakfast) return []
+    return [{ ...breakfast, icr: usedIcr(found.trial), time: found.trial.createdAt, setup: setupOf(found.trial) }]
   })
 }
 

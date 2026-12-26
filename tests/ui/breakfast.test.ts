@@ -416,6 +416,16 @@ describe('最近一次用时打多了的系数，换了版本或设置也不再�
     expect(after(log, { isf: 2.4 }, {}, v)).toEqual(FEW)
     expect(report(log, { params: unset, versions: [v], profile: { ...profile, weightKg: 60 } }).advice).toEqual(FEW)
   })
+  it.each<[string, MealOptions]>([
+    ['另一种短效', { insulinId: 'lispro' }], ['4 小时后才核对', { minutes: 240 }],
+    ['别的设置', { key: 'other' }], ['系数一样的另一版', { versionId: 'other' }],
+  ])('偏高的几次是%s，不会把 10.9 的偏低抵消掉', (_, other) => {
+    const log = days(days(empty(), [18, 20, 24], -1.5), [19, 21, 22, 23, 25], 3, other)
+    const versions = [v109, version('other', { icrBreakfast: 10.9 }), version('next')]
+    expect(report(log, { versions }).advice).toMatchObject({ kind: 'loosen', value: 12.5 })
+    expect(after(log, {}, { versions })).toEqual(FEW)
+    expect(after(log, {}, { versions, now: at(24 + 60, 21) })).toMatchObject(STARTS)
+  })
   it('也不看现在的核对时间和针型', () => {
     const log = days(empty(), [20, 21, 22], -1.4)
     for (const change of [{ reviewDelayMin: 120 }, { bolusInsulinId: 'lispro' as const }]) {
@@ -475,9 +485,11 @@ describe('随机记录：照建议改了以后，同样的记录不会又推荐�
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296
     }
   }
-  it('2000 组', () => {
+  /** mixed 是夹进来的早餐占多少：换了针型、核对时间或设置，而且明显偏高 */
+  it.each([['设置一直没变', 0], ['夹着别的设置', 0.25]])('2000 组，%s', (_, mixed) => {
     const next = seeded(20261226)
     const between = (from: number, to: number) => from + (to - from) * next()
+    const OTHERS: MealOptions[] = [{ insulinId: 'lispro' }, { minutes: 240 }, { key: 'other' }]
     const seen = { 改回全天: 0, 改大一点: 0, 没设不用改: 0, 设了不用改: 0, 新建议: 0 }
     for (let i = 0; i < 2000; i++) {
       const icrBreakfast = next() < 0.4 ? undefined : Math.round(between(9.5, 12.4) * 10) / 10
@@ -489,7 +501,8 @@ describe('随机记录：照建议改了以后，同样的记录不会又推荐�
       for (let day = -33; day <= 26; day++) {
         if (next() < 0.12) level = between(-1.5, 2)
         const versionId = day < switched ? 'older' : 'v', carbs = Math.round(between(20, 70))
-        if (next() < 0.6) eat(log, at(day), { error: level + between(-0.8, 0.8), versionId, carbs })
+        const other = next() < mixed ? OTHERS[Math.floor(between(0, OTHERS.length))] : undefined
+        if (next() < 0.6) eat(log, at(day), { error: (other ? 2 : level) + between(-0.8, 0.8), versionId, carbs, ...other })
         if (next() < 0.3) eat(log, at(day, 18), { error: between(-0.5, 1), versionId })
       }
       const rows = rowsOf(log)
