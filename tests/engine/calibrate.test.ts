@@ -324,6 +324,51 @@ describe('calibrate', () => {
     expect(run(tests, { current: { icr: 12.5, isf: 1.9 }, versions: saved }).proposal)
       .toEqual({ icr: 12.5, isf: 1.9, limited: ['isf'], changed: false })
   })
+  describe('测试中途把系数调大过', () => {
+    // 4 天前先做一次测试，3 天前调大，之后接着测
+    const before = (t: CalibTest): CalibTest => ({ ...t, startedAt: NOW - 4 * DAY, dueAt: NOW - 4 * DAY + 5 * HOUR })
+    const raised = (icr: number, isf: number) => ({ createdAt: NOW - 3 * DAY, icr, isf })
+    const first = (icr: number, isf: number) => ({ createdAt: NOW - 30 * DAY, icr, isf })
+
+    it('碳水系数：先做的是单独纠正，也不能一次改小超过 25%', () => {
+      const r = run([basalTest(), before(corrTest(8)), mealTest(13.6), mealTest(13.6)],
+        { current: { icr: 13, isf: 2.5 }, versions: [raised(13, 2.5), first(10, 2.5)] })
+      expect(r.icr.value).toBeCloseTo(8, 1)
+      expect(r.proposal).toEqual({ icr: 9.8, isf: 2.5, limited: ['icr'], changed: true })
+    })
+    it('敏感系数也一样', () => {
+      const r = run([basalTest(), before(corrTest(10.5)), corrTest(10.5)],
+        { current: { icr: 12.5, isf: 3 }, versions: [raised(12.5, 3), first(12.5, 2)] })
+      expect(r.isf.value).toBeCloseTo(1.25)
+      expect(r.proposal).toEqual({ icr: 12.5, isf: 2.3, limited: ['isf'], changed: true })
+    })
+    it('改小过一次后，同一批测试不能再改小', () => {
+      const r = run([basalTest(), before(mealTest(13.6)), mealTest(13.6)], {
+        current: { icr: 9.8, isf: 2.5 },
+        versions: [{ createdAt: NOW - HOUR, icr: 9.8, isf: 2.5 }, raised(13, 2.5), first(10, 2.5)],
+      })
+      expect(r.proposal).toEqual({ icr: 9.8, isf: 2.5, limited: ['icr'], changed: false })
+    })
+    it('偏低中止后调大的，不能往回改小', () => {
+      const low = before(mealTest(0, { status: 'void', voidReason: 'low', endBg: undefined }))
+      const r = run([basalTest(), low, mealTest(10), mealTest(10)],
+        { current: { icr: 13, isf: 2.5 }, versions: [raised(13, 2.5), first(10, 2.5)] })
+      expect(r.icr.value).toBeLessThan(13)
+      expect(r.proposal).toEqual({ icr: 13, isf: 2.5, limited: ['icr'], changed: false })
+    })
+    it('调大后又改回来的，只是不再改小，不会建议比现在还大的数', () => {
+      const r = run([basalTest(), before(mealTest(9)), mealTest(9)], {
+        current: params, versions: [{ createdAt: NOW - 2.5 * DAY, ...params }, raised(20, 2.5), first(12.5, 2.5)],
+      })
+      expect(r.icr.value).toBeCloseTo(11.4, 1)
+      expect(r.proposal).toEqual({ icr: 12.5, isf: 2.5, limited: ['icr'], changed: false })
+    })
+    it('测试开始前就调大的不算', () => {
+      const r = run([basalTest(), mealTest(13.6), mealTest(13.6)],
+        { current: { icr: 10, isf: 2.5 }, versions: [{ createdAt: NOW - 3 * DAY, icr: 10, isf: 2.5 }, first(13, 2.5)] })
+      expect(r.proposal).toMatchObject({ icr: 8, limited: [] })
+    })
+  })
   it('a test aborted for a low never leads to a smaller coefficient for that step', () => {
     const low = (kind: 'meal' | 'correction') => mealTest(0, { kind, status: 'void', voidReason: 'low', endBg: undefined })
     expect(run([basalTest(), low('meal'), mealTest(9.5), mealTest(9.5)]).proposal).toMatchObject({ icr: 12.5, limited: ['icr'], changed: false })
@@ -422,10 +467,11 @@ describe('calibrate', () => {
         expect(r.icr.value).toBeCloseTo(7.6, 1)
         expect(r.proposal).toMatchObject({ icr: 9.8, limited: ['icr'] })
       })
-      it('没设早餐系数时和以前一样，以最早那次测试时的版本为准', () => {
+      it('没设早餐系数时，早餐测试后调大过的，按调大后的算', () => {
         const r = run([basalTest(), morning(13.6, 4), lunch(13.6, 2), lunch(13.6, 1)],
           { current: { icr: 13, isf: 2.5 }, versions: [version(changedAt, 13), version(NOW - 30 * DAY, 10)] })
-        expect(r.proposal).toMatchObject({ icr: 8, limited: [] })
+        expect(r.icr.value).toBeCloseTo(8, 1)
+        expect(r.proposal).toMatchObject({ icr: 9.8, limited: ['icr'] })
       })
     })
     it('早餐时偏低中止的定量餐仍算警告', () => {

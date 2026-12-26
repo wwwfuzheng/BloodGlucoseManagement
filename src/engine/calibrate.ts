@@ -247,7 +247,8 @@ export interface CalibResult {
 /**
  * 汇总测试结果并给出建议的系数（只是建议，由使用者确认后才保存）。
  * 系数变小 = 多打胰岛素：一次最多小 25%，那一步偏低过就不许变小；变大不限。
- * 幅度以这批测试开始前生效的系数为准（versions 新→旧），同一批测试反复保存不会越改越小。
+ * 幅度以这批测试开始前生效的系数为准（versions 新→旧），同一批测试反复保存不会越改越小；
+ * 之后调大过的，按调大后的算，不然会一次改小超过 25%。
  * 设了早餐系数时，icr 另看早餐定量餐以外的第一次测试开始前的版本，两者取较大的：早餐测试不能放宽下限。
  */
 export function calibrate(a: {
@@ -278,15 +279,20 @@ export function calibrate(a: {
   const low = (kind: CalibKind) => recent.some(t => t.kind === kind && t.status === 'void' && t.voidReason === 'low')
   const inForce = (first: CalibTest | undefined) =>
     a.versions.find(v => first !== undefined && v.createdAt <= first.startedAt) ?? a.current
-  const before = inForce(recent.find(t => t.kind !== 'basal'))
+  const first = recent.find(t => t.kind !== 'basal')
+  const before = inForce(first)
   // 早餐时间的定量餐不论有没有做完都另看一次。只会把下限改高：
   // 这些测试也不能丢开，靠它们改小过的系数不能接着再改小一次
   const icrBefore = Math.max(before.icr, inForce(recent.find(t => t.kind !== 'basal' && !atBreakfast(t))).icr)
+  // 这批测试开始以后用过的最大的系数：中途调大过的，改小的幅度要按调大后的算
+  const since = [a.current, ...a.versions.filter(v => first !== undefined && v.createdAt > first.startedAt)]
   const limited: ('icr' | 'isf')[] = []
   const settle = (key: 'icr' | 'isf', s: CalibSummary, hadLow: boolean): number => {
     if (s.value === undefined) return a.current[key]
     const base = key === 'icr' ? icrBefore : before.isf
-    const floor = hadLow ? base : base * (1 - CALIB.maxTighten)
+    const keep = hadLow ? 1 : 1 - CALIB.maxTighten
+    // 调大后又改回来的，只挡住再改小，不把建议推到比现在还大
+    const floor = Math.max(base * keep, Math.min(Math.max(...since.map(v => v[key])) * keep, a.current[key]))
     const rounded = Math.round(s.value * 10) / 10
     if (s.value >= floor - EPS && rounded >= floor - EPS) return rounded
     limited.push(key)

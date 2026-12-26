@@ -48,7 +48,7 @@ engine/              纯 TS 计算引擎：无 Vue、无 IO、无 Date.now()，�
 - **timeline.ts** 给曲线页用：最近 24 小时里每条血糖记录都是一个锚点，从每个锚点用 `predict` 推到下一个锚点，再拿推算值和实际值比误差。窗口内最新的动态血糖仪（CGM）读数只在没有手记血糖或比最后一条手记更新时成为最后一个锚点，不参与手记血糖的误差统计。
 - **每一餐的碳水系数用 `mealIcr(meal, params)` 取**（params.ts）：吃饭时间在 04:00–10:59 的用 `icrBreakfast`，没设就用 `icr`；早餐时间的快糖（吸收不超过 60 分钟）和低血糖时记下的食物（餐记录上的 `forLow`，由 `logTreatment` 写入）取两个里较大的，免得高估补糖后的回升。从系数版本取 `Params` 用 `paramsOf`，不要手拼 `{ icr, isf }`，会丢掉早餐系数。
 - **breakfastIcr.ts** 是早餐系数的推荐规则（`adviseBreakfastIcr`，限制都在 `BREAKFAST_RULES`）。从复盘记录里挑样本、写卡片文案在 `src/ui/breakfast.ts`（`breakfastReport`、`breakfastText`）。保存走 `calibrate` store 的 `adoptBreakfast`，在事务里按最新记录重算，不一样就不存。
-- **calibrate.ts** 是专项校准（`/calibrate`）的计算：看长效稳不稳、测碳水系数、测敏感系数三种测试，算出系数的范围和建议值。测试剂量要先在两个系数都放大 1.5 倍的假设下通过 `predict` 的低血糖校验。系数往小改（多打胰岛素）一次最多 25%，幅度以这批测试开始前的版本为准。测的是全天系数：设了早餐系数时，早餐时间的定量餐不算进去，候选也沿用现在的早餐系数。
+- **calibrate.ts** 是专项校准（`/calibrate`）的计算：看长效稳不稳、测碳水系数、测敏感系数三种测试，算出系数的范围和建议值。测试剂量要先在两个系数都放大 1.5 倍的假设下通过 `predict` 的低血糖校验。系数往小改（多打胰岛素）一次最多 25%，幅度以这批测试开始前的版本为准，之后调大过的按调大后的算。测的是全天系数：设了早餐系数时，早餐时间的定量餐不算进去，候选也沿用现在的早餐系数。
 - 胰岛素目录在 insulins.ts，用户在设置里改的曲线参数通过 `resolveCatalog(overrides)` 叠加上去。判断一针是短效还是长效，一律看 `catalog[id].role`。
 
 ### 数据层（src/data）
