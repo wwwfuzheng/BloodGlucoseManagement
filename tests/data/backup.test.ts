@@ -57,6 +57,23 @@ describe('backup', () => {
     }
   })
 
+  it('低血糖时吃的标记：导出再导入不丢，没有标记的旧备份照样导入，不合法的整个拒绝', async () => {
+    const meal = { id: 'm', time: 1, items: [], totalCarbs: 15, absorptionMin: 120 }
+    const a = freshRepo(), b = freshRepo()
+    await a.saveMeal({ ...meal, forLow: true })
+    const file = await exportBackup(a, 1000)
+    expect(file.schemaVersion).toBe(5)
+    await importBackup(b, parseBackup(JSON.stringify(file)), 'replace')
+    expect(await b.listMeals(0, Infinity)).toStrictEqual([{ ...meal, forLow: true }])
+    const from = (row: object) => parseBackup(JSON.stringify({ app: 'bg-trial', schemaVersion: 4, exportedAt: 0, data: { ...emptyData, meals: [row] } }))
+    await importBackup(b, from(meal), 'replace')
+    expect(await b.listMeals(0, Infinity)).toStrictEqual([meal])
+    for (const forLow of ['yes', 1, null, false]) {
+      await expect(importBackup(b, from({ ...meal, id: 'bad', forLow }), 'replace'), String(forLow)).rejects.toThrow('备份内容有误，未导入任何数据')
+    }
+    expect((await b.listMeals(0, Infinity)).map(m => m.id)).toEqual(['m'])
+  })
+
   it('rejects garbage and newer schema without touching data', async () => {
     const repo = freshRepo()
     await repo.saveDose(dose('keep'))

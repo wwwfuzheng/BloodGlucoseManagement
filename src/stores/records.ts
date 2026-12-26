@@ -52,7 +52,7 @@ export const useRecordsStore = defineStore('records', {
   getters: {
     history: (s): { doses: DoseEvent[]; meals: MealEvent[]; exercises: ExerciseEvent[] } => ({
       doses: s.doses.map(d => ({ time: d.time, insulinId: d.insulinId, units: d.units })),
-      meals: s.meals.map(m => ({ time: m.time, carbs: m.totalCarbs, absorptionMin: m.absorptionMin })),
+      meals: s.meals.map(m => ({ time: m.time, carbs: m.totalCarbs, absorptionMin: m.absorptionMin, forLow: m.forLow })),
       exercises: s.exercises.map(e => ({ time: e.time, kind: e.kind, durationMin: e.durationMin })),
     }),
   },
@@ -164,13 +164,13 @@ export const useRecordsStore = defineStore('records', {
       return result
     },
     /**
-     * 低血糖时记下吃了什么，同时记下当前血糖：两条在一个事务里保存（要么都存下、要么都不存），
+     * 低血糖时记下吃了什么（带上 forLow 标记），同时记下当前血糖：两条在一个事务里保存（要么都存下、要么都不存），
      * 存下后先放进本地历史，再尽量刷新；刷新失败不抛错，避免重试时重复记一餐。
      */
     async logTreatment(meal: Omit<MealRecord, 'id'>, bg: Omit<BgReading, 'id'>, now: EpochMs) {
       assertMeal(meal, now)
       assertBg(bg, now)
-      const m: MealRecord = { ...plain(meal), id: newId() }
+      const m: MealRecord = { ...plain(meal), id: newId(), forLow: true }
       const b: BgReading = { ...plain(bg), id: newId() }
       const repo = useRepository()
       await repo.transaction(async () => {

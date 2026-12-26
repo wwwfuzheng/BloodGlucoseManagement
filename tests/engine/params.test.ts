@@ -57,6 +57,18 @@ describe('breakfast carb ratio', () => {
     expect(mealIcr({ time: at(12), absorptionMin: 60 }, { ...p, icrBreakfast: 15 })).toBe(12)
     expect(usesBreakfastIcr({ time: at(8), absorptionMin: 60 }, p)).toBe(false)
   })
+  it('food taken for a low takes the larger ratio, however slowly it absorbs', () => {
+    const honey = { time: at(8), absorptionMin: 120, forLow: true as const }
+    expect(mealIcr(honey, p)).toBe(12)
+    expect(mealIcr({ ...honey, absorptionMin: 180 }, p)).toBe(12)
+    expect(mealIcr(honey, { ...p, icrBreakfast: 15 })).toBe(15)
+    expect(mealIcr({ ...honey, time: at(12) }, { ...p, icrBreakfast: 15 })).toBe(12)
+    expect(mealIcr(honey, { ...p, icrBreakfast: undefined })).toBe(12)
+    expect(usesBreakfastIcr(honey, p)).toBe(false)
+  })
+  it('porridge (120 min) without the flag is still a breakfast', () => {
+    expect(mealIcr({ time: at(8), absorptionMin: 120 }, p)).toBe(9)
+  })
   it('paramsOf keeps only the coefficients and always has the breakfast key', () => {
     expect(paramsOf({ ...p, id: 'x' } as typeof p)).toStrictEqual(p)
     expect(paramsOf({ icr: 12, isf: 2.5 })).toStrictEqual({ icr: 12, isf: 2.5, icrBreakfast: undefined })

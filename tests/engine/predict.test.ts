@@ -83,6 +83,17 @@ describe('predict breakfast carb ratio', () => {
     expect(eventual({ now: at(8), mealAt: at(8) })).toBeCloseTo(20.5, 1)
     expect(eventual({ now: at(12), mealAt: at(12) })).toBeCloseTo(17.4, 1)
   })
+  it('food taken for a low never overstates the recovery', () => {
+    const recovery = (icrBreakfast: number | undefined, meal: object) => predict({
+      ...base, now: at(7, 30), bg: 3.7, params: { icr: 12.5, isf: 2.5, icrBreakfast },
+      doses: [{ time: at(6, 30), insulinId: 'aspart', units: 1 }],
+      meals: [{ time: at(7, 30), carbs: 15, absorptionMin: 120, ...meal }],
+    }).eventual
+    expect(recovery(9, {})).toBeCloseTo(6, 1)
+    expect(recovery(undefined, {})).toBeCloseTo(4.8, 1)
+    expect(recovery(9, { forLow: true })).toBe(recovery(undefined, {}))
+    expect(recovery(undefined, { forLow: true })).toBe(recovery(undefined, {}))
+  })
   it('goes by the eating time, not the time of the trial', () => {
     expect(eventual({ now: at(10, 50), mealAt: at(11, 5) })).toBeCloseTo(17.4, 1)
   })

@@ -29,7 +29,8 @@ export interface DoseRecord extends DoseEvent { id: string; role: 'bolus' | 'bas
 export interface ExerciseRecord extends ExerciseEvent { id: string; source: 'trial' | 'manual'; note?: string }
 /** grams：按克重填的食物，用户填的克数；portions 始终是换算好的份数 */
 export interface MealItem { foodId?: string; name: string; portions: number; carbs: number; grams?: number }
-export interface MealRecord { id: string; time: EpochMs; items: MealItem[]; totalCarbs: number; absorptionMin: number; note?: string }
+/** forLow：在「记一下吃了什么」里记的，低血糖时吃的 */
+export interface MealRecord { id: string; time: EpochMs; items: MealItem[]; totalCarbs: number; absorptionMin: number; note?: string; forLow?: true }
 export interface BgReading { id: string; time: EpochMs; value: number; trend?: Trend; source: 'trial' | 'review' | 'manual' }
 export interface TrialRecord {
   id: string; createdAt: EpochMs; form: TrialForm; paramVersionId: string; targets: Targets

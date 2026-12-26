@@ -960,6 +960,14 @@ describe('TrialPage', () => {
       expect(bgs).toHaveLength(1)
       expect(bgs[0]).toMatchObject({ value: 3.4, source: 'manual' })
     })
+    it('honey in the low sheet absorbs over 120 minutes, so it is marked as taken for a low', async () => {
+      const { wrapper } = await setup()
+      await openSheet(wrapper)
+      await wrapper.findAll('button.match').find(b => b.text().includes('蜂蜜'))!.trigger('click')
+      await exact(wrapper, '记录')!.trigger('click')
+      await vi.waitFor(async () => expect(await useRepository().listMeals(0, NOW + 1e9)).toHaveLength(1), { timeout: 5000 })
+      expect((await useRepository().listMeals(0, NOW + 1e9))[0]).toMatchObject({ absorptionMin: 120, forLow: true })
+    })
     it('grams in the low sheet are saved as 60-minute absorption', async () => {
       const { wrapper } = await setup()
       await openSheet(wrapper)

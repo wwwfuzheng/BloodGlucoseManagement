@@ -85,6 +85,15 @@ describe('CurvePage', () => {
       wrapper.unmount()
     }
   })
+  it('低血糖时记下的食物不按早餐系数推算', async () => {
+    const at = new Date(2026, 0, 5, 8, 0).getTime()
+    const { wrapper } = await setup({ beforeMount: async () => {
+      await useProfileStore().setParams({ icr: 12.5, isf: 2.5, icrBreakfast: 9 }, NOW - DAY)
+      await saveBg(at, 3.7)
+      await useRepository().saveMeal({ id: newId(), time: at, items: [], totalCarbs: 15, absorptionMin: 120, forLow: true })
+    } })
+    expect(wrapper.find('.est-value').text()).toBe('现在估计约 6.7') // 按 9 算是 7.9
+  })
   it('the "since" text advances with the minute timer', async () => {
     const { wrapper } = await setup({ beforeMount: () => saveBg(NOW - 130 * MIN, 7.5) })
     vi.advanceTimersByTime(60_000); vi.setSystemTime(NOW + 60_000); await flushPromises()

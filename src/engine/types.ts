@@ -11,7 +11,8 @@ export interface InsulinDef {
 }
 export type InsulinCatalog = Record<InsulinId, InsulinDef>
 export interface DoseEvent { time: EpochMs; insulinId: InsulinId; units: number }
-export interface MealEvent { time: EpochMs; carbs: number; absorptionMin: number }
+/** forLow：低血糖时为了升血糖吃的，见 mealIcr */
+export interface MealEvent { time: EpochMs; carbs: number; absorptionMin: number; forLow?: true }
 export type Trend = 'upFast' | 'up' | 'flat' | 'down' | 'downFast'
 /** icrBreakfast：早餐单独的碳水系数，没设时早餐也用 icr。必填键，漏传会让类型检查报错 */
 export interface Params { icr: number; isf: number; icrBreakfast: number | undefined }

@@ -463,6 +463,23 @@ describe('RecordsPage eat form', () => {
     expect(m.absorptionMin).toBe(120)
   })
 
+  it.each([['食物', { foodId: 'honey', name: '蜂蜜', portions: 1, carbs: 15.1 }], ['克数', { name: '手动记录', portions: 1, carbs: 15.1 }]])(
+    '低血糖时记下的%s改过以后，还是算低血糖时吃的', async (how, item) => {
+      const pinia = await setup()
+      const repo = useRepository()
+      await repo.saveMeal({ id: 'm1', time: at(5, 8, 10), items: [item], totalCarbs: 15.1, absorptionMin: 120, forLow: true })
+      const w = await mountPage(pinia)
+      await w.find('.occ-item, .record-row').trigger('click')
+      if (how === '食物') {
+        await w.find('.record-form input[type="search"]').setValue('可乐')
+        await w.findAll('button.match').find(b => b.text().includes('可乐'))!.trigger('click')
+      } else await w.find('.f-carbs').setValue('20')
+      await btn(w, '保存')!.trigger('click')
+      const saved = async () => (await repo.listMeals(0, NOW + 1e9))[0]!
+      await vi.waitFor(async () => expect((await saved()).totalCarbs).toBe(how === '食物' ? 50.4 : 20), { timeout: 5000 })
+      expect((await saved()).forLow).toBe(true)
+    })
+
   it('editing a meal of known foods opens in food mode', async () => {
     const pinia = await setup()
     await useRepository().saveMeal({ id: 'm1', time: at(5, 8, 10), items: [{ foodId: 'cola', name: '可乐', portions: 1, carbs: 35.3 }], totalCarbs: 35.3, absorptionMin: 60 })

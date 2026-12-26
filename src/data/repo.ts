@@ -78,7 +78,7 @@ const isMealItem = (x: unknown) =>
   && (x.grams === undefined || (isNum(x.grams) && (x.grams as number) >= 0))
 const isMealRecord = (x: unknown): x is MealRecord =>
   isObj(x) && isStr(x.id) && isNum(x.time) && Array.isArray(x.items) && x.items.every(isMealItem)
-  && isNum(x.totalCarbs) && isNum(x.absorptionMin)
+  && isNum(x.totalCarbs) && isNum(x.absorptionMin) && isOneOf(x.forLow, [undefined, true])
 const isBgReading = (x: unknown): x is BgReading =>
   isObj(x) && isStr(x.id) && isNum(x.time) && isNum(x.value) && isOneOf(x.source, ['trial', 'review', 'manual'])
   && (x.trend === undefined || isTrend(x.trend))

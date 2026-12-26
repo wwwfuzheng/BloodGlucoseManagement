@@ -269,6 +269,24 @@ describe('trial store', () => {
       expect(trial.context!.params.icrBreakfast).toBe(9)
     })
 
+    it('低血糖时记下的食物不按早餐系数算，预测和没设早餐系数时一样', async () => {
+      const eventual = () => {
+        trial.resetForm(at)
+        trial.form = { ...trial.form, bg: 5, units: 0 }
+        if (trial.result.status !== 'ok') throw new Error('expected ok')
+        return trial.result.prediction.eventual
+      }
+      const honey = { time: at - 10 * MIN, items: [{ name: '蜂蜜', portions: 1, carbs: 15 }], totalCarbs: 15, absorptionMin: 120 }
+      const profile = useProfileStore()
+      await profile.setParams({ icr: 12.5, isf: 2.5, icrBreakfast: undefined }, at - HOUR)
+      await records.logTreatment(honey, { time: at - 10 * MIN, value: 3.7, source: 'manual' }, at)
+      const without = eventual()
+      await profile.setParams({ icr: 12.5, isf: 2.5, icrBreakfast: 9 }, at - HOUR + 1)
+      expect(eventual()).toBe(without)
+      await records.updateMeal({ ...records.meals[0]!, forLow: undefined }, at) // 平常的早餐照旧按早餐系数
+      expect(eventual()).toBeGreaterThan(without + 0.5)
+    })
+
     it('确认前早餐系数在别处改过，不写任何记录', async () => {
       const profile = await breakfast()
       expect(trial.result.status).toBe('ok')

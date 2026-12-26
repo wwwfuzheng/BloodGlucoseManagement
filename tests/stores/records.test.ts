@@ -195,6 +195,19 @@ describe('records store', () => {
       expect(records.bg).toHaveLength(1)
     })
 
+    it('marks the meal as taken for a low, through the history, a reload and an edit; other meals are not marked', async () => {
+      await records.logTreatment(meal, bg, NOW)
+      await records.addMeal({ ...meal, time: NOW - 2 * HOUR }, NOW)
+      const marks = () => records.history.meals.map(m => m.forLow)
+      expect(marks()).toEqual([undefined, true])
+      const { id: _, ...saved } = records.meals[1]!
+      expect(saved).toEqual({ ...meal, forLow: true })
+      await records.loadRecent(NOW)
+      expect(marks()).toEqual([undefined, true])
+      await records.updateMeal({ ...records.meals[1]!, totalCarbs: 20 }, NOW)
+      expect(records.history.meals[1]).toMatchObject({ carbs: 20, forLow: true })
+    })
+
     it('a reload failure after saving does not throw, so the sheet is not retried into a duplicate meal', async () => {
       vi.spyOn(records, 'loadRecent').mockRejectedValueOnce(new Error('reload'))
       await expect(records.logTreatment(meal, bg, NOW)).resolves.toBeUndefined()

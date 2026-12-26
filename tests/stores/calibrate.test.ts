@@ -267,6 +267,26 @@ describe('calibrate store', () => {
     expect(t.shadow!.prediction).toEqual(comparison.prediction.points)
   })
 
+  it('候选对照也不按早餐系数算低血糖时记下的食物', async () => {
+    const shadow = async (forLow: boolean) => {
+      const { calib, profile, repo } = await withProposal()
+      await profile.setParams({ icr: 12.5, isf: 2.5, icrBreakfast: 9 }, NOW - 10 * DAY)
+      await calib.load(NOW)
+      await calib.observe(NOW)
+      const trial = useTrialStore(), records = useRecordsStore()
+      const later = NOW + 20 * DAY - 4 * HOUR // 08:00
+      const honey = { time: later - 10 * MIN, items: [{ name: '蜂蜜', portions: 1, carbs: 15 }], totalCarbs: 15, absorptionMin: 120 }
+      if (forLow) await records.logTreatment(honey, { time: honey.time, value: 3.7, source: 'manual' }, later)
+      else await records.addMeal(honey, later)
+      trial.resetForm(later)
+      trial.form = { ...trial.form, bg: 8, units: 4, carbs: 45 }
+      return (await repo.getTrial((await trial.confirm(later))!))!.shadow!.prediction.at(-1)!.bg
+    }
+    // 候选的敏感系数是 1.9：10 分钟里吸收了约 1%，剩下的按 12.5 而不是 9 算
+    const left = 15 * (1 - 2 * (10 / 120) ** 2)
+    expect(await shadow(false) - await shadow(true)).toBeCloseTo(left * 1.9 * (1 / 9 - 1 / 12.5), 6)
+  })
+
   it('选测试剂量时带上早餐系数', async () => {
     const { calib, profile } = await setup()
     const morning = NOW - 4 * HOUR // 08:00
