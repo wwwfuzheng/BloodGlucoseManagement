@@ -7,7 +7,7 @@ import type { ReviewWindow } from './reviewInsights'
 export const DEVIATION_LIMIT = 2 + 1e-12
 
 /** 含今天。上期是紧挨着本期的前 N 个本地日。 */
-export function reviewDates(now: number, days: ReviewWindow) {
+export function reviewDates(now: number, days: number) {
   const first = new Date(now)
   first.setHours(0, 0, 0, 0)
   const start = first.setDate(first.getDate() - days + 1)

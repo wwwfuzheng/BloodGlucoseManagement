@@ -4,11 +4,12 @@ import type { Params } from './types'
  * 早餐系数推荐规则的限制。
  * days：看近几天；minDays / minDaysLoosen：改小 / 改大要有几天早餐；minPeerDays：改小时要有几天午餐或晚餐作比较；
  * minChange：差别不到这么多就不改；start：没有记录时的起点，比全天多打的倍数（研究里最小的一档）；
- * maxStep：一次最多多打的倍数；maxTotal：总共最多比全天多打的倍数；minAbsorbed：核对时至少吸收了多少才能比较。
+ * maxStep：一次最多多打的倍数；maxTotal：总共最多比全天多打的倍数；minAbsorbed：核对时至少吸收了多少才能比较；
+ * lowDays：早餐后出现过低血糖的系数，多少天内不再推荐。
  */
 export const BREAKFAST_RULES = {
   days: 14, minDays: 5, minDaysLoosen: 3, minPeerDays: 3, minChange: 0.05,
-  start: 1.15, maxStep: 1.15, maxTotal: 1.35, minAbsorbed: 0.9,
+  start: 1.15, maxStep: 1.15, maxTotal: 1.35, minAbsorbed: 0.9, lowDays: 60,
 } as const
 
 export interface BreakfastInput {
@@ -23,13 +24,15 @@ export interface BreakfastInput {
   recentLow: boolean
   /** 早餐后出现过低血糖的次数 */
   breakfastLows: number
+  /** 近 60 天里早餐后出现过低血糖的早餐系数（只算比当时的全天系数小的） */
+  lowRatios: number[]
 }
 
 export type BreakfastAdvice =
   | { kind: 'start' | 'loosen'; value: number; low: number; high: number }
   | { kind: 'tighten'; value: number; low: number; high: number; limited?: 'step' | 'total' | 'safety' }
   | { kind: 'reset'; value: number; lows: number }
-  | { kind: 'keep'; reason: 'notHigh' | 'close' | 'atLimit' }
+  | { kind: 'keep'; reason: 'notHigh' | 'close' | 'shared' | 'atLimit' }
   | { kind: 'wait'; reason: 'recentLow' | 'few' | 'peers' | 'risk' }
 
 /** 只用来抵消浮点误差 */
@@ -45,13 +48,24 @@ function sharedError(peers: BreakfastInput['peers']): number {
   return distinctDays(peers) >= BREAKFAST_RULES.minPeerDays ? Math.max(0, mean(peers.map(p => p.error))) : 0
 }
 
-/**
- * 按实测折算的早餐系数。每次早餐每克碳水多升了多少（多为正），加到现用的「每克升多少」上再换算回系数。
- * high 取平均值减一个标准误差，是打得较少的一头，也是推荐值；low 是另一头。
- */
-function estimate(a: BreakfastInput, cur: number): { diff: number; low: number; high: number } {
+/** 差别到了 5%，值得改小 */
+const worthCut = (v: number, cur: number): boolean => v <= cur * (1 - BREAKFAST_RULES.minChange) + EPS
+
+interface Estimate {
+  /** 每克碳水平均比预计多升了多少（多为正） */
+  diff: number
+  /** 平均值对应的系数 */
+  mid: number
+  /** 平均值减一个标准误差，是打得较少的一头；low 是另一头 */
+  high: number; low: number
+}
+
+/** own 只看早餐自己，用来判断打没打多；net 先扣掉三餐都高的部分，用来判断要不要多打 */
+interface Estimates { own: Estimate; net: Estimate }
+
+/** 按实测折算早餐系数：每克多升的部分加到现用的「每克升多少」上，再换算回系数。shared 是要先扣掉的三餐共有误差 */
+function estimate(a: BreakfastInput, cur: number, shared: number): Estimate {
   const { isf } = a.params
-  const shared = sharedError(a.peers)
   const perGram = a.breakfasts.map(b => (b.error - shared) / (b.carbs * b.absorbed))
   const diff = mean(perGram)
   const variance = perGram.reduce((sum, x) => sum + (x - diff) ** 2, 0) / (perGram.length - 1)
@@ -60,7 +74,7 @@ function estimate(a: BreakfastInput, cur: number): { diff: number; low: number; 
     const rise = isf / cur + extra
     return rise > 0 ? isf / rise : Infinity
   }
-  return { diff, low: round1(icrWith(diff + error)), high: up1(icrWith(diff - error)) }
+  return { diff, mid: up1(icrWith(diff)), high: up1(icrWith(diff - error)), low: round1(icrWith(diff + error)) }
 }
 
 /**
@@ -74,33 +88,40 @@ function passesLookBack(a: BreakfastInput, v: number): boolean {
   })
 }
 
-function loosen(cur: number, icr: number, est: { low: number; high: number }): BreakfastAdvice {
-  const value = Math.min(icr, est.high)
+/** 比全天小的建议都要通过：比出现过低血糖的系数大，也通过回头核对 */
+const isSafe = (a: BreakfastInput, v: number): boolean => a.lowRatios.every(r => v > r + EPS) && passesLookBack(a, v)
+
+/** 不值得改小时的说明。beforeShared 是没扣掉三餐共有误差时算出的系数：那时值得改，就说明是三餐都高 */
+const keepClose = (beforeShared: number, cur: number): BreakfastAdvice =>
+  ({ kind: 'keep', reason: worthCut(beforeShared, cur) ? 'shared' : 'close' })
+
+function loosen(cur: number, icr: number, own: Estimate): BreakfastAdvice {
+  const value = Math.min(icr, own.high)
   if (cur >= icr || value < cur * (1 + BREAKFAST_RULES.minChange) - EPS) return { kind: 'keep', reason: 'notHigh' }
-  return { kind: 'loosen', value, low: Math.min(est.low, value), high: value }
+  return { kind: 'loosen', value, low: Math.min(own.low, value), high: value }
 }
 
-/** 没有足够的记录时，按研究里最小的一档给起点 */
-function start(a: BreakfastInput): BreakfastAdvice {
+/** 自己的记录还不够时，按研究里最小的一档给起点。满 3 天早餐时，起点不能比他自己的平均还小 */
+function start(a: BreakfastInput, est?: Estimates): BreakfastAdvice {
   const { icr } = a.params
-  const value = up1(icr / BREAKFAST_RULES.start)
-  if (!passesLookBack(a, value)) return { kind: 'wait', reason: 'risk' }
+  const value = Math.max(up1(icr / BREAKFAST_RULES.start), est?.net.mid ?? 0)
+  if (est && !worthCut(value, icr)) return keepClose(est.own.mid, icr)
+  if (!isSafe(a, value)) return { kind: 'wait', reason: 'risk' }
   return { kind: 'start', value, low: round1(icr / BREAKFAST_RULES.maxTotal), high: value }
 }
 
-function tighten(a: BreakfastInput, cur: number, est: { low: number; high: number }): BreakfastAdvice {
-  const enough = (v: number) => v <= cur * (1 - BREAKFAST_RULES.minChange) + EPS
-  if (!enough(est.high)) return { kind: 'keep', reason: 'close' }
+function tighten(a: BreakfastInput, cur: number, { own, net }: Estimates): BreakfastAdvice {
+  if (!worthCut(net.high, cur)) return keepClose(own.high, cur)
   const step = up1(cur / BREAKFAST_RULES.maxStep), total = up1(a.params.icr / BREAKFAST_RULES.maxTotal)
-  let value = Math.max(est.high, step, total)
-  if (!enough(value)) return { kind: 'keep', reason: 'atLimit' }
-  let limited: 'step' | 'total' | 'safety' | undefined = value === est.high ? undefined : total >= step ? 'total' : 'step'
-  while (!passesLookBack(a, value)) {
+  let value = Math.max(net.high, step, total)
+  if (!worthCut(value, cur)) return { kind: 'keep', reason: 'atLimit' }
+  let limited: 'step' | 'total' | 'safety' | undefined = value === net.high ? undefined : total >= step ? 'total' : 'step'
+  while (!isSafe(a, value)) {
     value = round1(value + 0.1)
     limited = 'safety'
-    if (!enough(value)) return { kind: 'wait', reason: 'risk' }
+    if (!worthCut(value, cur)) return { kind: 'wait', reason: 'risk' }
   }
-  return { kind: 'tighten', value, low: est.low, high: est.high, ...(limited && { limited }) }
+  return { kind: 'tighten', value, low: net.low, high: net.high, ...(limited && { limited }) }
 }
 
 /**
@@ -113,12 +134,13 @@ export function adviseBreakfastIcr(a: BreakfastInput): BreakfastAdvice {
   if (a.breakfastLows > 0 && cur < icr) return { kind: 'reset', value: icr, lows: a.breakfastLows }
 
   const days = distinctDays(a.breakfasts)
-  const est = days >= BREAKFAST_RULES.minDaysLoosen ? estimate(a, cur) : undefined
-  if (est && est.diff < 0) return loosen(cur, icr, est)
+  const est: Estimates | undefined = days >= BREAKFAST_RULES.minDaysLoosen
+    ? { own: estimate(a, cur, 0), net: estimate(a, cur, sharedError(a.peers)) } : undefined
+  if (est && est.own.diff < 0) return loosen(cur, icr, est.own)
   if (a.recentLow) return { kind: 'wait', reason: 'recentLow' }
 
   const enoughPeers = distinctDays(a.peers) >= BREAKFAST_RULES.minPeerDays
   if (est && days >= BREAKFAST_RULES.minDays && enoughPeers) return tighten(a, cur, est)
-  if (icrBreakfast === undefined) return start(a)
+  if (icrBreakfast === undefined) return start(a, est)
   return { kind: 'wait', reason: days < BREAKFAST_RULES.minDays ? 'few' : 'peers' }
 }

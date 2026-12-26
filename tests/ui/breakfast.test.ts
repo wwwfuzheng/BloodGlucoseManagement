@@ -153,7 +153,7 @@ describe('用哪些早餐', () => {
 describe('午餐和晚餐作比较', () => {
   it('三餐都高时扣掉共有的部分，但写给人看的平均误差不扣', () => {
     const r = report(fiveHighBreakfasts([1.2, 1, 1.4, 1.2, 1.2], 1.2))
-    expect(r.advice).toEqual({ kind: 'keep', reason: 'close' })
+    expect(r.advice).toEqual({ kind: 'keep', reason: 'shared' })
     expect(r.meanError).toBeCloseTo(1.2)
   })
   it('要 3 个不同日期，同一天的午餐和晚餐只算一天', () => {
@@ -163,6 +163,14 @@ describe('午餐和晚餐作比较', () => {
     expect(report(log).advice).toEqual({ kind: 'wait', reason: 'peers' })
     eat(log, at(23, 13))
     expect(report(log).advice.kind).toBe('tighten')
+  })
+  it('打没打多只看早餐：早餐高 0.5、晚餐高 1.5 时不说偏低，早餐低时照样改大', () => {
+    const high = report(fiveHighBreakfasts([0.5, 0.4, 0.6, 0.5, 0.5], 1.5))
+    expect(high.advice).toEqual({ kind: 'keep', reason: 'close' })
+    expect(high.meanError).toBeCloseTo(0.5)
+    const low = report(fiveHighBreakfasts([-1, -0.6, -0.8], 1.5))
+    expect(low.advice).toEqual({ kind: 'loosen', value: 12, low: 11.7, high: 12 })
+    expect(low.meanError).toBeCloseTo(-0.8)
   })
   it('同一次实测只算一次，不会把共有的偏差算大', () => {
     const log = fiveHighBreakfasts([1.5, 1.5, 1.5, 1.5, 1.5])
@@ -240,6 +248,59 @@ describe('近期低血糖', () => {
       measure(log, lowAt, 3.5)
       expect(report(log).advice).toEqual({ kind: 'wait', reason: 'recentLow' })
     }
+  })
+})
+
+describe('早餐后出现过低血糖的系数，60 天内不再推荐', () => {
+  const versions = [version('v'), version('old', { icrBreakfast: 10.9 }), version('old10', { icrBreakfast: 10 }),
+    version('larger', { icrBreakfast: 14 })]
+  /** days 天前按 old 那一版吃早餐，2 小时后低血糖；之后改回了全天，没有再低 */
+  function afterLow(days: number, o: MealOptions = {}, value = 3.5, lowAfter = 120) {
+    const log = empty(), start = at(26 - days)
+    eat(log, start, { versionId: 'old', reviewed: false, ...o })
+    measure(log, start + lowAfter * MIN, value)
+    return report(log, { params: unset, versions }).advice
+  }
+  const RISK = { kind: 'wait', reason: 'risk' }, STARTS = { kind: 'start', value: 10.9 }
+
+  it('20 天前用 10.9 后低血糖，改回全天、安稳了 14 天，也不再推荐 10.9', () => {
+    expect(afterLow(20)).toEqual(RISK)
+    expect(afterLow(20, { versionId: 'old10' })).toMatchObject(STARTS) // 10.9 比 10 大，可以给
+  })
+  it('含今天算 60 个本地日，更早的不管', () => {
+    expect(afterLow(59)).toEqual(RISK)
+    expect(afterLow(60)).toMatchObject(STARTS)
+    expect(afterLow(61)).toMatchObject(STARTS)
+  })
+  it('做过复盘的、其他短效针型的也算', () => {
+    expect(afterLow(20, { reviewed: true, error: -4.5 }, 8)).toEqual(RISK)
+    expect(afterLow(20, { insulinId: 'lispro' })).toEqual(RISK)
+  })
+  it('那一版没有早餐系数、早餐系数不比全天小的，快糖、没打短效的，没有低血糖或药效过后才低的，都不算', () => {
+    for (const o of [{ versionId: 'v' }, { versionId: 'larger' }, { absorptionMin: 60 }, { units: 0 }]) {
+      expect(afterLow(20, o)).toMatchObject(STARTS)
+    }
+    expect(afterLow(20, {}, 4.5)).toMatchObject(STARTS)
+    expect(afterLow(20, {}, 3.5, 306)).toMatchObject(STARTS)
+  })
+  it('午餐后的低血糖不算早餐系数的', () => {
+    const log = empty()
+    eat(log, at(6, 12), { versionId: 'old', reviewed: false })
+    measure(log, at(6, 14), 3.5)
+    expect(report(log, { params: unset, versions }).advice).toMatchObject(STARTS)
+  })
+  it('改小时也要避开', () => {
+    const log = fiveHighBreakfasts([3, 3.4, 2.6, 3, 3])
+    eat(log, at(1), { versionId: 'old10', reviewed: false })
+    measure(log, at(1, 10), 3.5)
+    expect(report(log, { versions: [version('v', { icrBreakfast: 10.9 }), version('old10', { icrBreakfast: 10 })] }).advice)
+      .toMatchObject({ kind: 'tighten', value: 10.1, limited: 'safety' })
+  })
+  it('找不到那一版时按现在的系数算，宁可不给', () => {
+    const log = fiveHighBreakfasts([3, 3.4, 2.6, 3, 3])
+    eat(log, at(1), { versionId: 'gone', reviewed: false })
+    measure(log, at(1, 10), 3.5)
+    expect(report(log).advice).toEqual(RISK)
   })
 })
 
