@@ -237,7 +237,7 @@ const WAIT = {
 /** 复盘时间太短、普通早餐到那时还不能比较时的提醒。这样每次早餐都用不上，要说明原因和怎么改 */
 export function reviewTooEarly(reviewDelayMin: number): string | undefined {
   if (absorbedFraction(reviewDelayMin, ABSORPTION.medium) >= BREAKFAST_RULES.minAbsorbed) return
-  return `复盘时间设的是 ${Math.round(reviewDelayMin / 6) / 10} 小时，早餐多半还没吸收完，没法比较。可以在设置里改成 2.5 小时或更久。`
+  return `复盘时间设的是 ${Math.round(reviewDelayMin / 6) / 10} 小时，早餐多半还没吸收完，没法比较。可以在设置里改成 3 小时或更久。`
 }
 
 export interface BreakfastText { title: string; lines: string[]; action?: string }

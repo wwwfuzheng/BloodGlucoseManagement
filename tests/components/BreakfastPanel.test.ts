@@ -65,7 +65,7 @@ it('第一次多打前都要先确认上午稳不稳：没设时按记录改小�
 })
 
 it('复盘时间设成 2 小时，写明为什么没法比较；2.5 小时以上不写', async () => {
-  const line = '复盘时间设的是 2 小时，早餐多半还没吸收完，没法比较。可以在设置里改成 2.5 小时或更久。'
+  const line = '复盘时间设的是 2 小时，早餐多半还没吸收完，没法比较。可以在设置里改成 3 小时或更久。'
   const profile = useProfileStore(), few: BreakfastAdvice = { kind: 'wait', reason: 'few' }
   expect(show(few).text()).not.toContain('复盘时间')
   await profile.updateProfile({ reviewDelayMin: 120 })

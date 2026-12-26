@@ -895,7 +895,7 @@ describe('卡片上的文案', () => {
 
 describe('复盘时间太短的提醒', () => {
   it('普通早餐到那时还没吸收到九成才写，小时数按设置写', () => {
-    const line = (hours: string) => `复盘时间设的是 ${hours} 小时，早餐多半还没吸收完，没法比较。可以在设置里改成 2.5 小时或更久。`
+    const line = (hours: string) => `复盘时间设的是 ${hours} 小时，早餐多半还没吸收完，没法比较。可以在设置里改成 3 小时或更久。`
     expect(reviewTooEarly(120)).toBe(line('2'))
     expect(reviewTooEarly(90)).toBe(line('1.5'))
     expect(reviewTooEarly(130)).toBe(line('2.2')) // 87%
