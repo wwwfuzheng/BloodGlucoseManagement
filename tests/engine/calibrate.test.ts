@@ -150,6 +150,15 @@ describe('unitOptions', () => {
     expect(unitOptions({ ...common, kind: 'meal', base: base(9, { icr: 28, isf: 5 }), meal })).toEqual([1])
     expect(unitOptions({ ...common, kind: 'meal', base: base(9, { icr: 50, isf: 5 }), meal: { ...meal, carbs: 30 } })).toEqual([])
   })
+  it('meal: the breakfast ratio gets the same margin as the other two', () => {
+    const at = new Date(2026, 0, 5, 8, 0).getTime()
+    const options = (p: PredictInput['params']) => [6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10].map(bg =>
+      unitOptions({ ...common, kind: 'meal', base: { ...base(bg, p), now: at }, meal: { ...meal, time: at } }))
+    const without = options(params)
+    expect(options({ ...params, icrBreakfast: params.icr })).toEqual(without)
+    // 早餐系数更小：同样的碳水升得更多，偏低的起点也能给更多档
+    expect(options({ ...params, icrBreakfast: 6 })).not.toEqual(without)
+  })
   it('every offered dose stays at or above the safe low under the pessimistic parameters', () => {
     for (let bg = 6.5; bg <= 10; bg += 0.5) for (const icr of [6, 10, 15, 25]) for (const isf of [1.5, 2.5, 4]) {
       for (const u of unitOptions({ ...common, kind: 'meal', base: base(bg, { icr, isf }), meal, penStep: 0.5 })) {
@@ -214,6 +223,10 @@ describe('per-test values', () => {
 
 describe('cautiousParams', () => {
   const run = (tests: CalibTest[]) => cautiousParams({ tests, now: NOW, insulinId: 'aspart', current: params, safeLow: 5 })
+  it('keeps the breakfast ratio as it is', () => {
+    const current = { ...params, icrBreakfast: 9 }
+    expect(cautiousParams({ tests: [mealTest(5.5)], now: NOW, insulinId: 'aspart', current, safeLow: 5 }).icrBreakfast).toBe(9)
+  })
   it('starts from the current values and only ever moves towards less insulin', () => {
     expect(run([])).toEqual(params)
     expect(run([corrTest(9.8), mealTest(10.5)])).toEqual(params) // measured 1.6 and 10: smaller, ignored

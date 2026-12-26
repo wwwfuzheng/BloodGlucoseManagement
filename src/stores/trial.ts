@@ -4,7 +4,7 @@ import type { DoseEvent, EpochMs, ExerciseKind, InsulinId } from '../engine/type
 import { bolusIob, durationMin } from '../engine/insulinCurve'
 import { runTrial, type TrialContext, type TrialForm, type TrialResult } from '../engine/trial'
 import { formatHHmm } from '../engine/time'
-import { habitDoseFor } from '../engine/params'
+import { habitDoseFor, paramsOf } from '../engine/params'
 import { INSULINS } from '../engine/insulins'
 import { mealFromItems, type PickedFood } from '../data/foods'
 import { EXERCISE_LABEL } from '../ui/exerciseLabel'
@@ -75,7 +75,7 @@ export const useTrialStore = defineStore('trial', {
       const records = useRecordsStore()
       if (!profile.profile || !profile.params) return undefined
       return {
-        now: s.now, params: { icr: profile.params.icr, isf: profile.params.isf }, catalog: profile.catalog,
+        now: s.now, params: paramsOf(profile.params), catalog: profile.catalog,
         targets: profile.targets, basalHabit: profile.profile.basalHabit,
         penStep: profile.profile.penStep, maxBolus: profile.profile.maxBolus, history: records.history, exerciseScale: profile.exerciseScale,
         ...(s.basalDismissedOn !== undefined ? { basalDismissedOn: s.basalDismissedOn } : {}),
@@ -311,7 +311,8 @@ export const useTrialStore = defineStore('trial', {
           const stored = await repo.getProfile()
           const version = await repo.getParamVersion(trial.paramVersionId)
           if (!stored || stored.currentParamVersionId !== trial.paramVersionId || candidateKey(stored) !== contextKey
-            || version?.icr !== ctx.params.icr || version.isf !== ctx.params.isf) {
+            || version?.icr !== ctx.params.icr || version.isf !== ctx.params.isf
+            || version.icrBreakfast !== ctx.params.icrBreakfast) {
             throw new OutdatedTrialError('设置已变化，请重新打开后再试算')
           }
           // 只在确认时用同一份输入多算一遍。候选结果只留预测点，不进入建议或表单。
@@ -319,7 +320,9 @@ export const useTrialStore = defineStore('trial', {
             const c = stored.candidate
             if (c && c.id === p.candidate.id && c.createdAt < now && c.insulinId === form.insulinId
                 && c.baseVersionId === trial.paramVersionId && c.contextKey === contextKey && await validSource(stored, c)) {
-              const shadow = runTrial(eff, { ...ctx, params: c })
+              // 候选不含早餐系数，沿用原试算用的那个
+              const params = { icr: c.icr, isf: c.isf, icrBreakfast: ctx.params.icrBreakfast }
+              const shadow = runTrial(eff, { ...ctx, params })
               if (shadow.status === 'ok') trial.shadow = { candidateId: c.id, prediction: shadow.prediction.points }
             }
           }

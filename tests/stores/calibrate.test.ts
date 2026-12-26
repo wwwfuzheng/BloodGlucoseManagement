@@ -237,6 +237,33 @@ describe('calibrate store', () => {
     expect(profile.params!.id).toBe(original.id)
   })
 
+  it('候选对照沿用当时的早餐系数', async () => {
+    const { calib, profile, repo } = await withProposal()
+    await profile.setParams({ icr: 12.5, isf: 2.5, icrBreakfast: 9 }, NOW - 10 * DAY)
+    await calib.load(NOW)
+    await calib.observe(NOW)
+    const c = (await repo.getProfile())!.candidate!
+    const trial = useTrialStore()
+    const later = NOW + 20 * DAY - 4 * HOUR // 08:00
+    trial.resetForm(later)
+    trial.form = { ...trial.form, bg: 8, units: 4, carbs: 45 }
+    const comparison = runTrial(trial.effectiveForm,
+      { ...trial.context!, params: { icr: c.icr, isf: c.isf, icrBreakfast: 9 } })
+    if (comparison.status !== 'ok') throw new Error('expected ok')
+    const t = (await repo.getTrial((await trial.confirm(later))!))!
+    expect(t.shadow!.prediction.at(-1)).toEqual(comparison.prediction.points.at(-1))
+    expect(t.shadow!.prediction).toEqual(comparison.prediction.points)
+  })
+
+  it('选测试剂量时带上早餐系数', async () => {
+    const { calib, profile } = await setup()
+    const morning = NOW - 4 * HOUR // 08:00
+    const all = () => [6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10].map(bg => calib.options('meal', bg, 45, morning))
+    const without = all()
+    await profile.setParams({ icr: 12.5, isf: 2.5, icrBreakfast: 6 }, NOW - DAY)
+    expect(all()).not.toEqual(without)
+  })
+
   it('设置和版本变化或重新开始时清除候选，普通提醒设置保留候选', async () => {
     for (const change of ['settings', 'version', 'restart']) {
       const { calib, profile, repo } = await withProposal()

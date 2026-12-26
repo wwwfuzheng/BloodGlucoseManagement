@@ -122,7 +122,11 @@ export function unitOptions(a: {
   const { base, meal } = a
   const { icr, isf } = base.params
   const step = Number.isFinite(a.penStep) && a.penStep > 0 ? a.penStep : 1
-  const params = { icr: icr * CALIB.margin, isf: isf * CALIB.margin }
+  const { icrBreakfast } = base.params
+  const params = {
+    icr: icr * CALIB.margin, isf: isf * CALIB.margin,
+    icrBreakfast: icrBreakfast === undefined ? undefined : icrBreakfast * CALIB.margin,
+  }
   const need = a.kind === 'meal' ? (meal?.carbs ?? 0) / icr : CALIB.corrUnitsMax
   const floorStep = (x: number) => Math.floor(x / step + EPS) * step
   const top = Math.min(floorStep(need), floorStep(a.maxBolus))
@@ -185,7 +189,7 @@ export function cautiousParams(a: {
   const isf = Math.max(a.current.isf, ...known('correction', isfFrom))
   // 血糖掉得越多、敏感系数越小，反推的碳水系数越大：用现在的敏感系数反推，不用刚放大的那个
   const icr = Math.max(a.current.icr, ...known('meal', t => icrFrom(t, a.current.isf)))
-  return { icr, isf }
+  return { icr, isf, icrBreakfast: a.current.icrBreakfast }
 }
 
 export interface CalibSummary {
@@ -211,7 +215,7 @@ export function summarize(values: number[]): CalibSummary {
   }
 }
 
-export interface CalibProposal extends Params {
+export interface CalibProposal extends Pick<Params, 'icr' | 'isf'> {
   /** 因为一次最多改 25%，或者测试中偏低过，没有改到测出来的数 */
   limited: ('icr' | 'isf')[]
   /** 与现在的系数不同 */

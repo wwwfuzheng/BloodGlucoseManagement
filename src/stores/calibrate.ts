@@ -7,6 +7,7 @@ import {
 import { basalDeviationEffect, basalReminderDue, withAssumedBasal } from '../engine/basal'
 import { checkParams } from '../engine/bounds'
 import { INSULINS } from '../engine/insulins'
+import { paramsOf } from '../engine/params'
 import { validateInputs } from '../engine/safety'
 import { localDateKey } from '../engine/time'
 import { newId, useRepository } from '../data/repo'
@@ -72,7 +73,7 @@ export const useCalibrateStore = defineStore('calibrate', {
         const catalog = profile.catalog, h = records.history
         const basal = withAssumedBasal(
           h.doses.filter(d => catalog[d.insulinId]?.role === 'basal'), p.basalHabit, now, s.basalDismissedOn)
-        const current = { icr: profile.params.icr, isf: profile.params.isf }
+        const current = paramsOf(profile.params)
         const safeLow = profile.targets.safeLow
         const meal: MealEvent | undefined = kind === 'meal'
           ? { time: now + mealDelayMin() * MIN, carbs: carbs ?? 0, absorptionMin: CALIB.mealAbsorptionMin } : undefined
@@ -93,7 +94,7 @@ export const useCalibrateStore = defineStore('calibrate', {
         if (!profile.profile || !profile.params) return undefined
         return calibrate({
           tests: s.tests, now, insulinId: profile.profile.bolusInsulinId, versions: s.versions,
-          current: { icr: profile.params.icr, isf: profile.params.isf },
+          current: paramsOf(profile.params),
         })
       }
     },

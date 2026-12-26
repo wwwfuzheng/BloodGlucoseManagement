@@ -73,6 +73,18 @@ describe('CurvePage', () => {
     expect(wrapper.text()).toContain('按 09:50 的 7.5 推算，已过 2 小时 10 分')
     expect(wrapper.find('.est-value').classes()).not.toContain('stale')
   })
+  it('早餐按早餐系数推算', async () => {
+    const at = new Date(2026, 0, 5, 8, 0).getTime()
+    for (const [icrBreakfast, text] of [[undefined, '现在估计约 17.0'], [9, '现在估计约 20.5']] as const) {
+      const { wrapper } = await setup({ beforeMount: async () => {
+        await useProfileStore().setParams({ icr: 12.5, isf: 2.5, icrBreakfast }, NOW - DAY)
+        await saveBg(at, 8)
+        await useRepository().saveMeal({ id: newId(), time: at, items: [], totalCarbs: 45, absorptionMin: 180 })
+      } })
+      expect(wrapper.find('.est-value').text()).toBe(text)
+      wrapper.unmount()
+    }
+  })
   it('the "since" text advances with the minute timer', async () => {
     const { wrapper } = await setup({ beforeMount: () => saveBg(NOW - 130 * MIN, 7.5) })
     vi.advanceTimersByTime(60_000); vi.setSystemTime(NOW + 60_000); await flushPromises()

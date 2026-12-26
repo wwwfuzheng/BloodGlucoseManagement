@@ -254,6 +254,35 @@ describe('trial store', () => {
     expect(t.form.absorptionMin).toBe(180)
   })
 
+  describe('早餐碳水系数', () => {
+    const at = new Date(2026, 0, 5, 8, 0).getTime()
+    async function breakfast() {
+      const profile = useProfileStore()
+      await profile.setParams({ icr: 12.5, isf: 2.5, icrBreakfast: 9 }, at - HOUR)
+      trial.resetForm(at)
+      trial.form = { ...trial.form, bg: 8, units: 4, carbs: 45 }
+      return profile
+    }
+
+    it('试算带上早餐系数', async () => {
+      await breakfast()
+      expect(trial.context!.params.icrBreakfast).toBe(9)
+    })
+
+    it('确认前早餐系数在别处改过，不写任何记录', async () => {
+      const profile = await breakfast()
+      expect(trial.result.status).toBe('ok')
+      const repo = useRepository()
+      // 版本 id、碳水系数、敏感系数都没变，只有早餐系数不同
+      vi.spyOn(repo, 'getParamVersion').mockResolvedValue({ ...profile.params!, icrBreakfast: 10 })
+      await expect(trial.confirm(at)).rejects.toThrow('设置已变化，请重新打开后再试算')
+      expect(await repo.listTrials()).toEqual([])
+      expect(await repo.listDoses(0, NOW)).toEqual([])
+      expect(await repo.listMeals(0, NOW)).toEqual([])
+      expect(await repo.listBg(0, NOW)).toEqual([])
+    })
+  })
+
   describe('FR-I4 prefill after a recent bolus', () => {
     const bolus = (time: number, units = 4) => ({ time, insulinId: 'aspart' as const, units, role: 'bolus' as const, source: 'manual' as const })
     it('prefills 0 when a bolus was recorded within the last 3 h', async () => {

@@ -13,8 +13,8 @@ export type InsulinCatalog = Record<InsulinId, InsulinDef>
 export interface DoseEvent { time: EpochMs; insulinId: InsulinId; units: number }
 export interface MealEvent { time: EpochMs; carbs: number; absorptionMin: number }
 export type Trend = 'upFast' | 'up' | 'flat' | 'down' | 'downFast'
-/** icrBreakfast：早餐单独的碳水系数，没设时早餐也用 icr */
-export interface Params { icr: number; isf: number; icrBreakfast?: number }
+/** icrBreakfast：早餐单独的碳水系数，没设时早餐也用 icr。必填键，漏传会让类型检查报错 */
+export interface Params { icr: number; isf: number; icrBreakfast: number | undefined }
 export interface Targets { target: number; bandLow: number; bandHigh: number; hypo: number; safeLow: number; high: number }
 export interface BasalHabit { insulinId: InsulinId; times: string[]; unitsPerDose: number }
 export interface BolusHabit { breakfast: number; lunch: number; dinner: number }

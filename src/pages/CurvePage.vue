@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { showConfirmDialog, showFailToast, showSuccessToast, showToast } from 'vant'
 import { useRepository } from '../data/repo'
+import { paramsOf } from '../engine/params'
 import { buildTimeline, TIMELINE } from '../engine/timeline'
 import { formatHHmm } from '../engine/time'
 import { useCgmStore } from '../stores/cgm'
@@ -84,7 +85,7 @@ const timeline = computed(() => {
   return buildTimeline({
     now: now.value,
     readings: records.bg.map(b => ({ time: b.time, value: b.value, trend: b.trend })),
-    params: { icr: params.icr, isf: params.isf },
+    params: paramsOf(params),
     catalog: profile.catalog,
     doses: records.history.doses, meals: records.history.meals, exercises: records.history.exercises,
     exerciseScale: profile.exerciseScale,
