@@ -94,7 +94,7 @@ function unusedReasons({ trial, quality, reasons, low }: ReviewRow, profile: Pro
   if (low) out.push('出现过低血糖')
   if (trial.context?.contextKey !== candidateKey(profile)) out.push('中间改过用药或目标设置')
   if (Math.abs(minutes - profile.reviewDelayMin) * MIN > MATCH_MS) out.push('核对时间和设置的不一样')
-  else if (absorbedAt(trial, minutes) < BREAKFAST_RULES.minAbsorbed) out.push('吃的东西吸收慢，核对时还没吸收完')
+  else if (absorbedAt(trial, minutes) < BREAKFAST_RULES.minAbsorbed) out.push('核对得太早，吃的东西还没吸收完')
   return out
 }
 
@@ -233,6 +233,12 @@ const WAIT = {
   peers: ['还缺午餐或晚餐', () => `要有 ${BREAKFAST_RULES.minPeerDays} 天能比较的午餐或晚餐，才看得出是不是只有早餐偏高。`],
   risk: ['先不推荐多打', () => '看过去的早餐记录，再加量可能就打多了。请先和医生核对。'],
 } as const satisfies Record<string, [title: string, line: (days: number) => string]>
+
+/** 复盘时间太短、普通早餐到那时还不能比较时的提醒。这样每次早餐都用不上，要说明原因和怎么改 */
+export function reviewTooEarly(reviewDelayMin: number): string | undefined {
+  if (absorbedFraction(reviewDelayMin, ABSORPTION.medium) >= BREAKFAST_RULES.minAbsorbed) return
+  return `复盘时间设的是 ${Math.round(reviewDelayMin / 6) / 10} 小时，早餐多半还没吸收完，没法比较。可以在设置里改成 2.5 小时或更久。`
+}
 
 export interface BreakfastText { title: string; lines: string[]; action?: string }
 

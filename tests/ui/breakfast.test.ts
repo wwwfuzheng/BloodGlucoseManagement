@@ -3,7 +3,7 @@ import type { ParamVersion, Profile, TrialRecord } from '../../src/data/schema'
 import { APP_DEFAULT_TARGETS, effectiveTargets } from '../../src/engine/params'
 import type { BreakfastAdvice } from '../../src/engine/breakfastIcr'
 import type { InsulinId, Params } from '../../src/engine/types'
-import { breakfastChange, breakfastReport, breakfastText, type BreakfastReport } from '../../src/ui/breakfast'
+import { breakfastChange, breakfastReport, breakfastText, reviewTooEarly, type BreakfastReport } from '../../src/ui/breakfast'
 import { candidateKey } from '../../src/ui/candidate'
 import { buildReviewRow, type ReviewHistory, type ReviewRow } from '../../src/ui/reviewEvidence'
 
@@ -124,7 +124,7 @@ describe('用哪些早餐', () => {
     for (const day of [20, 21, 22]) eat(log, at(day), { error: 3, minutes: 120, key }) // 吸收 78%
     eat(log, at(23), { error: 1, minutes: 120, absorptionMin: 120, key })
     expect(report(log, { profile: early })).toMatchObject({
-      total: 4, usable: 1, days: 1, meanError: 1, reasons: ['吃的东西吸收慢，核对时还没吸收完'],
+      total: 4, usable: 1, days: 1, meanError: 1, reasons: ['核对得太早，吃的东西还没吸收完'],
     })
   })
   it('吃得晚时按吃饭时间算吸收了多少，已吸收的部分参与折算', () => {
@@ -890,6 +890,16 @@ describe('卡片上的文案', () => {
     const p = { ...unset, icr: 2.2 }, advice: BreakfastAdvice = { kind: 'start', value: 2, low: 2, high: 2 }
     expect(text(advice, {}, p)).toMatchObject({ action: '设为 2' })
     expect(text({ ...advice, value: 1.9 }, {}, p)).toBeUndefined()
+  })
+})
+
+describe('复盘时间太短的提醒', () => {
+  it('普通早餐到那时还没吸收到九成才写，小时数按设置写', () => {
+    const line = (hours: string) => `复盘时间设的是 ${hours} 小时，早餐多半还没吸收完，没法比较。可以在设置里改成 2.5 小时或更久。`
+    expect(reviewTooEarly(120)).toBe(line('2'))
+    expect(reviewTooEarly(90)).toBe(line('1.5'))
+    expect(reviewTooEarly(130)).toBe(line('2.2')) // 87%
+    for (const minutes of [150, 180, 210, 240]) expect(reviewTooEarly(minutes)).toBeUndefined()
   })
 })
 

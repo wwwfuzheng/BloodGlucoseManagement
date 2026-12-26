@@ -54,6 +54,26 @@ it('没设时写和全天一样，链接不提停用；给起点时要先确认�
   expect(links(show({ ...START, value: 11.3, low: 11.3, high: 11.3 }))[0]).toEqual(['先确认上午不吃不打时血糖稳', '#/calibrate'])
 })
 
+it('第一次多打前都要先确认上午稳不稳：没设时按记录改小也有这个链接，设了以后没有', async () => {
+  const CHECK = ['先确认上午不吃不打时血糖稳', '#/calibrate']
+  expect(links(show(TIGHTEN))).toEqual([CHECK, ['自己填', SETTINGS]])
+  for (const advice of [{ kind: 'keep', reason: 'close' }, { kind: 'wait', reason: 'risk' }] as const) {
+    expect(links(show(advice))).toEqual([['自己填', SETTINGS]])
+  }
+  await useProfileStore().setParams({ icr: 12.5, isf: 2.5, icrBreakfast: 10.9 }, NOW + 1)
+  expect(links(show(TIGHTEN))).toEqual([['自己填，或停用', SETTINGS]])
+})
+
+it('复盘时间设成 2 小时，写明为什么没法比较；2.5 小时以上不写', async () => {
+  const line = '复盘时间设的是 2 小时，早餐多半还没吸收完，没法比较。可以在设置里改成 2.5 小时或更久。'
+  const profile = useProfileStore(), few: BreakfastAdvice = { kind: 'wait', reason: 'few' }
+  expect(show(few).text()).not.toContain('复盘时间')
+  await profile.updateProfile({ reviewDelayMin: 120 })
+  for (const advice of [few, START]) expect(show(advice).findAll('p').map(p => p.text())).toContain(line)
+  await profile.updateProfile({ reviewDelayMin: 150 })
+  expect(show(few).text()).not.toContain('复盘时间')
+})
+
 it('有早餐没用上时写几次和主要原因', () => {
   const few: BreakfastAdvice = { kind: 'wait', reason: 'few' }
   expect(show(few, { usable: 2, reasons: ['期间有额外进食'] }).text()).toContain('有 3 次早餐没用上，主要是：期间有额外进食')

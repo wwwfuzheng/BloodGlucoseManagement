@@ -2,12 +2,14 @@
 import { computed } from 'vue'
 import { paramsOf } from '../engine/params'
 import { useProfileStore } from '../stores/profile'
-import { breakfastText, type BreakfastReport } from '../ui/breakfast'
+import { breakfastText, reviewTooEarly, type BreakfastReport } from '../ui/breakfast'
 
 const props = defineProps<{ report: BreakfastReport; busy: boolean }>()
 const emit = defineEmits<{ adopt: [] }>()
 const profile = useProfileStore()
 const text = computed(() => profile.params && breakfastText(props.report, paramsOf(profile.params)))
+const unset = computed(() => profile.params?.icrBreakfast === undefined)
+const tooEarly = computed(() => profile.profile && reviewTooEarly(profile.profile.reviewDelayMin))
 const unused = computed(() => props.report.total - props.report.usable)
 </script>
 
@@ -15,16 +17,18 @@ const unused = computed(() => props.report.total - props.report.usable)
   <section v-if="profile.params" class="card breakfast-panel">
     <div class="head">
       <h2 class="section-title">早餐系数</h2>
-      <span>{{ profile.params.icrBreakfast === undefined ? '现在和全天一样' : `现在 ${profile.params.icrBreakfast}` }}</span>
+      <span>{{ unset ? '现在和全天一样' : `现在 ${profile.params.icrBreakfast}` }}</span>
     </div>
     <template v-if="text">
       <strong>{{ text.title }}</strong>
       <p v-for="line in text.lines" :key="line">{{ line }}</p>
-      <a v-if="report.advice.kind === 'start'" href="#/calibrate">先确认上午不吃不打时血糖稳</a>
+      <!-- 第一次多打之前，不管这个数来自研究还是自己的记录 -->
+      <a v-if="unset && text.action" href="#/calibrate">先确认上午不吃不打时血糖稳</a>
       <van-button v-if="text.action" type="primary" block :disabled="busy" @click="emit('adopt')">{{ text.action }}</van-button>
     </template>
     <p v-if="unused > 0">有 {{ unused }} 次早餐没用上{{ report.reasons.length ? `，主要是：${report.reasons.join('、')}` : '' }}</p>
-    <a href="#/settings?section=params">{{ profile.params.icrBreakfast === undefined ? '自己填' : '自己填，或停用' }}</a>
+    <p v-if="tooEarly">{{ tooEarly }}</p>
+    <a href="#/settings?section=params">{{ unset ? '自己填' : '自己填，或停用' }}</a>
   </section>
 </template>
 
