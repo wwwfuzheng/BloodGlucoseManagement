@@ -336,6 +336,7 @@ describe('entry points', () => {
     await s.findAll('.van-collapse-item__title').find(t => t.text().startsWith('计算系数'))!.trigger('click')
     await settle()
     expect(s.find('.calibrate-entry').text()).toContain('专项校准')
+    expect(s.find('.calibrate-entry').text()).toContain('分三步把全天碳水系数和敏感系数测准，开始前先和医生确认')
     expect(s.text()).not.toContain('快速校准')
     await s.find('.calibrate-entry').trigger('click')
     await settle()
