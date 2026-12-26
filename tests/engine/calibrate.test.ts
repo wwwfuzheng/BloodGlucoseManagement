@@ -407,6 +407,14 @@ describe('calibrate', () => {
         expect(r.icr.value).toBeCloseTo(8, 1)
         expect(r.proposal).toMatchObject({ icr: 9.8, limited: ['icr'] })
       })
+      it('取消了的早餐测试也不能放宽下限', () => {
+        const current = { icr: 13, isf: 2.5, icrBreakfast: 10 }
+        const cancelled = morning(13.6, 4, { status: 'void', voidReason: 'cancelled' })
+        const r = run([basalTest(), cancelled, lunch(13.6, 2), lunch(13.6, 1)],
+          { current, versions: [version(changedAt, 13, 10), version(NOW - 30 * DAY, 10)] })
+        expect(r.skippedBreakfast).toBe(0)
+        expect(r.proposal).toMatchObject({ icr: 9.8, limited: ['icr'] })
+      })
       it('已经按早餐测试改小过的，不能再改小 25%', () => {
         const current = { icr: 10, isf: 2.5, icrBreakfast: 10 }
         const r = run([basalTest(), morning(14.45, 4), lunch(14.45, 2), lunch(14.45, 1)],
