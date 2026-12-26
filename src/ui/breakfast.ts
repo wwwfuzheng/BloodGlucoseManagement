@@ -147,12 +147,16 @@ const setupOf = ({ paramVersionId, form, context, review, createdAt }: TrialReco
  * compared 是现在的版本和设置下能比较的，用来标出推算用的那几次。
  */
 function pastBreakfasts(a: ReportInput, compared: Map<string, Compared>, usedIcr: (t: TrialRecord) => number): PastBreakfast[] {
+  const inWindow = inLastDays(a.now, BREAKFAST_RULES.days)
   const rows = reviewedIn(a, BREAKFAST_RULES.pastDays).filter(r => isBreakfast(r.trial))
   return [...comparable(rows, row => reviewedMeal(row, a.now)).values()].flatMap(found => {
     const breakfast = breakfastSample(found)
     if (!breakfast) return []
     const { trial } = found
-    return [{ ...breakfast, icr: usedIcr(trial), time: trial.createdAt, setup: setupOf(trial), current: compared.has(trial.id) }]
+    return [{
+      ...breakfast, icr: usedIcr(trial), time: trial.createdAt, setup: setupOf(trial),
+      recent: trial.paramVersionId === a.profile.currentParamVersionId && inWindow(trial), current: compared.has(trial.id),
+    }]
   })
 }
 

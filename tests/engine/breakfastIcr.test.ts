@@ -188,7 +188,7 @@ describe('打多过的系数', () => {
 /** 12 月 day 日 8:00 的早餐 */
 const on = (day: number, error: number, icr = 10.9, carbs = 45, hour = 8) => {
   const time = new Date(2026, 11, day, hour).getTime()
-  return { icr, time, date: localDateKey(time), carbs, absorbed: 1, error, setup: 'a', current: false }
+  return { icr, time, date: localDateKey(time), carbs, absorbed: 1, error, setup: 'a', recent: false, current: false }
 }
 const run = (from: number, errs: number[], icr = 10.9) => errs.map((e, i) => on(from + i, e, icr))
 const inSetup = (setup: string, rows: ReturnType<typeof on>[]) => rows.map(b => ({ ...b, setup }))
@@ -251,7 +251,7 @@ describe('哪些系数最近一次用的时候打多了', () => {
 
 describe('打多过的系数，什么时候可以不再避开', () => {
   /** 现在拿来推算的那几次 */
-  const now = (from: number, errs: number[], icr = 10.9) => run(from, errs, icr).map(b => ({ ...b, current: true }))
+  const now = (from: number, errs: number[], icr = 10.9) => run(from, errs, icr).map(b => ({ ...b, recent: true, current: true }))
   const HIGH3 = [1, 1, 1]
   it('比现用系数小的一直要避开', () => {
     expect(ratiosToAvoid([...run(1, [-1, -1, -1], 10), ...now(10, HIGH3, 12.5)], 12.5)).toEqual([10])
@@ -261,7 +261,7 @@ describe('打多过的系数，什么时候可以不再避开', () => {
     expect(ratiosToAvoid([...lows, ...now(10, HIGH3)], 10.9)).toEqual([])
     expect(ratiosToAvoid([...lows, ...now(10, HIGH3, 10)], 10)).toEqual([])
     expect(ratiosToAvoid([...lows, ...now(10, [1, 1])], 10.9)).toEqual([10.9])
-    expect(ratiosToAvoid([...lows, ...now(10, [1, 1]), { ...on(11, 1, 10.9, 45, 10), current: true }], 10.9)).toEqual([10.9]) // 才 2 个日期
+    expect(ratiosToAvoid([...lows, ...now(10, [1, 1]), { ...on(11, 1, 10.9, 45, 10), recent: true, current: true }], 10.9)).toEqual([10.9]) // 才 2 个日期
     expect(ratiosToAvoid(lows, 10.9)).toEqual([10.9])
   })
   it('换了设置又换回来，旧记录不会变成最新的', () => {
@@ -273,8 +273,31 @@ describe('打多过的系数，什么时候可以不再避开', () => {
     expect(ratiosToAvoid([...lows, other, ...now(10, [1, 1, 1, 1])], 10.9)).toEqual([10.9]) // 12 日之后只有 13 日
     expect(ratiosToAvoid([...lows, other, ...now(10, [1, 1, 1, 1, 1, 1])], 10.9)).toEqual([]) // 13–15 日
   })
+  describe('现用版本近 14 天里，另一组设置下偏低', () => {
+    /** 只是设置和现在不同的 */
+    const other = (setup: string, rows: ReturnType<typeof on>[]) => inSetup(setup, rows).map(b => ({ ...b, recent: true }))
+    const newer = now(10, [1, 1, 1, 1, 1])
+    /** 旧版本里打多过，本来已经被更新的记录推翻 */
+    const old = inSetup('old', run(-9, [-1, -1, -1]))
+    it('现在的记录再新也不能推翻：3 小时偏高和 4 小时偏低可能都是真的', () => {
+      const lows = run(1, [-1, 0.5, -1])
+      expect(ratiosToAvoid([...other('b', lows), ...newer], 10.9)).toEqual([10.9])
+      expect(ratiosToAvoid([...inSetup('b', lows), ...newer], 10.9)).toEqual([]) // 旧版本的，或者过了 14 天
+    })
+    it('要满 3 个日期，各组设置不合在一起', () => {
+      const twice = [on(1, -1), on(2, -1), on(2, -1, 10.9, 45, 10)]
+      expect(ratiosToAvoid([...old, ...other('b', twice), ...newer], 10.9)).toEqual([])
+      expect(ratiosToAvoid([...old, ...other('b', run(1, [-1, -1])), ...other('c', [on(3, -1)]), ...newer], 10.9)).toEqual([])
+    })
+    it('看这一组的平均，每克碳水算；不低于预计就不算', () => {
+      expect(ratiosToAvoid([...old, ...other('b', run(1, [3, 3, -1, -1, -1])), ...newer], 10.9)).toEqual([])
+      expect(ratiosToAvoid([...old, ...other('b', run(1, [0, 0, 0])), ...newer], 10.9)).toEqual([])
+      expect(ratiosToAvoid([...other('b', [on(1, -1.2, 10.9, 30), on(2, 0.9, 10.9, 55), on(3, 0.8, 10.9, 55)]), ...newer], 10.9)).toEqual([10.9])
+    })
+  })
   it('没有其他记录时，现在的就是最新的', () => {
     expect(ratiosToAvoid(now(1, [3, 3, -0.5, -0.5, -0.5]), 10.9)).toEqual([])
+    expect(ratiosToAvoid(now(1, [-1, -1, -1]), 10.9)).toEqual([]) // 自己偏低不算另一组，前面已经会说少打
   })
 })
 

@@ -53,9 +53,11 @@ const perGram = (b: BreakfastSample): number => b.error / (b.carbs * b.absorbed)
 
 /**
  * 用过的早餐。icr 是那次真正用的系数，time 是试算的时刻，setup 是当时的设置（一样的才会放在一起推算）；
- * current：现在推算用的就有这一次。
+ * recent：现用版本近 14 天里的；current：现在推算用的就有这一次（recent 里设置也和现在一样的）。
  */
-export interface PastBreakfast extends BreakfastSample { icr: number; time: EpochMs; setup: string; current: boolean }
+export interface PastBreakfast extends BreakfastSample {
+  icr: number; time: EpochMs; setup: string; recent: boolean; current: boolean
+}
 
 function groupBy<T, K>(rows: T[], keyOf: (row: T) => K): Map<K, T[]> {
   const groups = new Map<K, T[]>()
@@ -105,12 +107,21 @@ function currentIsNewest(past: PastBreakfast[]): boolean {
 }
 
 /**
+ * 换成现用版本近 14 天里的另一组设置，会不会说打多了（满 3 天、平均低于预计）。
+ * 3 小时偏高和 4 小时偏低可能都是真的，所以现在的记录再新也不能推翻它。旧版本切不回去，不用看。
+ */
+function lowInOtherSetup(past: PastBreakfast[]): boolean {
+  return [...groupBy(past.filter(b => b.recent && !b.current), b => b.setup).values()]
+    .some(rows => distinctDays(rows) >= BREAKFAST_RULES.minDaysLoosen && mean(rows.map(perGram)) < 0)
+}
+
+/**
  * 打多过、还要避开的系数。比现用系数 cur 小的一直算；现用的和更大的，只有更新的记录才能推翻。
  * 换了设置又换回来时，现在的记录可能比打多的那几次还旧，不能拿来推翻。
  */
 export function ratiosToAvoid(past: PastBreakfast[], cur: number): number[] {
-  const newest = currentIsNewest(past)
-  return tooStrongRatios(past).filter(icr => icr < cur || !newest)
+  const overruled = currentIsNewest(past) && !lowInOtherSetup(past)
+  return tooStrongRatios(past).filter(icr => icr < cur || !overruled)
 }
 
 /** 三餐都偏高的部分，不算早餐的。午晚餐不满 3 天时当作没有；偏低时不反过来加给早餐 */
