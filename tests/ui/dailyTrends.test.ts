@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Profile } from '../../src/data/schema'
 import { DEFAULT_TARGETS } from '../../src/engine/params'
 import { candidateKey } from '../../src/ui/candidate'
-import { dailyTrends } from '../../src/ui/dailyTrends'
+import { dailyTrends, mealSample } from '../../src/ui/dailyTrends'
 import type { ReviewRow } from '../../src/ui/reviewEvidence'
 
 const at = (day: number, hour = 8, minute = 0) => new Date(2026, 5, day, hour, minute).getTime()
@@ -33,6 +33,32 @@ function row(start: number, error = 3, minutes = 180): ReviewRow {
 }
 
 const week = (rows: ReviewRow[]) => dailyTrends(rows, profile, now, 7, false)
+
+describe('一次复盘能不能和预计比较', () => {
+  const sample = (r: ReviewRow) => mealSample(r, profile, now)
+
+  it('给出餐次、日期、误差、实测时间和试算后多少分钟', () => {
+    const start = at(28, 10, 50), lunch = row(start, -2, 178)
+    lunch.trial.form.mealOffsetMin = 15
+    expect(sample(lunch)).toEqual({ label: '午餐', date: '2026-06-28', error: -2, time: start + 178 * 60_000, minutes: 178 })
+    expect(sample(row(at(28)))).toMatchObject({ label: '早餐', error: 3 })
+  })
+  it('旧版本、其他针型、不可靠、改过设置、时间不对、加餐、没进餐的都不能比较', () => {
+    const cases: ((r: ReviewRow) => void)[] = [
+      r => { r.trial.paramVersionId = 'previous' }, r => { r.trial.form.insulinId = 'lispro' },
+      r => { r.quality = 'standard' }, r => { r.trial.context!.contextKey = 'old' },
+      r => { r.trial.form.carbs = 0 }, r => { delete r.trial.review!.actualBg }, r => { r.points.pop() },
+    ]
+    for (const change of cases) {
+      const r = row(at(28))
+      change(r)
+      expect(sample(r)).toBeUndefined()
+    }
+    expect(sample(row(at(28), 3, 186))).toBeUndefined()
+    expect(sample(row(at(28, 22)))).toBeUndefined()
+    expect(sample(row(at(30, 19)))).toBeUndefined() // 实测时间还没到
+  })
+})
 
 describe('三餐复盘趋势', () => {
   it('按计划进餐时刻分餐，排除加餐和单独纠正，空餐次也给出样本数', () => {

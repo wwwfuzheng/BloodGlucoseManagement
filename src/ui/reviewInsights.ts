@@ -85,18 +85,33 @@ function historyByVersion(rows: ReviewRow[]) {
   }).sort((a, b) => b.latest - a.latest)
 }
 
+type FactorKind = '早餐' | '其他餐' | '单独纠正'
+
+function factorKind(row: ReviewRow): FactorKind {
+  const slot = meal(row)
+  return slot === '未进餐' ? '单独纠正' : slot === '早餐' ? '早餐' : '其他餐'
+}
+
 // 只描述反复出现的偏差。沿用使用说明中的 ±2 参考范围，不能据此推断系数或剂量。
-function factors(rows: ReviewRow[], profile: Profile) {
+function factors(rows: ReviewRow[], profile: Profile, breakfastSet: boolean) {
   const signals: string[] = []
   const key = candidateKey(profile)
-  for (const meals of [true, false]) {
+  const checkCarbs = (name: string) => '先核对饭量、进餐时间，再和医生核对' + name + '。'
+  // 没单独设早餐系数时，三餐用的是同一个
+  const hints: Record<FactorKind, string> = {
+    早餐: checkCarbs(breakfastSet ? '早餐碳水系数' : '碳水系数'),
+    其他餐: checkCarbs(breakfastSet ? '全天碳水系数' : '碳水系数'),
+    单独纠正: '可和医生核对敏感系数。',
+  }
+  for (const kind of ['早餐', '其他餐', '单独纠正'] as const) {
+    const meals = kind !== '单独纠正'
     const errors: number[] = []
     const dates = new Set<string>(), measured = new Set<number>()
     for (const row of rows) {
       const { form } = row.trial
       if (row.quality !== 'strong' || row.low || row.trial.context?.contextKey !== key
         || form.exercise || form.trend !== 'flat' || form.units <= 0
-        || INSULINS[form.insulinId].role !== 'bolus' || !!form.carbs !== meals) continue
+        || INSULINS[form.insulinId].role !== 'bolus' || factorKind(row) !== kind) continue
       if (!meals && !(form.bg !== undefined && form.bg > row.trial.targets.bandHigh)) continue
       const end = row.points.find(p => p.end)
       if (end && !measured.has(end.time) && (!meals || end.minutes >= form.mealOffsetMin + form.absorptionMin)) {
@@ -108,9 +123,7 @@ function factors(rows: ReviewRow[], profile: Profile) {
     if (dates.size < 3) continue
     const direction = errors.every(e => e > DEVIATION_LIMIT) ? '高' : errors.every(e => e < -DEVIATION_LIMIT) ? '低' : ''
     if (!direction) continue
-    const kind = meals ? '进餐' : '单独纠正'
-    const hint = meals ? '先核对饭量、进餐时间，再和医生核对碳水系数。' : '可和医生核对敏感系数。'
-    signals.push(kind + '的 ' + errors.length + ' 次复盘中，作用末期实测都比预计' + direction + ' 2 mmol/L 以上。' + hint)
+    signals.push(kind + '的 ' + errors.length + ' 次复盘中，作用末期实测都比预计' + direction + ' 2 mmol/L 以上。' + hints[kind])
   }
   return signals
 }
@@ -128,7 +141,8 @@ function missedLow(row: ReviewRow, prediction: PredictionPoint[]) {
     && (!covers(prediction, time) || predictedAt(prediction, time) >= threshold)
 }
 
-export function reviewInsights(rows: ReviewRow[], profile: Profile, now: number, days: ReviewWindow) {
+/** breakfastSet：现用系数有没有单独的早餐系数，只影响提示里写哪个系数 */
+export function reviewInsights(rows: ReviewRow[], profile: Profile, now: number, days: ReviewWindow, breakfastSet = false) {
   const recent = inWindow(rows, now, days)
   const sameVersion = recent.filter(r => current(r, profile))
   const active = sameVersion.filter(r => hasMealOrBolus(r.trial))
@@ -153,7 +167,7 @@ export function reviewInsights(rows: ReviewRow[], profile: Profile, now: number,
       ...grouped(active.filter(r => r.trial.form.carbs), ['吸收快', '吸收一般', '吸收慢'], absorption, mainPoints),
       ...grouped(active, ['计划运动', '未计划运动'], r => r.trial.form.exercise ? '计划运动' : '未计划运动', mainPoints),
     ],
-    signals: recent.some(r => r.low) ? [] : factors(usable, profile),
+    signals: recent.some(r => r.low) ? [] : factors(usable, profile, breakfastSet),
   }
 }
 

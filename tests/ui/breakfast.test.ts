@@ -1,0 +1,334 @@
+import { describe, expect, it } from 'vitest'
+import type { ParamVersion, Profile, TrialRecord } from '../../src/data/schema'
+import { APP_DEFAULT_TARGETS } from '../../src/engine/params'
+import type { InsulinId, Params } from '../../src/engine/types'
+import { breakfastReport } from '../../src/ui/breakfast'
+import { candidateKey } from '../../src/ui/candidate'
+import { buildReviewRow, type ReviewHistory, type ReviewRow } from '../../src/ui/reviewEvidence'
+
+const MIN = 60_000
+const at = (day: number, hour = 8, minute = 0) => new Date(2026, 11, day, hour, minute).getTime()
+const now = at(26, 21) // 近 14 天是 12 月 13–26 日
+const params: Params = { icr: 12.5, isf: 2.5, icrBreakfast: 10.9 }
+const unset: Params = { ...params, icrBreakfast: undefined }
+const profile = {
+  currentParamVersionId: 'v', bolusInsulinId: 'aspart', reviewDelayMin: 180, maxBolus: 10, curveOverrides: {},
+  basalHabit: { insulinId: 'glargineU300', times: ['21:30'], unitsPerDose: 12 }, targets: APP_DEFAULT_TARGETS,
+} as unknown as Profile
+const version = (id: string, p: Partial<ParamVersion> = {}): ParamVersion =>
+  ({ id, createdAt: at(1), icr: 12.5, isf: 2.5, source: 'manual', ...p })
+
+interface Log { trials: TrialRecord[]; history: ReviewHistory }
+const empty = (): Log => ({ trials: [], history: { bg: [], doses: [], meals: [], exercises: [] } })
+interface MealOptions {
+  error?: number; minutes?: number; reviewed?: boolean; versionId?: string; insulinId?: InsulinId
+  units?: number; carbs?: number; absorptionMin?: number; mealOffsetMin?: 0 | 15 | 30; key?: string
+}
+
+/** 记一次试算：打针、吃饭、起始血糖 8，预测一直是 8；默认 3 小时后复盘 */
+function eat(log: Log, start: number, o: MealOptions = {}): TrialRecord {
+  const { error = 0, minutes = 180, reviewed = true, versionId = 'v', insulinId = 'aspart', units = 4, carbs = 45,
+    absorptionMin = 180, mealOffsetMin = 0, key = candidateKey(profile) } = o
+  const id = String(start), measured = start + minutes * MIN
+  const trial: TrialRecord = {
+    id, createdAt: start, paramVersionId: versionId, targets: APP_DEFAULT_TARGETS, warnings: [],
+    form: { bg: 8, trend: 'flat', insulinId, units, carbs, mealOffsetMin, absorptionMin },
+    prediction: [{ t: start, bg: 8 }, { t: start + 360 * MIN, bg: 8 }], doseId: 'd' + id, mealId: 'm' + id, bgId: 'b' + id,
+    review: { dueAt: measured, ...(reviewed && { actualBg: 8 + error, measuredAt: measured, bgId: 'r' + id }) },
+    context: { iob: 0, durationMin: 300, curveOverrides: {}, exerciseScale: 1, contextKey: key, basalHabit: profile.basalHabit },
+  }
+  log.trials.push(trial)
+  log.history.doses.push({ id: 'd' + id, time: start, insulinId, units, role: 'bolus', source: 'trial' })
+  log.history.meals.push({ id: 'm' + id, time: start + mealOffsetMin * MIN, totalCarbs: carbs, absorptionMin, items: [] })
+  log.history.bg.push({ id: 'b' + id, time: start, value: 8, trend: 'flat', source: 'trial' })
+  if (reviewed) log.history.bg.push({ id: 'r' + id, time: measured, value: 8 + error, source: 'review' })
+  return trial
+}
+const measure = (log: Log, time: number, value: number) =>
+  log.history.bg.push({ id: 'x' + time, time, value, source: 'manual' })
+const snack = (log: Log, time: number, totalCarbs = 20) =>
+  log.history.meals.push({ id: 's' + time, time, totalCarbs, absorptionMin: 60, items: [] })
+const inject = (log: Log, time: number, insulinId: InsulinId, units: number) =>
+  log.history.doses.push({ id: 'i' + time, time, insulinId, units, role: insulinId === 'aspart' ? 'bolus' : 'basal', source: 'manual' })
+
+/** 和应用读取的顺序一样：试算新的在前，历史按时间升序 */
+function rowsOf(log: Log, until = now): ReviewRow[] {
+  log.trials.sort((a, b) => b.createdAt - a.createdAt)
+  for (const list of Object.values(log.history)) (list as { time: number }[]).sort((a, b) => a.time - b.time)
+  return log.trials.filter(t => t.review?.actualBg !== undefined).map(t => buildReviewRow(t, log.history, until))
+}
+const report = (log: Log, more: Partial<Parameters<typeof breakfastReport>[0]> = {}) => breakfastReport({
+  rows: rowsOf(log, more.now), trials: log.trials, history: log.history, profile, params, targets: APP_DEFAULT_TARGETS, now,
+  versions: [version('v', { icrBreakfast: 10.9 })], ...more,
+})
+
+const HIGH = [0.6, 1.4, 1, 1.2, 0.8]
+/** 20–24 日的早餐，20–22 日的晚餐 */
+function fiveHighBreakfasts(errors = HIGH, dinner = 0): Log {
+  const log = empty()
+  errors.forEach((error, i) => eat(log, at(20 + i), { error }))
+  for (const day of [20, 21, 22]) eat(log, at(day, 18), { error: dinner })
+  return log
+}
+
+describe('用哪些早餐', () => {
+  it('5 天早餐偏高、3 天晚餐正常，给出改小的建议', () => {
+    const r = report(fiveHighBreakfasts())
+    expect(r.advice).toEqual({ kind: 'tighten', value: 10.1, low: 9.8, high: 10.1 })
+    expect(r).toMatchObject({ total: 5, usable: 5, days: 5, reasons: [] })
+    expect(r.meanError).toBeCloseTo(1)
+  })
+  it('没有记录时次数和平均误差都是 0', () => {
+    expect(report(empty())).toEqual({
+      advice: { kind: 'wait', reason: 'few' }, total: 0, usable: 0, days: 0, meanError: 0, reasons: [],
+    })
+  })
+  it('不看有没有设早餐系数，没设时一样用自己的记录', () => {
+    expect(report(fiveHighBreakfasts([0.6, 1, 1.4, 1, 1]), { params: unset, versions: [version('v')] }))
+      .toMatchObject({ advice: { kind: 'tighten', value: 11.4 }, total: 5, usable: 5 })
+  })
+  it('旧系数版本、其他针型、快糖、没复盘的、11 点后吃的、窗口外的，都不算进早餐次数', () => {
+    const others: ((log: Log) => void)[] = [
+      log => eat(log, at(25), { error: 9, versionId: 'old' }), log => eat(log, at(25), { error: 9, insulinId: 'lispro' }),
+      log => eat(log, at(25), { error: 9, absorptionMin: 60 }), log => eat(log, at(25), { reviewed: false }),
+      log => eat(log, at(25, 10, 50), { error: 9, mealOffsetMin: 15 }), log => eat(log, at(12), { error: 9 }),
+    ]
+    for (const add of others) {
+      const log = fiveHighBreakfasts()
+      add(log)
+      expect(report(log)).toMatchObject({ total: 5, usable: 5, days: 5, reasons: [] })
+    }
+  })
+  it('13 日是近 14 天的第一天，吃饭时间在 11 点前就算早餐', () => {
+    const log = fiveHighBreakfasts()
+    eat(log, at(13, 4), { error: 1 })
+    eat(log, at(14, 10, 45), { error: 1, mealOffsetMin: 0 })
+    expect(report(log)).toMatchObject({ total: 7, usable: 7, days: 7 })
+  })
+  it('记录不可靠、改过设置、核对时间不同、出现低血糖的，算次数但不用，并说明原因', () => {
+    const cases: [(log: Log) => void, string][] = [
+      [log => { eat(log, at(25), { error: 9 }); snack(log, at(25, 9)) }, '期间有额外进食'],
+      [log => eat(log, at(25), { error: 9, key: 'old' }), '中间改过用药或目标设置'],
+      [log => eat(log, at(25), { error: 9, minutes: 120 }), '核对时间和设置的不一样'],
+      [log => { eat(log, at(25), { error: 9 }); measure(log, at(25, 9), 3.5) }, '出现过低血糖'],
+    ]
+    for (const [add, reason] of cases) {
+      const log = fiveHighBreakfasts()
+      add(log)
+      expect(report(log)).toMatchObject({ total: 6, usable: 5, days: 5, reasons: [reason] })
+    }
+  })
+  it('核对时碳水还没吸收到九成的不用', () => {
+    const log = empty(), early = { ...profile, reviewDelayMin: 120 }, key = candidateKey(early)
+    for (const day of [20, 21, 22]) eat(log, at(day), { error: 3, minutes: 120, key }) // 吸收 78%
+    eat(log, at(23), { error: 1, minutes: 120, absorptionMin: 120, key })
+    expect(report(log, { profile: early })).toMatchObject({
+      total: 4, usable: 1, days: 1, meanError: 1, reasons: ['吃的东西吸收慢，核对时还没吸收完'],
+    })
+  })
+  it('吃得晚时按吃饭时间算吸收了多少，已吸收的部分参与折算', () => {
+    const log = empty()
+    for (const day of [20, 21, 22, 23, 24]) eat(log, at(day), { error: 1.1, mealOffsetMin: 30 }) // 吸收 94%
+    for (const day of [20, 21, 22]) eat(log, at(day, 18))
+    // 2.5 ÷ (2.5/10.9 + 1.1/(45 × 0.944)) = 9.8；按全吸收算是 9.9
+    expect(report(log).advice).toMatchObject({ kind: 'tighten', value: 9.8 })
+  })
+  it('原因按出现次数从多到少，最多写两条', () => {
+    const log = fiveHighBreakfasts([1])
+    eat(log, at(13), { key: 'old' })
+    for (const day of [14, 15, 16]) { eat(log, at(day)); snack(log, at(day, 9)) }
+    for (const day of [17, 18]) eat(log, at(day), { minutes: 120 })
+    expect(report(log)).toMatchObject({ total: 7, usable: 1, reasons: ['期间有额外进食', '核对时间和设置的不一样'] })
+  })
+  it('同一次试算、同一次实测都只用一次', () => {
+    const log = fiveHighBreakfasts([9, 9, 9, 9])
+    const rows = rowsOf(log), first = rows.find(r => r.trial.createdAt === at(20))!
+    const twin = structuredClone(first)
+    twin.trial.id = 'twin'
+    expect(report(log, { rows: [...rows, first] })).toMatchObject({ total: 4, usable: 4 })
+    expect(report(log, { rows: [...rows, twin] })).toMatchObject({ total: 5, usable: 4, reasons: [] })
+  })
+})
+
+describe('午餐和晚餐作比较', () => {
+  it('三餐都高时扣掉共有的部分，但写给人看的平均误差不扣', () => {
+    const r = report(fiveHighBreakfasts([1.2, 1, 1.4, 1.2, 1.2], 1.2))
+    expect(r.advice).toEqual({ kind: 'keep', reason: 'close' })
+    expect(r.meanError).toBeCloseTo(1.2)
+  })
+  it('要 3 个不同日期，同一天的午餐和晚餐只算一天', () => {
+    const log = fiveHighBreakfasts()
+    log.trials = log.trials.filter(t => t.createdAt !== at(22, 18))
+    eat(log, at(21, 13))
+    expect(report(log).advice).toEqual({ kind: 'wait', reason: 'peers' })
+    eat(log, at(23, 13))
+    expect(report(log).advice.kind).toBe('tighten')
+  })
+  it('同一次实测只算一次，不会把共有的偏差算大', () => {
+    const log = fiveHighBreakfasts([1.5, 1.5, 1.5, 1.5, 1.5])
+    log.trials = log.trials.filter(t => t.createdAt !== at(20, 18))
+    log.history.bg = log.history.bg.filter(b => b.time !== at(20, 21))
+    eat(log, at(20, 18), { error: 1.5 }) // 三次晚餐平均高 0.5，早餐自己高 1
+    const rows = rowsOf(log), twin = structuredClone(rows.find(r => r.trial.createdAt === at(20, 18))!)
+    twin.trial.id = 'twin'
+    expect(report(log).advice).toMatchObject({ kind: 'tighten', value: 10 })
+    expect(report(log, { rows: [...rows, twin] }).advice).toMatchObject({ kind: 'tighten', value: 10 })
+  })
+  it('旧版本和不可靠的午晚餐不能拿来比', () => {
+    const base = () => {
+      const log = fiveHighBreakfasts()
+      log.trials = log.trials.filter(t => t.createdAt !== at(22, 18))
+      return log
+    }
+    const old = base(), changed = base()
+    eat(old, at(23, 18), { versionId: 'old' })
+    eat(changed, at(23, 18))
+    snack(changed, at(23, 19))
+    for (const log of [old, changed]) expect(report(log).advice).toEqual({ kind: 'wait', reason: 'peers' })
+  })
+})
+
+describe('近期低血糖', () => {
+  it('没有试算的手记低血糖也算，按现在的低血糖线', () => {
+    const log = fiveHighBreakfasts()
+    measure(log, at(25, 15), 3.8)
+    expect(report(log).advice).toEqual({ kind: 'wait', reason: 'recentLow' })
+    const line = fiveHighBreakfasts()
+    measure(line, at(25, 15), 4.2)
+    expect(report(line).advice.kind).toBe('tighten')
+    expect(report(line, { targets: { ...APP_DEFAULT_TARGETS, hypo: 4.3 } }).advice).toEqual({ kind: 'wait', reason: 'recentLow' })
+  })
+  it('近 14 天以前的不算', () => {
+    const log = fiveHighBreakfasts()
+    measure(log, at(12, 23), 3.5)
+    expect(report(log).advice.kind).toBe('tighten')
+  })
+  it('复盘里填的低血糖，删掉那条血糖记录也还算', () => {
+    const log = fiveHighBreakfasts()
+    eat(log, at(25, 18), { error: -4.5 })
+    log.history.bg = log.history.bg.filter(b => b.value > 4)
+    expect(report(log).advice).toEqual({ kind: 'wait', reason: 'recentLow' })
+  })
+  it('旧版本的复盘出现过低血糖也算', () => {
+    const log = fiveHighBreakfasts()
+    eat(log, at(25, 18), { versionId: 'old', error: -4.5 })
+    expect(report(log).advice).toEqual({ kind: 'wait', reason: 'recentLow' })
+  })
+  it('早餐后低血糖，不管有没有复盘，都建议改回和全天一样', () => {
+    const log = fiveHighBreakfasts()
+    eat(log, at(25), { reviewed: false })
+    measure(log, at(25, 10), 3.5)
+    const r = report(log)
+    expect(r.advice).toEqual({ kind: 'reset', value: 12.5, lows: 1 })
+    expect(r).toMatchObject({ total: 5, usable: 5 })
+    eat(log, at(19), { error: -4.5 })
+    expect(report(log).advice).toEqual({ kind: 'reset', value: 12.5, lows: 2 })
+  })
+  it('清理过待办的早餐也查', () => {
+    const log = empty()
+    delete eat(log, at(25), { reviewed: false }).review
+    measure(log, at(25, 10), 3.5)
+    expect(report(log).advice).toEqual({ kind: 'reset', value: 12.5, lows: 1 })
+  })
+  it('旧版本、快糖、没打短效的早餐，和药效过后的低血糖，只算近期低血糖', () => {
+    const cases: [MealOptions, number][] = [
+      [{ versionId: 'old' }, at(25, 10)], [{ absorptionMin: 60 }, at(25, 10)], [{ units: 0 }, at(25, 10)], [{}, at(25, 13, 6)],
+    ]
+    for (const [options, lowAt] of cases) {
+      const log = fiveHighBreakfasts()
+      eat(log, at(25), { reviewed: false, ...options })
+      measure(log, lowAt, 3.5)
+      expect(report(log).advice).toEqual({ kind: 'wait', reason: 'recentLow' })
+    }
+  })
+})
+
+describe('回头核对用哪些实测', () => {
+  const start = at(25)
+  const RISK = { kind: 'wait', reason: 'risk' }
+  /** 25 日一次没复盘的早餐，没设早餐系数：通过核对就给起点 10.9，5 小时后多打的约让血糖再低 1.3 */
+  function check(add: (log: Log) => void, o: MealOptions = {}, more: Parameters<typeof report>[1] = {}) {
+    const log = empty()
+    eat(log, start, { reviewed: false, ...o })
+    add(log)
+    return report(log, { params: unset, versions: [version('v')], ...more }).advice
+  }
+  const reading = (minutes: number, value: number) => (log: Log) => { measure(log, start + minutes * MIN, value) }
+  const STARTS = { kind: 'start', value: 10.9 }
+
+  it('没有手记就没有可核对的，照给起点；历史里没有动态血糖仪读数', () => {
+    expect(check(() => {})).toMatchObject(STARTS)
+  })
+  it('早餐后的手记套上新系数会低于安全下限，就不给', () => {
+    expect(check(reading(300, 6))).toEqual(RISK)
+    expect(check(reading(300, 6.4))).toMatchObject(STARTS)
+  })
+  it('只算到那时已经起作用的部分', () => {
+    expect(check(reading(30, 6))).toMatchObject(STARTS)
+    expect(check(reading(180, 6))).toEqual(RISK)
+    expect(check(reading(180, 6.2))).toMatchObject(STARTS)
+  })
+  it('用那次试算的针型和药效曲线', () => {
+    expect(check(reading(300, 6.2))).toEqual(RISK)
+    expect(check(reading(300, 6.2), { insulinId: 'regular' })).toMatchObject(STARTS)
+    expect(check(reading(300, 6.3))).toEqual(RISK)
+    expect(check(log => {
+      log.trials[0]!.context!.curveOverrides = { aspart: { type: 'exponential', tp: 75, td: 420 } }
+      reading(300, 6.3)(log)
+    })).toMatchObject(STARTS)
+  })
+  it('试算那一刻的血糖不算，之后的从头就算，本来就低于安全下限的直接挡住', () => {
+    expect(check(reading(0, 4.6))).toMatchObject(STARTS)
+    expect(check(reading(1, 4.9))).toEqual(RISK)
+  })
+  it.each(['下一餐', '下一针'])('只用到%s那一刻（含）', next => {
+    const cut = (log: Log) => next === '下一餐' ? snack(log, start + 240 * MIN) : inject(log, start + 240 * MIN, 'aspart', 2)
+    expect(check(log => { cut(log); reading(240, 6)(log) })).toEqual(RISK)
+    expect(check(log => { cut(log); reading(241, 6)(log) })).toMatchObject(STARTS)
+  })
+  it('自己的那一餐那一针（包括后来改过时间的）、没有碳水的、长效和 0 单位都不算下一餐或下一针', () => {
+    expect(check(reading(300, 6), { mealOffsetMin: 15 })).toEqual(RISK)
+    expect(check(log => { log.history.doses[0]!.time += 10 * MIN; reading(300, 6)(log) })).toEqual(RISK)
+    expect(check(log => {
+      snack(log, start + 200 * MIN, 0)
+      inject(log, start + 210 * MIN, 'glargineU300', 12)
+      inject(log, start + 220 * MIN, 'aspart', 0)
+      reading(300, 6)(log)
+    })).toEqual(RISK)
+  })
+  it('最多看 6 小时，不看还没到的时间', () => {
+    expect(check(reading(360, 6))).toEqual(RISK)
+    expect(check(reading(361, 6))).toMatchObject(STARTS)
+    expect(check(reading(300, 6), {}, { now: start + 299 * MIN })).toMatchObject(STARTS)
+    expect(check(reading(300, 6), {}, { now: start + 300 * MIN })).toEqual(RISK)
+  })
+  it('各个系数版本的早餐都核对，和那次真正用的系数比', () => {
+    const versions = [version('v'), version('same'), version('all10', { icr: 10 }), version('breakfast10', { icrBreakfast: 10 })]
+    expect(check(reading(300, 6), { versionId: 'same' }, { versions })).toEqual(RISK)
+    expect(check(reading(300, 6), { versionId: 'all10' }, { versions })).toMatchObject(STARTS)
+    expect(check(reading(300, 6), { versionId: 'breakfast10' }, { versions })).toMatchObject(STARTS)
+    expect(check(reading(300, 4.9), { versionId: 'breakfast10' }, { versions })).toEqual(RISK)
+  })
+  it('找不到那个版本时按现在的系数算', () => {
+    expect(check(reading(300, 6), { versionId: 'gone' })).toEqual(RISK)
+    expect(check(reading(300, 6.4), { versionId: 'gone' })).toMatchObject(STARTS)
+  })
+  it('其他针型的早餐也核对', () => {
+    expect(check(reading(300, 6), { insulinId: 'lispro' })).toEqual(RISK)
+  })
+  it('快糖、没吃碳水、没打短效的早餐和近 14 天以前的不核对，午餐也不核对', () => {
+    for (const o of [{ absorptionMin: 60 }, { carbs: 0 }, { units: 0 }]) expect(check(reading(300, 6), o)).toMatchObject(STARTS)
+    for (const time of [at(12), at(25, 12)]) {
+      const log = empty()
+      eat(log, time, { reviewed: false })
+      measure(log, time + 300 * MIN, 6)
+      expect(report(log, { params: unset, versions: [version('v')] }).advice).toMatchObject(STARTS)
+    }
+  })
+  it('改小时也按同样的实测核对，会过低就少改', () => {
+    const log = fiveHighBreakfasts([3, 3.4, 2.6, 3, 3])
+    expect(report(log).advice).toMatchObject({ kind: 'tighten', value: 9.5, limited: 'step' })
+    measure(log, at(24, 13), 6.2)
+    expect(report(log).advice).toMatchObject({ kind: 'tighten', value: 9.8, limited: 'safety' })
+  })
+})

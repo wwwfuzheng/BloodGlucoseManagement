@@ -11,6 +11,8 @@ const MIN = 60_000
 const MEALS = ['早餐', '午餐', '晚餐'] as const
 type Meal = typeof MEALS[number]
 type Sample = { label: Meal; date: string; error: number }
+/** error：实测 − 预测；time：实测时间；minutes：从试算时算起的分钟数 */
+export type MealSample = Sample & { time: number; minutes: number }
 
 export interface DailyTrend {
   label: Meal
@@ -37,39 +39,44 @@ function pattern(samples: Sample[]): DailyTrend['status'] {
   return 'mixed'
 }
 
+/** 这次复盘能不能拿来和预计比较：现用版本、针型和设置，记录可靠，按现用复盘时间实测的正餐。低血糖和去重由调用方处理。 */
+export function mealSample({ trial, quality, points }: ReviewRow, profile: Profile, now: number): MealSample | undefined {
+  const { createdAt, form, review } = trial
+  if (quality !== 'strong' || trial.paramVersionId !== profile.currentParamVersionId
+    || form.insulinId !== profile.bolusInsulinId || trial.context?.contextKey !== candidateKey(profile)
+    || INSULINS[form.insulinId]?.role !== 'bolus' || (form.carbs ?? 0) <= 0 || review?.actualBg === undefined) return
+  const label = mealSlot(createdAt + form.mealOffsetMin * MIN)
+  if (label === '加餐') return
+  const time = review.measuredAt ?? review.dueAt
+  if (time <= createdAt || time > now || Math.abs(time - createdAt - profile.reviewDelayMin * MIN) > MATCH_MS) return
+  const point = points.find(p => p.time === time)
+  if (!point || !Number.isFinite(point.value) || !Number.isFinite(point.predicted)) return
+  return { label, date: localDateKey(createdAt), error: point.value - point.predicted, time, minutes: (time - createdAt) / MIN }
+}
+
 /** 窗口按本地试算日期，餐次按计划进餐时刻。两个低血糖标记也涵盖复盘以外的手记。 */
 export function dailyTrends(rows: ReviewRow[], profile: Profile, now: number, days: ReviewWindow,
   hasLow: boolean, previousHasLow = false): DailyTrend[] {
   const { start, previousStart } = reviewDates(now, days)
   const current: Sample[] = [], previous: Sample[] = []
   const trials = new Set<string>(), measurements = new Set<number>()
-  const key = candidateKey(profile)
 
-  for (const { trial, quality, low, points } of rows) {
-    const { createdAt, form, review } = trial
+  for (const row of rows) {
+    const { id, createdAt } = row.trial
     if (createdAt < previousStart || createdAt > now) continue
     const recent = createdAt >= start
     // 先查风险，排除干扰或旧版本时不能把低血糖一起排除。
-    if (low) {
+    if (row.low) {
       if (recent) hasLow = true
       else previousHasLow = true
       continue
     }
-    if (quality !== 'strong' || trial.paramVersionId !== profile.currentParamVersionId
-      || form.insulinId !== profile.bolusInsulinId || trial.context?.contextKey !== key
-      || INSULINS[form.insulinId]?.role !== 'bolus' || (form.carbs ?? 0) <= 0
-      || review?.actualBg === undefined || trials.has(trial.id)) continue
-    const label = mealSlot(createdAt + form.mealOffsetMin * MIN)
-    if (label === '加餐') continue
-    const time = review.measuredAt ?? review.dueAt
-    if (time <= createdAt || time > now || measurements.has(time)
-      || Math.abs(time - createdAt - profile.reviewDelayMin * MIN) > MATCH_MS) continue
-    const point = points.find(p => p.time === time)
-    if (!point || !Number.isFinite(point.value) || !Number.isFinite(point.predicted)) continue
-    trials.add(trial.id)
-    measurements.add(time)
+    const sample = mealSample(row, profile, now)
+    if (!sample || trials.has(id) || measurements.has(sample.time)) continue
+    trials.add(id)
+    measurements.add(sample.time)
     const period = recent ? current : previous
-    period.push({ label, date: localDateKey(createdAt), error: point.value - point.predicted })
+    period.push(sample)
   }
 
   return MEALS.map(label => {

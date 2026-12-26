@@ -24,6 +24,54 @@ function history(): ReviewHistory {
     exercises: [],
   }
 }
+describe('长效时间和习惯时间相差不超过 1 小时，不算干扰', () => {
+  const HOUR = 60 * min
+  /** 在 from 开始试算，按这些时刻记长效 */
+  function quality(times: string[], doses: (number | { time: number; units?: number; insulinId?: 'degludec' })[], from = start) {
+    const shift = from - start, move = <T extends { time: number }>(rows: T[]) => rows.map(r => ({ ...r, time: r.time + shift }))
+    const h = history(), basalHabit = { ...t.context!.basalHabit, times }
+    const trial: TrialRecord = {
+      ...t, createdAt: from, context: { ...t.context!, basalHabit }, prediction: t.prediction.map(p => ({ ...p, t: p.t + shift })),
+      review: { ...t.review!, dueAt: t.review!.dueAt + shift, measuredAt: t.review!.measuredAt! + shift },
+    }
+    const basal = doses.map(d => typeof d === 'number' ? { time: d } : d).map((d, i) => ({
+      insulinId: basalHabit.insulinId, units: basalHabit.unitsPerDose, ...d, id: 'basal' + i, role: 'basal' as const, source: 'manual' as const,
+    }))
+    const all: ReviewHistory = { ...h, bg: move(h.bg), meals: move(h.meals), doses: [...move(h.doses), ...basal].sort((a, b) => a.time - b.time) }
+    return buildReviewRow(trial, all, from + 400 * min).quality
+  }
+
+  it('习惯 11:00：提前或推后都可以，60 分钟以内算同一针', () => {
+    expect(quality(['11:00'], [at(88)])).toBe('strong')
+    expect(quality(['11:00'], [at(32)])).toBe('strong')
+    expect(quality(['11:00'], [at(120)])).toBe('strong')
+    expect(quality(['11:00'], [at(121)])).toBe('excluded')
+  })
+  it('按记录上显示的时分比较，秒数不影响', () => {
+    expect(quality(['11:00'], [at(120) + 59_000])).toBe('strong')
+    expect(quality(['12:00'], [at(60)])).toBe('strong')
+    expect(quality(['12:00'], [at(60) - 1000])).toBe('excluded')
+  })
+  it('种类或剂量不同仍算干扰', () => {
+    expect(quality(['11:00'], [{ time: at(70), units: 13 }])).toBe('excluded')
+    expect(quality(['11:00'], [{ time: at(70), insulinId: 'degludec' }])).toBe('excluded')
+  })
+  it('同一个习惯时间只能用一次，试算前已经打过的也算', () => {
+    expect(quality(['11:00'], [at(50), at(70)])).toBe('excluded')
+    expect(quality(['10:00'], [at(-5), at(30)])).toBe('excluded')
+    expect(quality(['10:00'], [at(30)])).toBe('strong')
+  })
+  it('一天两次时各对各的习惯时间', () => {
+    expect(quality(['10:15', '12:30'], [at(20), at(140)])).toBe('strong')
+    expect(quality(['10:20', '11:00'], [at(25), at(55)])).toBe('strong') // 两个都在 1 小时内时取最近的
+  })
+  it('跨过午夜也能对上', () => {
+    const night = start + 12 * HOUR // 22:00
+    expect(quality(['23:30'], [night + 130 * min], night)).toBe('strong') // 次日 00:10
+    expect(quality(['00:10'], [night + 90 * min], night)).toBe('strong') // 前一天 23:30
+    expect(quality(['23:30'], [night + 151 * min], night)).toBe('excluded') // 次日 00:31
+  })
+})
 describe('按原始试算核对实测', () => {
   it('试算当时有前餐或运动，删除这些历史记录也不能升级为可供核对', () => {
     for (const flags of [{ priorMeal:true }, { recentExercise:true }]) {
@@ -39,7 +87,7 @@ describe('按原始试算核对实测', () => {
     h.doses.push(dose)
     expect(buildReviewRow(trial,h,at(400)).quality).toBe('strong')
     for (const extra of [[{ ...dose, units:15 }], [{ ...dose, insulinId:'degludec' as const }],
-      [{ ...dose, time:at(88) }], [dose, { ...dose, id:'duplicate' }]]) {
+      [{ ...dose, time:at(121) }], [dose, { ...dose, id:'duplicate' }]]) {
       const h = history()
       h.doses.push(...extra)
       const row = buildReviewRow(trial,h,at(400))

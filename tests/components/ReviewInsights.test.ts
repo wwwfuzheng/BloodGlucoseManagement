@@ -127,3 +127,24 @@ it('同期的其他系数写出那一版的早餐系数', async () => {
   await flushPromises()
   expect(w.find('.history').text()).toContain('碳水系数 12.5 · 早餐 9 · 敏感系数 2.5')
 })
+
+it('作用末期反复偏高时，设了早餐系数就写明该核对早餐的还是全天的', async () => {
+  const store = useProfileStore()
+  const { candidateKey } = await import('../../src/ui/candidate')
+  const show = (icrBreakfast?: number) => store.setParams({ icr: 12.5, isf: 2.5, icrBreakfast }, now - 1000).then(() => {
+    const rows = [24, 25, 26].map((day): ReviewRow => {
+      const at = new Date(2026, 5, day, 8).getTime(), measured = at + 180 * 60000, end = at + 300 * 60000
+      return {
+        trial: { id: 'r' + day, createdAt: at, paramVersionId: store.params!.id, targets: DEFAULT_TARGETS, warnings: [],
+          form: { bg: 8, insulinId: 'aspart', units: 4, carbs: 40, trend: 'flat', absorptionMin: 180, mealOffsetMin: 0 },
+          prediction: [{ t: at, bg: 8 }, { t: end, bg: 7 }], review: { dueAt: measured, actualBg: 7 },
+          context: { contextKey: candidateKey(store.profile!), durationMin: 300, iob: 0, curveOverrides: {}, exerciseScale: 1, basalHabit: store.profile!.basalHabit } },
+        quality: 'strong', low: false, reasons: [],
+        points: [{ time: measured, value: 7, predicted: 7, minutes: 180, end: false }, { time: end, value: 10, predicted: 7, minutes: 300, end: true }],
+      }
+    })
+    return mount(ReviewInsights, { props: { rows, now }, global: { stubs: { ReviewChart: true } } }).get('.next-step').text()
+  })
+  expect(await show()).toContain('再和医生核对碳水系数。')
+  expect(await show(10.9)).toContain('再和医生核对早餐碳水系数。')
+})

@@ -19,7 +19,9 @@ const props = defineProps<{
 }>()
 const store = useProfileStore()
 const days = ref<ReviewWindow>(DEFAULT_REVIEW_WINDOW)
-const report = computed(() => store.profile && reviewInsights(props.rows, store.profile, props.now, days.value))
+const report = computed(() => store.profile && reviewInsights(
+  props.rows, store.profile, props.now, days.value, store.params?.icrBreakfast !== undefined,
+))
 const facts = computed(() => store.profile && periodFacts(
   props.trials ?? props.rows.map(r => r.trial), props.bg ?? [], store.profile, store.targets.hypo, props.now, days.value,
 ))

@@ -2,7 +2,7 @@ import type { BgReading, DoseRecord, ExerciseRecord, MealRecord, TrialRecord } f
 import { bolusIob, resolveCatalog } from '../engine/insulinCurve'
 import { INSULINS } from '../engine/insulins'
 import { predictedAt } from '../engine/review'
-import { formatHHmm, localDateKey } from '../engine/time'
+import { localDateKey, localTimeOn } from '../engine/time'
 
 const MIN = 60_000
 export const MATCH_MS = 5 * MIN
@@ -63,6 +63,21 @@ export function firstLow(t: TrialRecord, history: ReviewHistory, now: number) {
   return time
 }
 
+/** 长效和习惯时间相差不超过这么多分钟，算按时打的 */
+const BASAL_MATCH_MIN = 60
+
+/** 这一针对应哪个习惯时间：前一天、当天、后一天里最近的一个，差得太多就没有。按记录上显示的时分比，不看秒。 */
+function habitTime(time: number, times: string[]): number | undefined {
+  const minute = Math.floor(time / MIN) * MIN
+  const gap = (slot: number) => Math.abs(slot - minute)
+  return [-1, 0, 1].flatMap(offset => {
+    const day = new Date(time)
+    day.setHours(12, 0, 0, 0)
+    day.setDate(day.getDate() + offset)
+    return times.map(hhmm => localTimeOn(day.getTime(), hhmm))
+  }).filter(slot => gap(slot) <= BASAL_MATCH_MIN * MIN).sort((a, b) => gap(a) - gap(b))[0]
+}
+
 export function buildReviewRow(t: TrialRecord, history: ReviewHistory, now: number): ReviewRow {
   const r = t.review!
   const start = t.createdAt, measured = r.measuredAt ?? r.dueAt
@@ -111,16 +126,19 @@ export function buildReviewRow(t: TrialRecord, history: ReviewHistory, now: numb
   }
   markChange(doses.find(d => d.id !== t.doseId && d.units > 0 && INSULINS[d.insulinId]?.role === 'bolus'), '期间又打了短效')
   const habit = t.context?.basalHabit
-  const taken = new Set<string>()
-  markChange(doses.find(d => {
-    if (INSULINS[d.insulinId]?.role !== 'basal' || !(d.units > 0)) return false
-    const time = formatHHmm(d.time)
-    const slot = localDateKey(d.time) + time
-    if (!habit || d.insulinId !== habit.insulinId || d.units !== habit.unitsPerDose
-      || !habit.times.includes(time) || taken.has(slot)) return true
+  const taken = new Set<number>()
+  /** 种类、剂量和习惯一样，又对得上一个还没用过的习惯时间 */
+  function fitsHabit(d: DoseRecord) {
+    if (!habit || d.insulinId !== habit.insulinId || d.units !== habit.unitsPerDose) return false
+    const slot = habitTime(d.time, habit.times)
+    if (slot === undefined || taken.has(slot)) return false
     taken.add(slot)
-    return false
-  }), '期间长效记录与习惯不符')
+    return true
+  }
+  const isBasal = (d: DoseRecord) => INSULINS[d.insulinId]?.role === 'basal' && d.units > 0
+  // 试算前刚打过的那针先占用它的习惯时间，试算后再打一针才看得出是重复的
+  between(history.doses, start - (2 * BASAL_MATCH_MIN + 1) * MIN, start - 1).filter(isBasal).forEach(fitsHabit)
+  markChange(doses.find(d => isBasal(d) && !fitsHabit(d)), '期间长效记录与习惯不符')
   markChange(meals.find(m => m.id !== t.mealId && m.totalCarbs > 0 && m.time >= start), '期间有额外进食')
   markChange(exercises.find(e => e.id !== t.exerciseId && e.time + e.durationMin * MIN > start && e.time <= until), '期间有额外运动')
   if (changedAt > measured && changedAt <= until) {

@@ -124,6 +124,48 @@ describe('日常分析', () => {
   })
 })
 
+describe('作用末期的提示把早餐和其他餐分开', () => {
+  /** 作用末期比预计（6）偏高的复盘 */
+  const high = (day: number, hour: number) => {
+    const r = row(at(day, hour))
+    r.points[1]!.value = 10
+    return r
+  }
+  const breakfasts = [26, 27, 28].map(d => high(d, 8)), others = [26, 27, 28].map(d => high(d, d === 27 ? 18 : 12))
+  const signals = (rows: ReviewRow[], breakfastSet?: boolean) => reviewInsights(rows, profile, now, 7, breakfastSet).signals
+
+  it('没设早餐系数时，两组都核对碳水系数', () => {
+    expect(signals([...breakfasts, ...others])).toEqual([
+      '早餐的 3 次复盘中，作用末期实测都比预计高 2 mmol/L 以上。先核对饭量、进餐时间，再和医生核对碳水系数。',
+      '其他餐的 3 次复盘中，作用末期实测都比预计高 2 mmol/L 以上。先核对饭量、进餐时间，再和医生核对碳水系数。',
+    ])
+  })
+  it('设了早餐系数时，写明该核对哪个', () => {
+    const [breakfast, other] = signals([...breakfasts, ...others], true)
+    expect(breakfast).toContain('早餐的 3 次')
+    expect(breakfast).toContain('再和医生核对早餐碳水系数。')
+    expect(other).toContain('其他餐的 3 次')
+    expect(other).toContain('再和医生核对全天碳水系数。')
+  })
+  it('各自要满 3 个日期，按吃饭时间分，方向不同也分开说', () => {
+    expect(signals([...breakfasts.slice(0, 2), others[2]!])).toEqual([])
+    const later = high(28, 10)
+    later.trial.form.mealOffsetMin = 30
+    later.trial.createdAt = at(28, 10, 40) // 11:10 吃，算午餐
+    expect(signals([...breakfasts.slice(0, 2), later])).toEqual([])
+    const low = others.map(r => structuredClone(r))
+    for (const r of low) r.points[1]!.value = 3
+    expect(signals([...breakfasts, ...low]).map(s => s.slice(0, 3) + (s.includes('低') ? '低' : '高'))).toEqual(['早餐的高', '其他餐低'])
+  })
+  it('单独纠正的提示不变', () => {
+    const corrections = breakfasts.map(r => structuredClone(r))
+    for (const r of corrections) Object.assign(r.trial.form, { carbs: 0, bg: 12 })
+    expect(signals(corrections, true)).toEqual([
+      '单独纠正的 3 次复盘中，作用末期实测都比预计高 2 mmol/L 以上。可和医生核对敏感系数。',
+    ])
+  })
+})
+
 describe('候选对照', () => {
   it('仅用建立后同条件的完整复盘，按主点实测时刻插值，每次实测只用一次', () => {
     const valid = row(at(3)), duplicate = row(at(3)), standard = row(at(4))
