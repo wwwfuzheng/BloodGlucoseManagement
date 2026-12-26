@@ -182,7 +182,7 @@ function lowestFrom(value: number, floor: number, allowed: (v: number) => boolea
 }
 
 /**
- * 不值得改小时的说明，都看平均值，不看打得较少的一头：扣掉三餐共有的部分后平均仍然值得改，是每天差别大、看不准；
+ * 不值得改小时的说明，都看平均值，不看打得较少的一头：扣掉三餐共有的部分后平均仍然值得改，是还看不准；
  * 不扣时才值得改，是午晚餐也高；都不值得改，才是接近预计。
  */
 function keepAsIs({ own, net }: Estimates, cur: number): BreakfastAdvice {

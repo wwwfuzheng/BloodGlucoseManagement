@@ -167,7 +167,10 @@ describe('午餐和晚餐作比较', () => {
   })
   it('卡片写的原因和记录对得上', () => {
     const lines = (log: Log) => breakfastText(report(log, { params: unset, versions: [version('v')] }), unset)!.lines
-    expect(lines(fiveHighBreakfasts([5, 4, 0, 0, -1.5]))).toEqual(['早餐平均偏高，但每天差别较大，还看不准。先不改，再记几天。'])
+    // 后一组每天几乎一样，只是平均刚好在 5% 边上，所以不说差别大
+    for (const errors of [[5, 4, 0, 0, -1.5], [0.52, 0.53, 0.54, 0.55, 0.56]]) {
+      expect(lines(fiveHighBreakfasts(errors))).toEqual(['早餐平均偏高，但还看不准。先不改，再记几天。'])
+    }
     expect(lines(fiveHighBreakfasts([0.6, 0.6, 0.6, 0.6, 0.6], 0.1)))
       .toEqual(['午餐或晚餐平均也比预计高一些。去掉这部分，早餐多出来的不多，先不用单独改早餐。'])
     // 每克算是低的，直接平均是高 0.8
@@ -792,7 +795,7 @@ describe('卡片上的文案', () => {
   it.each<[BreakfastAdvice, string, string]>([
     [{ kind: 'keep', reason: 'notHigh' }, '先不用改', '早餐实测没有高于预计，不用多打。'],
     [{ kind: 'keep', reason: 'close' }, '先不用改', '早餐实测平均和预计接近。'],
-    [{ kind: 'keep', reason: 'unclear' }, '先不用改', '早餐平均偏高，但每天差别较大，还看不准。先不改，再记几天。'],
+    [{ kind: 'keep', reason: 'unclear' }, '先不用改', '早餐平均偏高，但还看不准。先不改，再记几天。'],
     [{ kind: 'keep', reason: 'shared' }, '先不用改', '午餐或晚餐平均也比预计高一些。去掉这部分，早餐多出来的不多，先不用单独改早餐。'],
     [{ kind: 'wait', reason: 'recentLow' }, '先不推荐多打', '近 14 天出现过低血糖，请先和医生核对。'],
     [{ kind: 'wait', reason: 'few' }, '记录还不够', '要有 5 天能比较的早餐，现在有 2 天。'],
