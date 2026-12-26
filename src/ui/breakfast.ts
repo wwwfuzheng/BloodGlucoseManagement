@@ -221,8 +221,9 @@ const LIMITED = {
 
 const KEEP = {
   notHigh: '早餐实测没有高于预计，不用多打。',
-  close: '早餐实测和预计接近。',
-  shared: '三餐都偏高，不只是早餐，先不用单独改早餐。可以和医生核对全天系数。',
+  close: '早餐实测平均和预计接近。',
+  unclear: '早餐平均偏高，但每天差别较大，还看不准。先不改，再记几天。',
+  shared: '午餐或晚餐平均也比预计高一些。去掉这部分，早餐多出来的不多，先不用单独改早餐。',
 } as const
 
 const WAIT = {
@@ -237,6 +238,11 @@ export interface BreakfastText { title: string; lines: string[]; action?: string
 /** 范围两头一样时为空 */
 const rangeClause = (low: number, high: number): string =>
   low < high ? `算下来约 ${low}–${high} 克/单位，取打得较少的一头。` : ''
+
+/** 判断按每克碳水算，直接平均偶尔是高的，这时不能说没有高于预计 */
+function keepLine(reason: keyof typeof KEEP, meanError: number): string {
+  return reason === 'notHigh' && errorClause(meanError, '高') ? '按记录算，早餐不用多打。' : KEEP[reason]
+}
 
 /** 自己填的可能比推荐的上限还小，所以写实际多打了多少 */
 function limitLine({ icr, icrBreakfast = icr }: Params): string {
@@ -279,7 +285,7 @@ export function breakfastText({ advice, days, meanError }: BreakfastReport, p: P
       return { title: '建议先改回和全天一样', lines: [`${DAYS}早餐后有 ${advice.lows} 次低血糖。`], action: '改回和全天一样' }
     case 'keep':
       if (advice.reason === 'atLimit') return { title: '已经到上限', lines: [limitLine(p)] }
-      return { title: p.icrBreakfast === undefined ? '先不用设' : '先不用改', lines: [KEEP[advice.reason]] }
+      return { title: p.icrBreakfast === undefined ? '先不用设' : '先不用改', lines: [keepLine(advice.reason, meanError)] }
     case 'wait': {
       const [title, line] = WAIT[advice.reason]
       return { title, lines: [line(days)] }

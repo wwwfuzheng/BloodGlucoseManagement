@@ -165,6 +165,16 @@ describe('午餐和晚餐作比较', () => {
     eat(log, at(23, 13))
     expect(report(log).advice.kind).toBe('tighten')
   })
+  it('卡片写的原因和记录对得上', () => {
+    const lines = (log: Log) => breakfastText(report(log, { params: unset, versions: [version('v')] }), unset)!.lines
+    expect(lines(fiveHighBreakfasts([5, 4, 0, 0, -1.5]))).toEqual(['早餐平均偏高，但每天差别较大，还看不准。先不改，再记几天。'])
+    expect(lines(fiveHighBreakfasts([0.6, 0.6, 0.6, 0.6, 0.6], 0.1)))
+      .toEqual(['午餐或晚餐平均也比预计高一些。去掉这部分，早餐多出来的不多，先不用单独改早餐。'])
+    // 每克算是低的，直接平均是高 0.8
+    const uneven = empty()
+    ;[[20, -1.5], [60, 2], [60, 2]].forEach(([carbs, error], i) => eat(uneven, at(20 + i), { carbs, error }))
+    expect(lines(uneven)).toEqual(['按记录算，早餐不用多打。'])
+  })
   it('打没打多只看早餐：早餐高 0.5、晚餐高 1.5 时不说偏低，早餐低时照样改大', () => {
     const high = report(fiveHighBreakfasts([0.5, 0.4, 0.6, 0.5, 0.5], 1.5))
     expect(high.advice).toEqual({ kind: 'keep', reason: 'close' })
@@ -781,17 +791,23 @@ describe('卡片上的文案', () => {
   })
   it.each<[BreakfastAdvice, string, string]>([
     [{ kind: 'keep', reason: 'notHigh' }, '先不用改', '早餐实测没有高于预计，不用多打。'],
-    [{ kind: 'keep', reason: 'close' }, '先不用改', '早餐实测和预计接近。'],
-    [{ kind: 'keep', reason: 'shared' }, '先不用改', '三餐都偏高，不只是早餐，先不用单独改早餐。可以和医生核对全天系数。'],
+    [{ kind: 'keep', reason: 'close' }, '先不用改', '早餐实测平均和预计接近。'],
+    [{ kind: 'keep', reason: 'unclear' }, '先不用改', '早餐平均偏高，但每天差别较大，还看不准。先不改，再记几天。'],
+    [{ kind: 'keep', reason: 'shared' }, '先不用改', '午餐或晚餐平均也比预计高一些。去掉这部分，早餐多出来的不多，先不用单独改早餐。'],
     [{ kind: 'wait', reason: 'recentLow' }, '先不推荐多打', '近 14 天出现过低血糖，请先和医生核对。'],
     [{ kind: 'wait', reason: 'few' }, '记录还不够', '要有 5 天能比较的早餐，现在有 2 天。'],
     [{ kind: 'wait', reason: 'peers' }, '还缺午餐或晚餐', '要有 3 天能比较的午餐或晚餐，才看得出是不是只有早餐偏高。'],
     [{ kind: 'wait', reason: 'risk' }, '先不推荐多打', '看过去的早餐记录，再加量可能就打多了。请先和医生核对。'],
   ])('%o 不给按钮', (advice, title, line) => {
-    expect(text(advice, { days: 2 })).toEqual({ title, lines: [line] })
+    expect(text(advice, { days: 2, meanError: 0 })).toEqual({ title, lines: [line] })
+  })
+  it('不用多打，但平均误差是高的：不说没有高于预计', () => {
+    const line = (meanError: number) => text({ kind: 'keep', reason: 'notHigh' }, { meanError })!.lines
+    for (const meanError of [0.8, 0.05]) expect(line(meanError)).toEqual(['按记录算，早餐不用多打。'])
+    for (const meanError of [0.04, 0, -0.8]) expect(line(meanError)).toEqual(['早餐实测没有高于预计，不用多打。'])
   })
   it('没设早餐系数时写「先不用设」', () => {
-    for (const reason of ['notHigh', 'close', 'shared'] as const) {
+    for (const reason of ['notHigh', 'close', 'shared', 'unclear'] as const) {
       expect(text({ kind: 'keep', reason }, {}, unset)!.title).toBe('先不用设')
     }
   })

@@ -37,7 +37,7 @@ export type BreakfastAdvice =
   | { kind: 'start' | 'loosen'; value: number; low: number; high: number }
   | { kind: 'tighten'; value: number; low: number; high: number; limited?: 'step' | 'total' | 'safety' }
   | { kind: 'reset'; value: number; lows: number }
-  | { kind: 'keep'; reason: 'notHigh' | 'close' | 'shared' | 'atLimit' }
+  | { kind: 'keep'; reason: 'notHigh' | 'close' | 'shared' | 'unclear' | 'atLimit' }
   | { kind: 'wait'; reason: 'recentLow' | 'few' | 'peers' | 'risk' }
 
 /** 只用来抵消浮点误差 */
@@ -181,9 +181,13 @@ function lowestFrom(value: number, floor: number, allowed: (v: number) => boolea
   return low
 }
 
-/** 不值得改小时的说明。beforeShared 是没扣掉三餐共有误差时算出的系数：那时值得改，就说明是三餐都高 */
-const keepClose = (beforeShared: number, cur: number): BreakfastAdvice =>
-  ({ kind: 'keep', reason: worthCut(beforeShared, cur) ? 'shared' : 'close' })
+/**
+ * 不值得改小时的说明，都看平均值，不看打得较少的一头：扣掉三餐共有的部分后平均仍然值得改，是每天差别大、看不准；
+ * 不扣时才值得改，是午晚餐也高；都不值得改，才是接近预计。
+ */
+function keepAsIs({ own, net }: Estimates, cur: number): BreakfastAdvice {
+  return { kind: 'keep', reason: worthCut(net.mid, cur) ? 'unclear' : worthCut(own.mid, cur) ? 'shared' : 'close' }
+}
 
 function loosen(cur: number, icr: number, own: Estimate): BreakfastAdvice {
   const value = Math.min(icr, own.high)
@@ -205,15 +209,16 @@ const waitForDays = (a: BreakfastInput): BreakfastAdvice =>
 function start(a: BreakfastInput, est?: Estimates): BreakfastAdvice {
   const { icr } = a.params
   const research = researchStart(icr), value = Math.max(research, est?.net.mid ?? 0)
-  if (est && !worthCut(value, icr)) return keepClose(est.own.mid, icr)
+  if (est && !worthCut(value, icr)) return keepAsIs(est, icr)
   if (!isSafe(a, value)) return { kind: 'wait', reason: 'risk' }
   if (a.tooStrong.length) return waitForDays(a)
   const low = value > research ? value : lowestFrom(value, icr / BREAKFAST_RULES.maxTotal, v => isSafe(a, v))
   return { kind: 'start', value, low, high: value }
 }
 
-function tighten(a: BreakfastInput, cur: number, { own, net }: Estimates): BreakfastAdvice {
-  if (!worthCut(net.high, cur)) return keepClose(own.high, cur)
+function tighten(a: BreakfastInput, cur: number, est: Estimates): BreakfastAdvice {
+  const { net } = est
+  if (!worthCut(net.high, cur)) return keepAsIs(est, cur)
   const step = up1(cur / BREAKFAST_RULES.maxStep), total = up1(a.params.icr / BREAKFAST_RULES.maxTotal)
   let value = Math.max(net.high, step, total)
   if (!worthCut(value, cur)) return { kind: 'keep', reason: 'atLimit' }

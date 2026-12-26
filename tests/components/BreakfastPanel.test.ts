@@ -29,7 +29,7 @@ function show(advice: BreakfastAdvice, more: Partial<BreakfastReport> = {}, busy
   return mount(BreakfastPanel, { props: { report, busy }, global: { plugins: [Vant] } })
 }
 const links = (w: ReturnType<typeof show>) => w.findAll('a').map(a => [a.text(), a.attributes('href')])
-const FILL_IN = ['自己填，或停用', '#/settings?section=params']
+const SETTINGS = '#/settings?section=params'
 
 it('写现在的早餐系数、建议和理由，点按钮只发出事件', async () => {
   const profile = useProfileStore()
@@ -39,18 +39,18 @@ it('写现在的早餐系数、建议和理由，点按钮只发出事件', asyn
   for (const text of ['现在 10.9', '建议改成 10.1', '近 14 天有 5 天早餐能比较，实测平均比预计高约 1.0。',
     '算下来约 9.8–10.1 克/单位，取打得较少的一头。']) expect(w.text()).toContain(text)
   expect(w.text()).not.toContain('没用上')
-  expect(links(w)).toEqual([FILL_IN])
+  expect(links(w)).toEqual([['自己填，或停用', SETTINGS]])
   await w.get('button').trigger('click')
   expect(w.get('button').text()).toBe('改成 10.1')
   expect(w.emitted('adopt')).toHaveLength(1)
   expect(profile.params!.icrBreakfast).toBe(10.9)
 })
 
-it('没设时写和全天一样；给起点时要先确认上午稳不稳', () => {
+it('没设时写和全天一样，链接不提停用；给起点时要先确认上午稳不稳', () => {
   const w = show(START)
   expect(w.text()).toContain('现在和全天一样')
   expect(w.get('button').text()).toBe('设为 10.9')
-  expect(links(w)).toEqual([['先确认上午不吃不打时血糖稳', '#/calibrate'], FILL_IN])
+  expect(links(w)).toEqual([['先确认上午不吃不打时血糖稳', '#/calibrate'], ['自己填', SETTINGS]])
   expect(links(show({ ...START, value: 11.3, low: 11.3, high: 11.3 }))[0]).toEqual(['先确认上午不吃不打时血糖稳', '#/calibrate'])
 })
 
@@ -75,5 +75,5 @@ it('算出来的数存不了时，只留自己填的入口', async () => {
   const w = show({ kind: 'start', value: 1.9, low: 1.9, high: 1.9 })
   expect(w.find('button').exists()).toBe(false)
   expect(w.text()).not.toContain('1.9')
-  expect(links(w)).toEqual([FILL_IN])
+  expect(links(w)).toEqual([['自己填', SETTINGS]])
 })

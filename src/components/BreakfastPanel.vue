@@ -24,7 +24,7 @@ const unused = computed(() => props.report.total - props.report.usable)
       <van-button v-if="text.action" type="primary" block :disabled="busy" @click="emit('adopt')">{{ text.action }}</van-button>
     </template>
     <p v-if="unused > 0">有 {{ unused }} 次早餐没用上{{ report.reasons.length ? `，主要是：${report.reasons.join('、')}` : '' }}</p>
-    <a href="#/settings?section=params">自己填，或停用</a>
+    <a href="#/settings?section=params">{{ profile.params.icrBreakfast === undefined ? '自己填' : '自己填，或停用' }}</a>
   </section>
 </template>
 

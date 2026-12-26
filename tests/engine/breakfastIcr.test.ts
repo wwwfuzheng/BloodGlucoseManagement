@@ -94,13 +94,21 @@ describe('早餐偏高时改小', () => {
   })
   it('早餐自己本来就接近预计时，不说成三餐都高', () => {
     expect(advise(10.9, [0.2, 0, 0.1, 0.2, 0], { peers: peers(3, 1.2) })).toEqual({ kind: 'keep', reason: 'close' })
-    // 忽高忽低：平均值虽然到了 5%，取打得较少的一头就不到
-    expect(advise(10.9, [4, -3, 3.5, -2, 1], { peers: peers(3, 0.5) })).toEqual({ kind: 'keep', reason: 'close' })
+  })
+  it('平均到了 5%，扣掉午晚餐高的部分就不到：午晚餐只高一点也是这个原因', () => {
+    expect(advise(undefined, [0.6, 0.6, 0.6, 0.6, 0.6], { peers: peers(3, 0.1) })).toEqual({ kind: 'keep', reason: 'shared' })
+    expect(advise(10.9, [4, -3, 3.5, -2, 1], { peers: peers(3, 0.5) })).toEqual({ kind: 'keep', reason: 'shared' })
+  })
+  it('平均明显偏高、但每天差别大，取打得较少的一头不到 5%：说看不准，不说接近', () => {
+    const UNCLEAR = { kind: 'keep', reason: 'unclear' }
+    expect(advise(undefined, [5, 4, 0, 0, -1.5])).toEqual(UNCLEAR)
+    expect(advise(10.9, [4, -3, 3.5, -2, 1])).toEqual(UNCLEAR)
+    expect(advise(undefined, [5, 4, 0, 0, -1.5], { peers: peers(3, 0.5) })).toEqual(UNCLEAR) // 扣掉以后平均仍然偏高
   })
   it('午晚餐偏低时不反过来加到早餐上', () => {
     expect(advise(10.9, HIGH, { peers: peers(3, -2) })).toMatchObject({ kind: 'tighten', value: 10.1 })
   })
-  it('忽高忽低时不改', () => {
+  it('忽高忽低、平均不到 5% 时不改', () => {
     expect(advise(10.9, [4, -3, 3, -2, 1])).toEqual({ kind: 'keep', reason: 'close' })
   })
 })
@@ -393,6 +401,17 @@ describe('随机记录', () => {
       const kind = advice.kind === 'tighten' ? 'tighten ' + (advice.limited ?? 'free')
         : advice.kind === 'keep' || advice.kind === 'wait' ? advice.kind + ' ' + advice.reason : advice.kind
       count[kind] = (count[kind] ?? 0) + 1
+      if (advice.kind === 'keep' && advice.reason !== 'notHigh' && advice.reason !== 'atLimit') {
+        const { isf } = input.params, peerDays = new Set(input.peers.map(p => p.date)).size
+        const average = (xs: number[]) => xs.reduce((sum, x) => sum + x, 0) / xs.length
+        /** 按平均值（先扣掉 shared）算出的系数，比现用的小到 5% */
+        const worth = (shared: number) => {
+          const extra = average(input.breakfasts.map(b => (b.error - shared) / (b.carbs * b.absorbed)))
+          return Math.ceil(isf / (isf / cur + extra) * 10 - 1e-9) / 10 <= cur * 0.95 + 1e-9
+        }
+        const shared = peerDays >= 3 ? Math.max(0, average(input.peers.map(p => p.error))) : 0
+        expect(advice.reason).toBe(worth(shared) ? 'unclear' : worth(0) ? 'shared' : 'close')
+      }
       if (advice.kind === 'loosen') {
         expect(advice.value).toBeGreaterThan(cur)
         expect(advice.value).toBeLessThanOrEqual(icr)
@@ -429,7 +448,7 @@ describe('随机记录', () => {
     // 每种结果都真的出现过，免得上面的检查落空
     for (const kind of [
       'start', 'tighten free', 'tighten step', 'tighten total', 'tighten safety', 'loosen', 'reset',
-      'keep notHigh', 'keep close', 'keep shared', 'keep atLimit', 'wait recentLow', 'wait few', 'wait peers', 'wait risk',
+      'keep notHigh', 'keep close', 'keep shared', 'keep unclear', 'keep atLimit', 'wait recentLow', 'wait few', 'wait peers', 'wait risk',
     ]) {
       expect(count[kind], kind).toBeGreaterThan(5)
     }
