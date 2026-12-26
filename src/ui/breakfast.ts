@@ -1,6 +1,7 @@
 import type { ParamVersion, Profile, TrialRecord } from '../data/schema'
 import {
-  adviseBreakfastIcr, BREAKFAST_RULES, tooStrongRatios, type BreakfastAdvice, type BreakfastInput, type BreakfastSample,
+  adviseBreakfastIcr, BREAKFAST_RULES, tooStrongRatios,
+  type BreakfastAdvice, type BreakfastInput, type BreakfastSample, type PastBreakfast,
 } from '../engine/breakfastIcr'
 import { ABSORPTION, absorbedFraction } from '../engine/carbs'
 import { iobFraction, resolveCatalog } from '../engine/insulinCurve'
@@ -138,11 +139,11 @@ function sortBreakfasts(rows: ReviewRow[], compared: Map<string, Compared>, prof
 }
 
 /** 近 60 天能比较的早餐。每次只和自己当时的预测比，不看现在的版本和设置，免得换个版本就忘了打多过 */
-function pastBreakfasts(a: ReportInput, usedIcr: (t: TrialRecord) => number) {
+function pastBreakfasts(a: ReportInput, usedIcr: (t: TrialRecord) => number): PastBreakfast[] {
   const rows = reviewedIn(a, BREAKFAST_RULES.pastDays).filter(r => isBreakfast(r.trial))
   return [...comparable(rows, row => reviewedMeal(row, a.now)).values()].flatMap(found => {
     const breakfast = breakfastSample(found)
-    return breakfast ? [{ ...breakfast, icr: usedIcr(found.trial) }] : []
+    return breakfast ? [{ ...breakfast, icr: usedIcr(found.trial), time: found.trial.createdAt }] : []
   })
 }
 

@@ -362,8 +362,8 @@ describe('早餐后出现过低血糖的系数，60 天内不再推荐', () => {
   })
 })
 
-describe('已经证明打多了的系数，换了版本或设置也不再推荐', () => {
-  const NOT_HIGH = { kind: 'keep', reason: 'notHigh' }, STARTS = { kind: 'start', value: 10.9 }
+describe('最近一次用时打多了的系数，换了版本或设置也不再推荐', () => {
+  const NOT_HIGH = { kind: 'keep', reason: 'notHigh' }, FEW = { kind: 'wait', reason: 'few' }, STARTS = { kind: 'start', value: 10.9 }
   const v109 = version('v', { icrBreakfast: 10.9 })
   /** 每天一次早餐，误差都一样 */
   function days(log: Log, list: number[], error: number, o: MealOptions = {}) {
@@ -382,19 +382,44 @@ describe('已经证明打多了的系数，换了版本或设置也不再推荐'
   it('10.9 打多了、刚改回全天，同样的记录不会又推荐 10.9；61 天后才重新给起点', () => {
     const log = days(empty(), [20, 21, 22, 23, 24], -2)
     expect(report(log).advice).toMatchObject({ kind: 'loosen', value: 12.5 })
-    expect(after(log, {})).toEqual(NOT_HIGH)
+    expect(after(log, {})).toEqual(FEW)
     expect(after(log, {}, { now: at(26 + 61, 21) })).toMatchObject(STARTS)
+  })
+  it('10.9 早先偏高、最近才打多：改回全天后也不又推荐 10.9', () => {
+    const early = [-14, -12, -10, -8, -6, -4, -2, 0, 2, 4], late = [20, 21, 22, 23, 24]
+    const log = days(days(empty(), early, 1), late, -1.5)
+    expect(report(log).advice).toMatchObject({ kind: 'loosen', value: 12.5 })
+    expect(after(log, {})).toEqual(FEW)
+
+    // 最近 5 天在另一版：同样是 10.9，只是敏感系数不同
+    const moved = days(days(empty(), early, 1), late, -1.5, { versionId: 'isf' })
+    const isf = version('isf', { icrBreakfast: 10.9, isf: 2.4 })
+    expect(report(moved, {
+      profile: { ...profile, currentParamVersionId: 'isf' }, params: { ...params, isf: 2.4 }, versions: [v109, isf],
+    }).advice).toMatchObject({ kind: 'loosen', value: 12.5 })
+    expect(after(moved, {}, { versions: [v109, isf, version('next')] })).toEqual(FEW)
+  })
+  it('没设早餐系数，以前略低、最近 4 天偏高：按他自己的平均给起点', () => {
+    const log = days(days(empty(), [-4, -3, -2, -1, 0, 1, 2, 3, 4, 5], -0.6), [20, 21, 22, 23], 1)
+    const r = report(log, { params: unset, versions: [version('v')] })
+    expect(r.advice).toMatchObject({ kind: 'start', value: 11.3 })
+    expect(r.meanError).toBeCloseTo(1)
+  })
+  it('只看最后一次用它为止的 14 天，更早的偏低不算', () => {
+    const later = (first: number) => days(days(empty(), [first], -3), [14, 15], 1)
+    expect(after(later(2), {})).toEqual(FEW)
+    expect(after(later(1), {})).toMatchObject(STARTS)
   })
   it('全天系数已经够用时，只改敏感系数或体重，不会冒出起点', () => {
     const log = days(empty(), [20, 21, 22, 23, 24], -1.4), v = version('v')
     expect(report(log, { params: unset, versions: [v] }).advice).toEqual(NOT_HIGH)
-    expect(after(log, { isf: 2.4 }, {}, v)).toEqual(NOT_HIGH)
-    expect(report(log, { params: unset, versions: [v], profile: { ...profile, weightKg: 60 } }).advice).toEqual(NOT_HIGH)
+    expect(after(log, { isf: 2.4 }, {}, v)).toEqual(FEW)
+    expect(report(log, { params: unset, versions: [v], profile: { ...profile, weightKg: 60 } }).advice).toEqual(FEW)
   })
   it('也不看现在的核对时间和针型', () => {
     const log = days(empty(), [20, 21, 22], -1.4)
     for (const change of [{ reviewDelayMin: 120 }, { bolusInsulinId: 'lispro' as const }]) {
-      expect(report(log, { params: unset, versions: [version('v')], profile: { ...profile, ...change } }).advice).toEqual(NOT_HIGH)
+      expect(report(log, { params: unset, versions: [version('v')], profile: { ...profile, ...change } }).advice).toEqual(FEW)
     }
   })
   it('30 天前 10.9 打多了，现在 12 又偏高，改小也不回到 10.9', () => {
@@ -407,7 +432,7 @@ describe('已经证明打多了的系数，换了版本或设置也不再推荐'
   })
   it('以前按全天系数略低，最近 5 天明显偏高，仍然可以改小', () => {
     const older = () => days(empty(), [-4, -3, -2, -1, 0, 1, 2, 3, 4, 5], -0.6), v = version('v')
-    expect(report(older(), { params: unset, versions: [v] }).advice).toEqual(NOT_HIGH)
+    expect(report(older(), { params: unset, versions: [v] }).advice).toEqual(FEW)
     const log = older()
     ;[0.6, 1, 1.4, 1, 1].forEach((error, i) => eat(log, at(20 + i), { error }))
     for (const day of [20, 21, 22]) eat(log, at(day, 18))
@@ -425,11 +450,11 @@ describe('已经证明打多了的系数，换了版本或设置也不再推荐'
     const rows = rowsOf(log), twin = structuredClone(rows.find(r => r.trial.createdAt === at(2))!)
     twin.trial.id = 'twin'
     expect(after(log, {}, { rows: [...rows, twin] })).toMatchObject(STARTS)
-    expect(after(days(empty(), [2, 3, 4], -2), {})).toEqual(NOT_HIGH)
+    expect(after(days(empty(), [2, 3, 4], -2), {})).toEqual(FEW)
   })
   it('含今天看 60 个本地日', () => {
     const first = 26 - 59
-    expect(after(days(empty(), [first, first + 1, first + 2], -2), {})).toEqual(NOT_HIGH)
+    expect(after(days(empty(), [first, first + 1, first + 2], -2), {})).toEqual(FEW)
     expect(after(days(empty(), [first - 1, first + 1, first + 2], -2), {})).toMatchObject(STARTS)
   })
   it('不可靠的、没吸收完的、快糖和午餐都不算', () => {
@@ -438,6 +463,57 @@ describe('已经证明打多了的系数，换了版本或设置也不再推荐'
     for (const log of [disturbed, lunch, days(empty(), list, -2, { minutes: 120 }), days(empty(), list, -2, { absorptionMin: 60 })]) {
       expect(after(log, {})).toMatchObject(STARTS)
     }
+  })
+})
+
+describe('随机记录：照建议改了以后，同样的记录不会又推荐刚离开的系数', () => {
+  function seeded(seed: number) {
+    return () => {
+      seed = (seed + 0x6D2B79F5) | 0
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+    }
+  }
+  it('2000 组', () => {
+    const next = seeded(20261226)
+    const between = (from: number, to: number) => from + (to - from) * next()
+    const seen = { 改回全天: 0, 改大一点: 0, 没设不用改: 0, 设了不用改: 0, 新建议: 0 }
+    for (let i = 0; i < 2000; i++) {
+      const icrBreakfast = next() < 0.4 ? undefined : Math.round(between(9.5, 12.4) * 10) / 10
+      const used = icrBreakfast ?? 12.5
+      // 同一个系数，中途可能换过一次敏感系数；误差每隔一段换一个水平
+      const older = version('older', { icrBreakfast, isf: 2.3 }), current = version('v', { icrBreakfast })
+      const switched = Math.floor(between(-33, 22)), log = empty()
+      let level = between(-1.5, 2)
+      for (let day = -33; day <= 26; day++) {
+        if (next() < 0.12) level = between(-1.5, 2)
+        const versionId = day < switched ? 'older' : 'v', carbs = Math.round(between(20, 70))
+        if (next() < 0.6) eat(log, at(day), { error: level + between(-0.8, 0.8), versionId, carbs })
+        if (next() < 0.3) eat(log, at(day, 18), { error: between(-0.5, 1), versionId })
+      }
+      const rows = rowsOf(log)
+      const { advice } = report(log, { rows, params: { ...params, icrBreakfast }, versions: [older, current] })
+      const notHigh = advice.kind === 'keep' && advice.reason === 'notHigh'
+      if (advice.kind !== 'loosen' && !notHigh) continue
+      const changed = advice.kind === 'loosen'
+        ? version('next', { icrBreakfast: advice.value === 12.5 ? undefined : advice.value })
+        : version('next', { icrBreakfast, isf: 2.4 })
+      if (advice.kind === 'loosen') seen[changed.icrBreakfast === undefined ? '改回全天' : '改大一点']++
+      else seen[icrBreakfast === undefined ? '没设不用改' : '设了不用改']++
+      const again = report(log, {
+        rows, profile: { ...profile, currentParamVersionId: 'next' }, versions: [older, current, changed],
+        params: { icr: 12.5, isf: changed.isf, icrBreakfast: changed.icrBreakfast },
+      }).advice
+      if (again.kind !== 'start' && again.kind !== 'tighten') continue
+      seen.新建议++
+      expect(again.value, `第 ${i} 组`).toBeGreaterThan(used)
+    }
+    expect(seen.改回全天).toBeGreaterThan(50)
+    expect(seen.没设不用改).toBeGreaterThan(50)
+    expect(seen.改大一点).toBeGreaterThan(20)
+    expect(seen.设了不用改).toBeGreaterThan(20)
+    expect(seen.新建议).toBeGreaterThan(5)
   })
 })
 

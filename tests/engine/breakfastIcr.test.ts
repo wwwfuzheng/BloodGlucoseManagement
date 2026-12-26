@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { localDateKey } from '../../src/engine/time'
 import { adviseBreakfastIcr, tooStrongRatios, type BreakfastAdvice, type BreakfastInput } from '../../src/engine/breakfastIcr'
 
 const ICR = 12.5, ISF = 2.5, SAFE_LOW = 5
@@ -158,11 +159,18 @@ describe('早餐后出现过低血糖的系数，60 天内不再推荐', () => {
 })
 
 describe('已经证明打多了的系数，不再推荐', () => {
-  it('起点等于或小于它，就写先不用设', () => {
-    expect(advise(undefined, [], { peers: [], tooStrong: [10.9] })).toEqual({ kind: 'keep', reason: 'notHigh' })
-    expect(advise(undefined, [], { peers: [], tooStrong: [8, 12.5] })).toEqual({ kind: 'keep', reason: 'notHigh' })
-    expect(advise(undefined, [3, 2.8, 3.2, 3], { tooStrong: [10.9] })).toEqual({ kind: 'keep', reason: 'notHigh' })
+  const FEW = { kind: 'wait', reason: 'few' }
+  it('起点等于或小于它，就等新的记录', () => {
+    expect(advise(undefined, [], { peers: [], tooStrong: [10.9] })).toEqual(FEW)
+    expect(advise(undefined, [], { peers: [], tooStrong: [8, 12.5] })).toEqual(FEW)
+    expect(advise(undefined, [1, 1], { tooStrong: [12.5] })).toEqual(FEW)
+    expect(advise(undefined, [3, 2.8, 3.2, 3], { tooStrong: [10.9] })).toEqual(FEW)
+    expect(advise(undefined, [3, 2.8, 3.2, 3, 3], { tooStrong: [10.9], peers: peers(2) })).toEqual({ kind: 'wait', reason: 'peers' })
     expect(advise(undefined, [], { peers: [], tooStrong: [10.8] })).toMatchObject({ kind: 'start', value: 10.9 })
+  })
+  it('现用系数已有 3 天新记录时，起点也不管它以前怎样', () => {
+    expect(advise(undefined, [1, 1, 1], { tooStrong: [12.5] })).toMatchObject({ kind: 'start', value: 11.3 })
+    expect(advise(undefined, [1, 1, 1], { tooStrong: [11.3, 12.5] })).toEqual(FEW)
   })
   it('起点又通不过安全核对时，先说风险', () => {
     expect(advise(undefined, [], { tooStrong: [12.5], lowRatios: [10.9] })).toEqual({ kind: 'wait', reason: 'risk' })
@@ -183,26 +191,51 @@ describe('已经证明打多了的系数，不再推荐', () => {
   })
 })
 
-describe('哪些系数已经证明打多了', () => {
-  const past = (icr: number, errs: number[], carbs = 45) => breakfasts(errs, carbs).map(b => ({ ...b, icr }))
-  it('同一个系数满 3 天，平均低于当时的预计', () => {
+describe('哪些系数最近一次用的时候打多了', () => {
+  /** 12 月 day 日 8:00 的早餐 */
+  const on = (day: number, error: number, icr = 10.9, carbs = 45, hour = 8) => {
+    const time = new Date(2026, 11, day, hour).getTime()
+    return { icr, time, date: localDateKey(time), carbs, absorbed: 1, error }
+  }
+  const run = (from: number, errs: number[], icr = 10.9) => errs.map((e, i) => on(from + i, e, icr))
+
+  it('最近满 3 天的平均低于当时的预计', () => {
     expect(tooStrongRatios([])).toEqual([])
-    expect(tooStrongRatios(past(10.9, [-2, 0.5, -0.3]))).toEqual([10.9])
-    expect(tooStrongRatios(past(10.9, [-2, -2]))).toEqual([])
-    expect(tooStrongRatios(past(10.9, [0, 0, 0]))).toEqual([])
-    expect(tooStrongRatios(past(10.9, [2, -0.5, -0.3]))).toEqual([])
+    expect(tooStrongRatios(run(1, [-2, 0.5, -0.3]))).toEqual([10.9])
+    expect(tooStrongRatios(run(1, [-2, -2]))).toEqual([])
+    expect(tooStrongRatios(run(1, [0, 0, 0]))).toEqual([])
+    expect(tooStrongRatios(run(1, [2, -0.5, -0.3]))).toEqual([])
+  })
+  it('只要最近的一段偏低就算，不被更早的偏高抵消', () => {
+    expect(tooStrongRatios(run(1, [3, 3, 3, 3, -0.5, -0.4, -0.6]))).toEqual([10.9])
+    expect(tooStrongRatios(run(1, [3, 3, 3, 3, -0.5, -0.4]))).toEqual([]) // 偏低的才 2 天
+  })
+  it('从更早的一段算到最近是偏低的，也算', () => {
+    expect(tooStrongRatios(run(1, [-3, -3, 0.5, 0.5, 0.5]))).toEqual([10.9])
+  })
+  it('后来又偏高了就不算：中间那段不能单独拿出来', () => {
+    expect(tooStrongRatios(run(1, [1, -0.5, -0.5, -0.5, 2, 2, 2]))).toEqual([])
+  })
+  it('只看最后一次用它为止的 14 个本地日', () => {
+    const later = [on(14, 1), on(15, 1)]
+    expect(tooStrongRatios([on(2, -3), ...later])).toEqual([10.9])
+    expect(tooStrongRatios([on(2, -3, 10.9, 45, 5), ...later])).toEqual([10.9]) // 按日期算，不是满 13 个 24 小时
+    expect(tooStrongRatios([on(1, -3), on(1, -3, 10.9, 45, 10), ...later])).toEqual([])
+    expect(tooStrongRatios([on(1, -3), on(2, 0.1), ...later])).toEqual([])
+  })
+  it('给的顺序不影响', () => {
+    expect(tooStrongRatios(run(1, [3, 3, 3, 3, -0.5, -0.4, -0.6]).reverse())).toEqual([10.9])
+    expect(tooStrongRatios(run(1, [-0.5, -0.4, -0.6, 3, 3, 3]).reverse())).toEqual([])
   })
   it('同一天两次只算一天', () => {
-    const sameDay = past(10.9, [-2, -2, -2])
-    sameDay[2]!.date = sameDay[1]!.date
-    expect(tooStrongRatios(sameDay)).toEqual([])
+    expect(tooStrongRatios([on(1, -2), on(2, -2), on(2, -2, 10.9, 45, 10)])).toEqual([])
   })
   it('各个系数分开看，不互相抵消', () => {
-    expect(tooStrongRatios([...past(10.9, [-1, -1, -1]), ...past(12.5, [3, 3, 3]), ...past(9, [-1, -1])])).toEqual([10.9])
+    expect(tooStrongRatios([...run(1, [-1, -1, -1]), ...run(4, [3, 3, 3], 12.5), ...run(7, [-1, -1], 9)])).toEqual([10.9])
   })
   it('按每克碳水平均：吃得少那次低得多，算得更重', () => {
-    expect(tooStrongRatios([...past(10.9, [-1.2], 30), ...past(10.9, [0, 0.9, 0.8], 55).slice(1)])).toEqual([10.9])
-    expect(tooStrongRatios([...past(10.9, [-1.2], 60), ...past(10.9, [0, 0.9, 0.8], 45).slice(1)])).toEqual([])
+    expect(tooStrongRatios([on(1, -1.2, 10.9, 30), on(2, 0.9, 10.9, 55), on(3, 0.8, 10.9, 55)])).toEqual([10.9])
+    expect(tooStrongRatios([on(1, -1.2, 10.9, 60), on(2, 0.9), on(3, 0.8)])).toEqual([])
   })
 })
 
@@ -313,7 +346,8 @@ describe('随机记录', () => {
       expect(advice.value).toBeLessThan(cur)
       expect(input.recentLow).toBe(false)
       expect(input.breakfastLows > 0 && cur < icr).toBe(false)
-      const barred = [...input.lowRatios, ...input.tooStrong.filter(r => advice.kind === 'start' || r < cur)]
+      const judged = new Set(input.breakfasts.map(b => b.date)).size >= 3
+      const barred = [...input.lowRatios, ...input.tooStrong.filter(r => !judged || r < cur)]
       // 范围里每一个数都要通过，不只是推荐的那个
       for (let tenths = Math.round(advice.low * 10); tenths <= Math.round(advice.high * 10); tenths++) {
         const v = tenths / 10
