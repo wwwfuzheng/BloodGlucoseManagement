@@ -368,8 +368,8 @@ describe('RecordsPage', () => {
     await seedOccasion()
     const w = await mountPage(pinia)
     const lines = () => w.findAll('.occasion .item-line')
-    expect(lines().map(l => l.find('.item-delete').attributes('aria-label'))).toEqual(['删除 13:09 7.5 mmol/L', '删除 13:09 门冬 5 单位', '删除 13:39 40 克碳水（米饭）'])
-    expect(lines().map(l => l.find('.item-edit').attributes('aria-label'))).toEqual(['修改 13:09 7.5 mmol/L', '修改 13:09 门冬 5 单位', '修改 13:39 40 克碳水（米饭）'])
+    expect(lines().map(l => l.find('.item-delete').attributes('aria-label'))).toEqual(['删除 13:09 7.5 mmol/L 上升', '删除 13:09 门冬 5 单位', '删除 13:39 40 克碳水（米饭）'])
+    expect(lines().map(l => l.find('.item-edit').attributes('aria-label'))).toEqual(['修改 13:09 7.5 mmol/L 上升', '修改 13:09 门冬 5 单位', '修改 13:39 40 克碳水（米饭）'])
     const mealLine = lines().find(l => l.find('.item-meal').exists())!
     await mealLine.find('.item-delete').trigger('click')
     await settle()
@@ -587,4 +587,54 @@ it('未调整时间时保留手记的秒数，避免核对后原复盘失效', a
   await w.get('.save-btn').trigger('click')
   await settle()
   expect((await repo.listBg(0, NOW))[0]?.time).toBe(time)
+})
+
+describe('血糖趋势', () => {
+  const trendOn = (w: ReturnType<typeof mount>) => w.findAll('.trend-btn[aria-pressed="true"]').map(b => b.attributes('aria-label'))
+
+  it('补记血糖时能选趋势，默认平稳，保存后列表里能看到', async () => {
+    const pinia = await setup()
+    const w = await mountPage(pinia)
+    await btn(w, '补记')!.trigger('click')
+    expect(w.find('.trend-btn').exists()).toBe(false) // 打针不问趋势
+    await btn(w, '血糖')!.trigger('click')
+    expect(trendOn(w)).toEqual(['平稳'])
+    await w.get('.f-bg').setValue('6.8')
+    await byLabel(w, '快速下降').trigger('click')
+    await w.get('.save-btn').trigger('click')
+    await vi.waitFor(() => expect(w.find('.record-row').text()).toContain('12:00 6.8 mmol/L 快降'), { timeout: 5000 })
+    expect((await useRepository().listBg(0, NOW))[0]).toMatchObject({ value: 6.8, trend: 'downFast' })
+    // 上一次选的趋势不能带到下一次补记
+    await btn(w, '补记')!.trigger('click')
+    await btn(w, '血糖')!.trigger('click')
+    expect(trendOn(w)).toEqual(['平稳'])
+  })
+
+  it('修改血糖时带出原来的趋势，改完保存', async () => {
+    const pinia = await setup()
+    await seedTrendBg('up')
+    const w = await mountPage(pinia)
+    await w.get('.record-row').trigger('click')
+    expect(trendOn(w)).toEqual(['上升'])
+    await byLabel(w, '下降').trigger('click')
+    await w.get('.save-btn').trigger('click')
+    await vi.waitFor(async () => expect((await useRepository().listBg(0, NOW))[0]).toMatchObject({ value: 6.8, trend: 'down' }), { timeout: 5000 })
+  })
+
+  it('原来没记趋势的，不选就保持没记，不当成平稳', async () => {
+    const pinia = await setup()
+    await seedTrendBg()
+    const w = await mountPage(pinia)
+    await w.get('.record-row').trigger('click')
+    expect(trendOn(w)).toEqual([])
+    expect(w.get('.record-form').text()).toContain('没记过，可以不选')
+    await w.get('.f-bg').setValue('7')
+    await w.get('.save-btn').trigger('click')
+    await vi.waitFor(async () => expect((await useRepository().listBg(0, NOW))[0]?.value).toBe(7), { timeout: 5000 })
+    expect((await useRepository().listBg(0, NOW))[0]?.trend).toBeUndefined()
+  })
+
+  async function seedTrendBg(trend?: 'up') {
+    await useRepository().saveBg({ id: 'b', time: at(5, 9, 0), value: 6.8, ...(trend ? { trend } : {}), source: 'manual' })
+  }
 })

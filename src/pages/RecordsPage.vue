@@ -4,7 +4,7 @@ import { computed, inject, nextTick, onMounted, ref, watch } from 'vue'
 import { showConfirmDialog, showFailToast, showToast } from 'vant'
 import { INSULINS } from '../engine/insulins'
 import { formatHHmm, groupByLocalDay, localDateKey } from '../engine/time'
-import type { EpochMs, InsulinId } from '../engine/types'
+import type { EpochMs, InsulinId, Trend } from '../engine/types'
 import { habitDoseFor } from '../engine/params'
 import { useRepository } from '../data/repo'
 import type { BgReading, DoseRecord, ExerciseRecord, MealRecord, TrialRecord } from '../data/schema'
@@ -14,6 +14,7 @@ import PageHeader from '../components/ui/PageHeader.vue'
 import EmptyState from '../components/ui/EmptyState.vue'
 import ActionIcon from '../components/ui/ActionIcon.vue'
 import EatForm, { type EatValue } from '../components/EatForm.vue'
+import TrendPicker from '../components/TrendPicker.vue'
 import { mealItemText, pickedFromMeal, type PickedFood } from '../data/foods'
 import { daySummary, type SummaryItem } from '../ui/daySummary'
 import { shortInsulinName } from '../ui/insulinLabel'
@@ -142,13 +143,14 @@ function summaryOf(list: Item[]): string {
 }
 const singleRow = (s: Single): Row => ({ kind: s.type, time: s.time, id: s.rec.id, rec: s.rec } as Row)
 const TREND_LABEL: Record<string, string> = { upFast: '快升', up: '上升', flat: '平稳', down: '下降', downFast: '快降' }
+const trendText = (b: BgReading) => (b.trend ? ' ' + (TREND_LABEL[b.trend] ?? '') : '')
 const doseText = (d: DoseRecord) => `${INSULINS[d.insulinId] ? shortInsulinName(INSULINS[d.insulinId]) : d.insulinId} ${d.units} 单位`
 const mealText = (m: MealRecord) => {
   const names = m.items.map(mealItemText).join('、')
   return `${m.totalCarbs} 克碳水${names ? `（${names}）` : ''}`
 }
 const exerciseText = (e: ExerciseRecord) => `${EXERCISE_LABEL[e.kind]} ${e.durationMin} 分钟`
-const bgText2 = (b: BgReading) => `${b.value.toFixed(1)} mmol/L${b.trend ? ' ' + (TREND_LABEL[b.trend] ?? '') : ''}`
+const bgText2 = (b: BgReading) => `${b.value.toFixed(1)} mmol/L${trendText(b)}`
 interface Part { key: Kind; text: string; row: Row }
 function partsOf(o: Occasion): Part[] {
   const p: Part[] = []
@@ -184,7 +186,7 @@ function label(r: Row): string {
     return `${hm} ${r.rec.totalCarbs} 克碳水${names ? `（${names}）` : ''}`
   }
   if (r.kind === 'exercise') return `${hm} ${exerciseText(r.rec)}`
-  return `${hm} ${r.rec.value} mmol/L`
+  return `${hm} ${r.rec.value} mmol/L${trendText(r.rec)}`
 }
 
 // ---- 表单 ----
@@ -198,6 +200,7 @@ const eatValue = ref<EatValue | undefined>()
 const eatKey = ref(0) // 每次打开表单重建 EatForm
 const eatInitial = ref<{ items: PickedFood[] } | { grams: number } | undefined>()
 const bgText = ref('')
+const trend = ref<Trend | undefined>('flat') // 修改没记过趋势的血糖时为空，不替用户填「平稳」
 const exKind = ref<ExerciseRecord['kind']>('walk')
 const durationText = ref('30')
 const saving = ref(false)
@@ -213,7 +216,7 @@ const insulinOptions = computed(() => {
 function resetForm() {
   timeText.value = toLocalInput(Date.now())
   insulinId.value = profile.profile?.bolusInsulinId ?? 'aspart'
-  unitsText.value = ''; bgText.value = ''
+  unitsText.value = ''; bgText.value = ''; trend.value = 'flat'
   eatValue.value = undefined; eatInitial.value = undefined; eatKey.value++
   exKind.value = 'walk'; durationText.value = '30'
   formError.value = ''
@@ -244,7 +247,7 @@ function openEdit(r: Row) {
     eatInitial.value = picked ? { items: picked } : { grams: r.rec.totalCarbs }
   }
   else if (r.kind === 'exercise') { exKind.value = r.rec.kind; durationText.value = String(r.rec.durationMin) }
-  else bgText.value = String(r.rec.value)
+  else { bgText.value = String(r.rec.value); trend.value = r.rec.trend }
   show.value = true
 }
 async function removeFromForm() {
@@ -296,9 +299,9 @@ async function save() {
       else await records.addExercise({ time, kind: exKind.value, durationMin, source: 'manual' }, now)
     } else {
       const value = num(bgText.value)
-      if (e?.kind === 'bg') await records.updateBg({ ...e.rec, time, value }, now)
+      if (e?.kind === 'bg') await records.updateBg({ ...e.rec, time, value, trend: trend.value }, now)
       else {
-        const input = { time, value, source: 'manual' as const }
+        const input = { time, value, trend: trend.value, source: 'manual' as const }
         let result = await records.addUniqueBg(input, now)
         if (result.status === 'conflict') {
           try {
@@ -426,7 +429,11 @@ async function remove(r: Row): Promise<boolean> {
           </div>
           <label class="line">时长<span class="field"><input v-model="durationText" class="f-duration" inputmode="numeric"><span class="suffix">分钟</span></span></label>
         </template>
-        <label v-else class="line">血糖<span class="field"><input v-model="bgText" class="f-bg" inputmode="decimal"><span class="suffix">mmol/L</span></span></label>
+        <template v-else>
+          <label class="line">血糖<span class="field"><input v-model="bgText" class="f-bg" inputmode="decimal"><span class="suffix">mmol/L</span></span></label>
+          <div class="trend-label">趋势<span v-if="!trend">没记过，可以不选</span></div>
+          <TrendPicker v-model="trend" />
+        </template>
         <p v-if="formError" class="form-error" role="alert">{{ formError }}</p>
         <van-button block type="primary" class="save-btn" :disabled="saving" @click="save">保存</van-button>
         <van-button v-if="editing" block plain type="danger" class="form-delete" @click="removeFromForm">删除</van-button>
@@ -479,6 +486,8 @@ async function remove(r: Row): Promise<boolean> {
 .line { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 10px 0; font-size: 17px; color: var(--c-text); }
 .line input, .line select { flex: 1; min-width: 0; min-height: 44px; box-sizing: border-box; padding: 6px 8px; font-size: 16px; border: 1px solid var(--c-field); border-radius: 8px; background: var(--c-card); color: var(--c-text); }
 .field { flex: 1; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.trend-label { margin: 10px 0 6px; font-size: 17px; color: var(--c-text); }
+.trend-label span { margin-left: 8px; font-size: 16px; color: var(--c-text-2); }
 .suffix { font-size: 16px; color: var(--c-text-2); white-space: nowrap; }
 .form-error { margin: 8px 0 0; font-size: 16px; color: var(--c-hypo-text); }
 .save-btn { margin-top: 12px; min-height: 44px; }

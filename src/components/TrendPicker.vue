@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { Trend } from '../engine/types'
 
-defineProps<{ modelValue: Trend }>()
+/** 不传 modelValue 表示没记过趋势，一个都不选中 */
+defineProps<{ modelValue?: Trend }>()
 const emit = defineEmits<{ 'update:modelValue': [Trend] }>()
 const OPTIONS: { value: Trend; arrow: string; word: string; text: string }[] = [
   { value: 'upFast', arrow: '↑↑', word: '快升', text: '快速上升' },
