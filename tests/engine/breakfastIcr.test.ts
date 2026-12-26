@@ -17,10 +17,14 @@ const peers = (days: number, error = 0) =>
   Array.from({ length: days }, (_, i) => ({ date: `2026-12-${10 + i}`, error }))
 const replay = (value: number, icr: number, acted = 1): Replay => ({ icr, carbs: 45, readings: [{ value, acted }] })
 
+const daysOf = (rows: { date: string }[]) => new Set(rows.map(r => r.date)).size
+
+/** 没写 recordedDays 时，近 60 天里就只有这几次早餐 */
 function advise(icrBreakfast: number | undefined, errs: number[], more: Partial<BreakfastInput> = {}): BreakfastAdvice {
+  const rows = more.breakfasts ?? breakfasts(errs)
   return adviseBreakfastIcr({
-    params: { icr: ICR, isf: ISF, icrBreakfast }, safeLow: SAFE_LOW,
-    breakfasts: breakfasts(errs), peers: peers(3), replays: [], recentLow: false, breakfastLows: 0, lowRatios: [], tooStrong: [], ...more,
+    params: { icr: ICR, isf: ISF, icrBreakfast }, safeLow: SAFE_LOW, breakfasts: rows, recordedDays: daysOf(rows),
+    peers: peers(3), replays: [], recentLow: false, breakfastLows: 0, lowRatios: [], tooStrong: [], ...more,
   })
 }
 
@@ -60,6 +64,31 @@ describe('没设早餐系数', () => {
   })
   it('记录够了就按自己的记录算，不再用研究的起点', () => {
     expect(advise(undefined, [0.6, 1, 1.4, 1, 1])).toEqual({ kind: 'tighten', value: 11.4, low: 11.1, high: 11.4 })
+  })
+})
+
+describe('研究的起点只给没有早餐记录的人', () => {
+  const FEW = { kind: 'wait', reason: 'few' }, STARTS = { kind: 'start', value: 10.9, low: 9.3, high: 10.9 }
+  it('近 60 天有 3 天能比较的早餐，现在的设置下不满 3 天：等他自己的新记录', () => {
+    for (const errs of [[], [1], [3, 3]]) {
+      expect(advise(undefined, errs, { recordedDays: 3 })).toEqual(FEW)
+      expect(advise(undefined, errs, { recordedDays: 40, peers: [] })).toEqual(FEW)
+      expect(advise(undefined, errs, { recordedDays: 2 })).toEqual(STARTS)
+    }
+  })
+  it('现在的设置下满 3 天：和以前一样按他自己的记录，以前有多少天都不影响', () => {
+    for (const recordedDays of [3, 40]) {
+      expect(advise(undefined, [0.5, 0.9, 0.6], { recordedDays })).toEqual({ kind: 'start', value: 11.7, low: 11.7, high: 11.7 })
+      expect(advise(undefined, [3, 2.8, 3.2], { recordedDays })).toEqual(STARTS)
+      expect(advise(undefined, [0.1, 0, 0.1], { recordedDays })).toEqual({ kind: 'keep', reason: 'close' })
+    }
+  })
+  it('先说低血糖和风险', () => {
+    expect(advise(undefined, [], { recordedDays: 3, recentLow: true })).toEqual({ kind: 'wait', reason: 'recentLow' })
+    expect(advise(undefined, [], { recordedDays: 3, lowRatios: [10.9] })).toEqual({ kind: 'wait', reason: 'risk' })
+  })
+  it('设了早餐系数的不受影响', () => {
+    expect(advise(10.9, HIGH, { recordedDays: 40 })).toEqual({ kind: 'tighten', value: 10.1, low: 9.8, high: 10.1 })
   })
 })
 
@@ -373,7 +402,7 @@ describe('早餐偏低时改大', () => {
     // 12 × 1.05 在浮点里比 12.6 略大
     expect(adviseBreakfastIcr({
       params: { icr: 12.6, isf: ISF, icrBreakfast: 12 }, safeLow: SAFE_LOW, breakfasts: breakfasts([-4, -4, -4]),
-      peers: [], replays: [], recentLow: false, breakfastLows: 0, lowRatios: [], tooStrong: [],
+      recordedDays: 3, peers: [], replays: [], recentLow: false, breakfastLows: 0, lowRatios: [], tooStrong: [],
     })).toMatchObject({ kind: 'loosen', value: 12.6 })
   })
 })
@@ -409,11 +438,13 @@ describe('随机记录', () => {
       const icrBreakfast = next() < 0.4 ? undefined : Math.round(icr * between(0.72, 1.1) * 10) / 10
       const cur = icrBreakfast ?? icr
       const bias = between(-1, 4)
+      const breakfasts = Array.from({ length: upTo(9) }, () => ({
+        date: `d${upTo(9)}`, carbs: between(10, 90), absorbed: between(0.9, 1), error: bias + between(-1.5, 1.5),
+      }))
+      const days = daysOf(breakfasts)
       const input: BreakfastInput = {
         params: { icr, isf: between(1, 5), icrBreakfast }, safeLow: between(4.4, 5.5),
-        breakfasts: Array.from({ length: upTo(9) }, () => ({
-          date: `d${upTo(9)}`, carbs: between(10, 90), absorbed: between(0.9, 1), error: bias + between(-1.5, 1.5),
-        })),
+        breakfasts, recordedDays: days + (next() < 0.7 ? 0 : upTo(6)),
         peers: Array.from({ length: upTo(8) }, () => ({ date: `d${upTo(9)}`, error: between(-1, 1.5) })),
         replays: Array.from({ length: upTo(4) }, () => ({
           icr: next() < 0.6 ? cur : icr, carbs: between(10, 90),
@@ -428,18 +459,20 @@ describe('随机记录', () => {
         : advice.kind === 'keep' || advice.kind === 'wait' ? advice.kind + ' ' + advice.reason : advice.kind
       count[kind] = (count[kind] ?? 0) + 1
       const total = (xs: number[]) => xs.reduce((sum, x) => sum + x, 0)
-      const errors = total(input.breakfasts.map(b => b.error)), below = errors < 0
+      const errors = total(breakfasts.map(b => b.error)), below = errors < 0
+      const peerDays = daysOf(input.peers)
+      const shared = peerDays >= 3 ? Math.max(0, total(input.peers.map(p => p.error)) / input.peers.length) : 0
+      /** 按平均值（先扣掉 taken）算出的系数 */
+      const average = (taken: number) => {
+        const extra = (errors - taken * breakfasts.length) / total(breakfasts.map(b => b.carbs * b.absorbed))
+        return input.params.isf / (input.params.isf / cur + extra)
+      }
       // 少打、多打的方向，总是和误差合计一致
       if (advice.kind === 'loosen' || (advice.kind === 'keep' && advice.reason === 'notHigh')) expect(below).toBe(true)
       if (advice.kind === 'tighten' || (advice.kind === 'keep' && advice.reason !== 'notHigh')) expect(below).toBe(false)
       if (advice.kind === 'keep' && advice.reason !== 'notHigh' && advice.reason !== 'atLimit') {
-        const { isf } = input.params, peerDays = new Set(input.peers.map(p => p.date)).size
-        /** 按平均值（先扣掉 shared）算出的系数，比现用的小到 5% */
-        const worth = (shared: number) => {
-          const extra = (errors - shared * input.breakfasts.length) / total(input.breakfasts.map(b => b.carbs * b.absorbed))
-          return Math.ceil(isf / (isf / cur + extra) * 10 - 1e-9) / 10 <= cur * 0.95 + 1e-9
-        }
-        const shared = peerDays >= 3 ? Math.max(0, total(input.peers.map(p => p.error)) / input.peers.length) : 0
+        /** 比现用的小到 5% */
+        const worth = (taken: number) => Math.ceil(average(taken) * 10 - 1e-9) / 10 <= cur * 0.95 + 1e-9
         expect(advice.reason).toBe(worth(shared) ? 'unclear' : worth(0) ? 'shared' : 'close')
       }
       if (advice.kind === 'loosen') {
@@ -459,6 +492,9 @@ describe('随机记录', () => {
       const barred = [...input.lowRatios, ...input.tooStrong]
       if (advice.kind === 'start') {
         expect(input.tooStrong).toEqual([])
+        // 研究的起点只给没有记录的人；有 3 天自己的记录，起点就不会比他自己的平均还小
+        if (days < 3) expect(input.recordedDays).toBeLessThan(3)
+        else expect(advice.value).toBeGreaterThanOrEqual(average(shared) - 1e-9)
         if (advice.value > icr / 1.15 + 0.1) expect(advice.low).toBe(advice.value)
       }
       // 范围里每一个数都要通过，不只是推荐的那个

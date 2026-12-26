@@ -1,7 +1,7 @@
 import type { ParamVersion, Profile, TrialRecord } from '../data/schema'
 import { checkParams } from '../engine/bounds'
 import {
-  adviseBreakfastIcr, BREAKFAST_RULES, ratiosToAvoid, researchStart,
+  adviseBreakfastIcr, BREAKFAST_RULES, distinctDays, ratiosToAvoid, researchStart,
   type BreakfastAdvice, type BreakfastInput, type BreakfastSample, type PastBreakfast,
 } from '../engine/breakfastIcr'
 import { ABSORPTION, absorbedFraction } from '../engine/carbs'
@@ -182,18 +182,19 @@ export function breakfastReport(a: ReportInput): BreakfastReport {
   }
   const dosed = dosedBreakfasts(a, BREAKFAST_RULES.days)
   const breakfastLows = dosed.filter(t => wentLow(t, a)).length
+  const past = pastBreakfasts(a, compared, usedIcr)
   const facts = periodFacts(a.trials, a.history.bg, profile, a.targets.hypo, now, BREAKFAST_RULES.days)
   return {
     advice: adviseBreakfastIcr({
-      params: a.params, safeLow: a.targets.safeLow, breakfasts: usable,
+      params: a.params, safeLow: a.targets.safeLow, breakfasts: usable, recordedDays: distinctDays(past),
       peers: [...compared.values()].map(c => c.sample).filter(s => s.label !== '早餐'),
       replays: dosed.map(t => lookBack(t, usedIcr(t), a)),
       recentLow: breakfastLows > 0 || facts.lowCount > 0 || rows.some(r => r.low),
       breakfastLows,
       lowRatios: dosedBreakfasts(a, BREAKFAST_RULES.pastDays).filter(t => wentLow(t, a)).map(usedIcr),
-      tooStrong: ratiosToAvoid(pastBreakfasts(a, compared, usedIcr), a.params.icrBreakfast ?? a.params.icr),
+      tooStrong: ratiosToAvoid(past, a.params.icrBreakfast ?? a.params.icr),
     }),
-    total, usable: usable.length, days: new Set(usable.map(b => b.date)).size,
+    total, usable: usable.length, days: distinctDays(usable),
     meanError: usable.length ? usable.reduce((sum, b) => sum + b.error, 0) / usable.length : 0,
     reasons: mostFrequent(reasons, 2),
   }

@@ -3,9 +3,9 @@ import type { EpochMs, Params } from './types'
 /**
  * 早餐系数推荐规则的限制。
  * days：看近几天；minDays / minDaysLoosen：改小 / 改大要有几天早餐；minPeerDays：改小时要有几天午餐或晚餐作比较；
- * minChange：差别不到这么多就不改；start：没有记录时的起点，比全天多打的倍数（研究里最小的一档）；
+ * minChange：差别不到这么多就不改；start：没有早餐记录时的起点，比全天多打的倍数（研究里最小的一档）；
  * maxStep：一次最多多打的倍数；maxTotal：总共最多比全天多打的倍数；minAbsorbed：核对时至少吸收了多少才能比较；
- * pastDays：早餐后出现过低血糖、或者打多了的系数，多少天内不再推荐。
+ * pastDays：早餐后出现过低血糖、或者打多了的系数，多少天内不再推荐；有没有早餐记录也看这么多天。
  */
 export const BREAKFAST_RULES = {
   days: 14, minDays: 5, minDaysLoosen: 3, minPeerDays: 3, minChange: 0.05,
@@ -20,6 +20,8 @@ export interface BreakfastInput {
   safeLow: number
   /** 现用系数下能比较的早餐 */
   breakfasts: BreakfastSample[]
+  /** 近 60 天里有几天早餐能比较，不分系数版本、设置和针型 */
+  recordedDays: number
   /** 能比较的午餐、晚餐 */
   peers: { date: string; error: number }[]
   /** 回头核对用：窗口内的每次早餐，icr 是那次真正用的系数；acted：那条实测时短效已起作用的比例 */
@@ -47,7 +49,7 @@ const round1 = (x: number): number => Math.round(x * 10) / 10
 const up1 = (x: number): number => Math.ceil(x * 10 - EPS) / 10
 const sum = (xs: number[]): number => xs.reduce((total, x) => total + x, 0)
 const mean = (xs: number[]): number => sum(xs) / xs.length
-const distinctDays = (rows: { date: string }[]): number => new Set(rows.map(r => r.date)).size
+export const distinctDays = (rows: { date: string }[]): number => new Set(rows.map(r => r.date)).size
 
 /** 打多了：满 3 天，误差合计低于预计。建议少打和避开打多过的系数都用这一个判断，不然刚说打多了又会推荐多打 */
 const gaveTooMuch = (rows: { date: string; error: number }[]): boolean =>
@@ -191,7 +193,7 @@ function loosen(cur: number, icr: number, own: Estimate): BreakfastAdvice {
   return { kind: 'loosen', value, low: Math.min(Math.max(own.low, up1(cur)), value), high: value }
 }
 
-/** 研究里最小的一档：没有自己的记录时先用这个数 */
+/** 研究里最小的一档：没有早餐记录时先用这个数 */
 export const researchStart = (icr: number): number => up1(icr / BREAKFAST_RULES.start)
 
 /** 天数还不够给建议：先说早餐，再说午晚餐 */
@@ -199,15 +201,16 @@ const waitForDays = (a: BreakfastInput): BreakfastAdvice =>
   ({ kind: 'wait', reason: distinctDays(a.breakfasts) < BREAKFAST_RULES.minDays ? 'few' : 'peers' })
 
 /**
- * 自己的记录还不够时，按研究里最小的一档给起点。满 3 天早餐时，起点不能比他自己的平均还小；
- * 按平均给的不是研究的数，所以不显示研究的范围。打多过的人不给起点，要等他自己的新记录。
+ * 没有早餐记录时，按研究里最小的一档给起点。现在的设置下满 3 天早餐时，起点不能比他自己的平均还小；
+ * 按平均给的不是研究的数，所以不显示研究的范围。打多过的、或者只是换了设置而以前有过记录的，都不给起点，
+ * 要等他自己的新记录：不然刚说完「先不用设」，改一下体重又会按研究推荐多打。
  */
 function start(a: BreakfastInput, est?: Estimates): BreakfastAdvice {
   const { icr } = a.params
   const research = researchStart(icr), value = Math.max(research, est?.net.mid ?? 0)
   if (est && !worthCut(value, icr)) return keepAsIs(est, icr)
   if (!isSafe(a, value)) return { kind: 'wait', reason: 'risk' }
-  if (a.tooStrong.length) return waitForDays(a)
+  if (a.tooStrong.length || (!est && a.recordedDays >= BREAKFAST_RULES.minDaysLoosen)) return waitForDays(a)
   const low = value > research ? value : lowestFrom(value, icr / BREAKFAST_RULES.maxTotal, v => isSafe(a, v))
   return { kind: 'start', value, low, high: value }
 }
