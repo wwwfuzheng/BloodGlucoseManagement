@@ -95,6 +95,14 @@ describe('mergeDawn', () => {
     expect(alone([6, 5.5, 7, 8, 9]).points).toEqual(pts('480:3 540:3 600:2 660:1 720:0'))
     expect(alone([6, 8, 10, 9, 8]).points).toEqual(pts('480:2 540:0 600:0 660:0 720:0'))
   })
+  it('开始得早的那次，在都测到的时间以前降过：总共不能比它整个早上升的多', () => {
+    const early = morning(at(27, 8), [6, 5, 7, 8, 9]), late = morning(at(29, 9), [6, 7.4, 8.7, 10, 10])
+    expect(merge([early], { needed: 1 }).points![0]).toEqual({ min: 480, left: 3 })
+    expect(merge([early, late])).toMatchObject({ status: 'ok', points: pts('540:3 600:2 660:1 720:0') })
+  })
+  it('升过了头又回落的：升到结束时的血糖那一刻起，就没得升了', () => {
+    expect(alone([6, 7.5, 9.5, 9, 8]).points).toEqual(pts('480:2 540:0.5 555:0 600:0 660:0 720:0'))
+  })
   it('都测到的时间正好 3 小时可以，少一点就不行', () => {
     const late = (m: number) => morning(at(29, 9, m), [6, 6.5, 7, 7.5, 8])
     expect(merge([A, late(0)])).toMatchObject({ status: 'ok', points: pts('540:1.5 600:1 660:0.4 720:0') })
@@ -204,6 +212,36 @@ describe('dawnState：没启用', () => {
     expect(s.needs).toEqual([])
     expect(s.change).toEqual({ kind: 'enable', dawn: { points: merge([B, C]).points, basal: DAWN_HABIT } })
   })
+  describe('打多以前的测试不算次数，但还能挡住', () => {
+    const fresh = (...days: number[]) => days.map(day => morning(at(day, 8), RISE))
+    const ONCE = [6, 6.3, 6.6, 6.9, 7.3]
+    const tooMuchAt = at(27, 12)
+    it.each([['升得少', ONCE], ['稳', STEADY], ['在降', FALLING], ['看不准', UNCLEAR]])('之前那次%s：先不启用', (_, values) => {
+      const tests = [morning(at(26, 8), values), ...fresh(28, 29)]
+      const s = dawnState(facts(tests, { tooMuchAt }))
+      expect(s).toMatchObject({ merge: { status: 'ok', count: 2 }, needs: ['tooMuch'] })
+      expect(s.change).toBeUndefined()
+      // 之后再测一次，之前那次就不在最近 3 次里了
+      expect(dawnState(facts([...tests, ...fresh(30)], { tooMuchAt }))).toMatchObject({
+        needs: [], change: { kind: 'enable', dawn: { points: pts('480:3.7 540:3.1 600:2.7 660:0.4 720:0') } },
+      })
+    })
+    it('已经按之前那次改小了：不会又提示改大', () => {
+      const current: DawnRise = { ...AB, points: pts('480:1.3 540:1 600:0.7 660:0.4 720:0') }
+      const tests = [morning(at(26, 8), ONCE), ...fresh(28, 29)]
+      const s = dawnState(facts(tests, { current, tooMuchAt }))
+      expect(s).toMatchObject({ larger: true, needs: ['tooMuch'] })
+      expect(s.change).toBeUndefined()
+      expect(dawnState(facts([...tests, ...fresh(30)], { current, tooMuchAt }))).toMatchObject({ needs: [], change: { kind: 'raise' } })
+    })
+    it('还差别的时一起写出来；早上偏低停过的只写有过低血糖', () => {
+      const tests = [morning(at(26, 8), ONCE), ...fresh(28, 29)]
+      expect(dawnState(facts(tests, { tooMuchAt, afternoon: 'none' })).needs).toEqual(['afternoon', 'tooMuch'])
+      const higherOnce = [morning(at(26, 8), RISE), ...fresh(28, 29)]
+      expect(dawnState(facts(higherOnce, { tooMuchAt, afternoon: 'fail' })).needs).toEqual(['afternoonFail'])
+      expect(dawnState(facts([...higherOnce, lowMorning(at(30, 8))], { tooMuchAt })).needs).toEqual(['recentLow'])
+    })
+  })
   it('打多过，但没有因此少算测试：不写 tooMuch', () => {
     expect(dawnState(facts([B], { tooMuchAt: at(28, 8) })).needs).toEqual([])
     expect(dawnState(facts([{ ...A, basal: OTHER }], { tooMuchAt: at(28, 8) })).needs).toEqual([])
@@ -303,6 +341,16 @@ describe('dawnState：已启用', () => {
       points: pts('570:1.3 600:1.1 605:1.1 630:1 660:0.3 665:0.1 690:0 720:0 750:0 810:0'), basal: DAWN_HABIT,
     } })
   })
+  it('凑不满时逐次看，从最近的看起：之后平常的一次不会让还没处理的改小消失', () => {
+    const small = morning(at(30, 9, 30), [6, 6.3, 6.6, 6.9, 7.3])
+    const before = on([B, small]).change
+    expect(before).toMatchObject({ kind: 'reduce' })
+    expect(firstPoint(before)).toEqual({ min: 570, left: 1.3 })
+    const later = { now: at(31, 14) }
+    expect(on([B, small, morning(at(31, 8), RISE)], later).change).toEqual(before)
+    // 最近的一次自己就更少时，用最近的
+    expect(firstPoint(on([B, small, morning(at(31, 8), [6, 6.4, 6.9, 7.6, 8])], later).change)).toEqual({ min: 480, left: 2 })
+  })
   /** 和 A 同一条曲线，从 9:30 开始测 */
   const lateSame = (day: number) => morning(at(day, 9, 30), [6.9, 8.25, 9.6, 9.8, 9.8])
   it('和之前的凑不满 3 小时，最近这次升得一样：不用改', () => {
@@ -358,5 +406,67 @@ describe('dawnLess', () => {
       }
     }
     expect(reduced.length).toBeGreaterThan(100)
+  })
+})
+
+describe('随便组合的早上', () => {
+  /** 固定种子的随机数，每次跑都一样 */
+  function random(seed: number) {
+    const next = () => {
+      seed = (seed + 0x6d2b79f5) | 0
+      let x = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+      x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x
+      return ((x ^ (x >>> 14)) >>> 0) / 4294967296
+    }
+    const int = (lo: number, hi: number) => lo + Math.floor(next() * (hi - lo + 1))
+    return { next, int }
+  }
+  /** 一次测试在 min 那一刻的血糖，和实现分开另写 */
+  function bg(t: CalibTest, min: number): number {
+    const values = [t.startBg, ...t.readings!], d = new Date(t.startedAt)
+    const x = min - d.getHours() * 60 - d.getMinutes(), i = Math.min(3, Math.floor(x / 60))
+    return values[i]! * (1 - (x / 60 - i)) + values[i + 1]! * (x / 60 - i)
+  }
+  /** 2–5 个早上，开始时间差不多，多数会升，有的中间会降或者冲过头 */
+  function scenarios(count: number) {
+    const { next, int } = random(20261227)
+    return Array.from({ length: count }, () => {
+      const base = int(300, 530)
+      const values = () => {
+        const out = [int(55, 90)]
+        for (let i = 0; i < 4; i++) out.push(out[i]! + int(-10, 25))
+        return out.map(x => x / 10)
+      }
+      const days = [17, 20, 23, 26, 29].slice(-int(2, 5))
+      const tests = days.map(day => morning(at(day, 0, base + int(0, 65)), values()))
+      const tooMuchAt = next() < 0.5 ? at(int(17, 27), 12) : undefined
+      const old = merge([morning(at(29, 0, base + int(0, 65)), values())], { needed: 1 })
+      const current: DawnRise | undefined = next() < 0.5 && old.points ? scaleDawn({ points: old.points, basal: DAWN_HABIT }, 0.5) : undefined
+      return facts(tests, { current, tooMuchAt })
+    })
+  }
+  const offers = scenarios(4000).flatMap(a => {
+    const change = dawnState(a).change
+    return change?.kind === 'enable' || change?.kind === 'raise' ? [{ a, change }] : []
+  })
+  it('样本里启用和改大都有不少', () => {
+    expect(offers.filter(o => o.change.kind === 'enable').length).toBeGreaterThan(100)
+    expect(offers.filter(o => o.change.kind === 'raise').length).toBeGreaterThan(100)
+  })
+  it('启用或改大的数，任何一分钟都不比用到的任何一次多，总共也不多', () => {
+    for (const { a, change: { dawn: { points } } } of offers) {
+      const used = a.tests.filter(t => t.startedAt > (a.tooMuchAt ?? 0)).slice(-3)
+      const from = points[0]!.min, to = points[points.length - 1]!.min
+      for (const t of used) {
+        const over = Array.from({ length: to - from + 1 }, (_, i) =>
+          dawnLeft(points, from + i) - Math.max(0, bg(t, to) - bg(t, from + i)))
+        expect(Math.max(...over)).toBeLessThan(1e-9)
+        expect(points[0]!.left).toBeLessThan(Math.max(0, bg(t, to) - t.startBg) + 1e-9)
+      }
+      expect(checkDawn({ points, basal: DAWN_HABIT })).toBeNull()
+    }
+  })
+  it('刚启用或改大以后，不会马上又提示改', () => {
+    for (const { a, change } of offers) expect(dawnState({ ...a, current: change.dawn }).change).toBeUndefined()
   })
 })
