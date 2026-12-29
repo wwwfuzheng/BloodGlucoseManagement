@@ -1,9 +1,26 @@
 import type { DawnAdvice } from '../engine/dawnReview'
 import type { DawnChange } from '../engine/dawnTest'
+import { paramsOf } from '../engine/params'
 import type { DawnRise, EpochMs } from '../engine/types'
 import { useRepository } from '../data/repo'
+import type { DawnLess } from '../ui/dawn'
+import { confirmLines, dawnAfter } from '../ui/dawnText'
 import { dawnReportFrom, dawnStateFrom, readReviews } from './reviews'
 import { useProfileStore, writeVersion } from './profile'
+
+const CONFIRM = { enable: '已核对，启用', stop: '已核对，停用', raise: '已核对，保存', reduce: '已核对，保存' } as const
+/** 启用、改大、改小、停用前的确认框，专项校准和复盘共用。title 是他点的那个按钮上的字；day 只看是哪一天。还没设置好时没有 */
+export function dawnDialog(title: string, change: DawnChange | DawnLess, day: EpochMs) {
+  const { profile: p, params, catalog, targets } = useProfileStore()
+  if (!p || !params) return
+  const { bolusInsulinId: insulinId, basalHabit, penStep, maxBolus } = p, from = paramsOf(params)
+  return {
+    title, confirmButtonText: CONFIRM[change.kind],
+    message: confirmLines({
+      from, to: dawnAfter(from, change), day, insulinId, observing: !!p.candidate, ctx: { catalog, targets, basalHabit, penStep, maxBolus },
+    }).join('\n'),
+  }
+}
 
 /** 照着改完以后的「早上会升」，停用时 dawn 是 undefined；没有可改的就没有 */
 function nextDawn(next: DawnChange | DawnAdvice | undefined): { dawn: DawnRise | undefined } | undefined {

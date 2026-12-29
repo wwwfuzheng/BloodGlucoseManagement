@@ -1295,6 +1295,25 @@ describe('启用、改小、停用「早上会升」', () => {
         expect(await s.advice()).toBeUndefined()
       }
     })
+    it('卡片说先停用，又测了一个早上、照专项校准只改小了一点：还是说停用，能存，存了就没有了', async () => {
+      const s = await withBreakfasts([-2.5, -2.5, -2.5])
+      const report = async () => dawnReportFrom(await readReviews(NOW), await s.repo.listParamVersions(), NOW)
+      const STOP = { kind: 'stop', reason: 'small' } as const
+      expect((await report())!.advice).toEqual(STOP)
+      await s.repo.saveCalibTest(fasting(clock(4, 8), [6.1, 6.6, 7, 9, 9.4]))
+      await s.calib.load(NOW)
+      const change = s.change()!
+      if (change.kind !== 'reduce') throw new Error('expected reduce')
+      expect(change.dawn.points.map(p => p.left)).toEqual([3.3, 2.8, 2.4, 0.4, 0])
+      await s.calib.saveDawn(change, 'tests', NOW - HOUR)
+      const shown = (await report())!
+      expect(shown).toMatchObject({ advice: STOP, days: 3, recalculated: true })
+      expect(shown.meanError).toBeCloseTo(-2.1)
+      await s.calib.saveDawn(shown.advice, 'review', NOW)
+      expect(s.profile.params!.dawn).toBeUndefined()
+      expect(await report()).toBeUndefined()
+      expect(s.change()).toBeUndefined()
+    })
     it('不用改的、还不够的，没有可存的', async () => {
       for (const errors of [[1, 1, 1], [-0.2, -0.1, -0.1], [-1, -1]]) {
         const { advice, refused } = await withBreakfasts(errors)
@@ -1322,6 +1341,17 @@ describe('启用、改小、停用「早上会升」', () => {
     }
     const NEEDS = { needs: ['tooMuch'], change: undefined }
 
+    it('停用后重新测，测出来完全一样也能启用，之前的早餐不再让卡片说停用', async () => {
+      const s = await tooMuch(), advice = async (now: number) => dawnReportFrom(await readReviews(now), await s.repo.listParamVersions(), now)?.advice
+      const inUse = s.profile.params!.dawn!
+      expect((await advice(clock(2, 8)))!.kind).toBe('reduce')
+      await s.profile.setParams({ ...paramsOf(s.profile.params!), dawn: undefined }, clock(2, 8))
+      for (const day of [3, 4]) await s.repo.saveCalibTest(fasting(clock(day, 8), [6.1, 6.7, 7.1, 9.4, 9.8]))
+      await s.calib.load(NOW)
+      await s.calib.saveDawn(s.change()!, 'tests', NOW)
+      expect(s.profile.params!.dawn).toEqual(inUse)
+      expect(await advice(NOW)).toEqual({ kind: 'wait', days: 0 })
+    })
     it('手动停用、恢复旧版本、照建议停用以后，之前的测试都不能再用来启用；再测两个早上才行', async () => {
       const byReview = async (s: Awaited<ReturnType<typeof tooMuch>>) =>
         s.calib.saveDawn(dawnReportFrom(await readReviews(clock(2, 8)), await s.repo.listParamVersions(), clock(2, 8))!.advice, 'review', clock(2, 8))

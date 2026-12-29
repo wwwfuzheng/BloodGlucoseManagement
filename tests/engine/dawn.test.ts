@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  DAWN_RULES, checkDawn, dawnActive, dawnEnd, dawnLeft, dawnRiseFn, floor1, minuteOfDay, scaleDawn,
+  DAWN_RULES, checkDawn, dawnActive, dawnAtLeast, dawnEnd, dawnLeft, dawnRiseFn, floor1, minuteOfDay, scaleDawn,
 } from '../../src/engine/dawn'
 import type { DawnPoint } from '../../src/engine/types'
 import { DAWN } from '../helpers'
@@ -18,6 +18,20 @@ describe('dawn', () => {
     expect(floor1(0.1 * 3)).toBe(0.3)
     expect(floor1(3.7 - 1)).toBe(2.7)
     expect(floor1(2.79)).toBe(2.7)
+  })
+  it('dawnAtLeast：每个时刻都不比另一条少，两条的转折都要看', () => {
+    const line = withPoints([p(480, 3), p(720, 0)])
+    expect(dawnAtLeast(line, line)).toBe(true)
+    expect(dawnAtLeast(DAWN, scaleDawn(DAWN, 0.9))).toBe(true)
+    expect(dawnAtLeast(scaleDawn(DAWN, 0.9), DAWN)).toBe(false)
+    // 只在自己的转折处少：10:00 剩 1.2，另一条是 1.5
+    expect(dawnAtLeast(withPoints([p(480, 3.2), p(600, 1.2), p(660, 1.2), p(720, 0)]), line)).toBe(false)
+    // 只在另一条的转折处少
+    expect(dawnAtLeast(line, withPoints([p(480, 3), p(600, 1.6), p(720, 0)]))).toBe(false)
+    // 升完得更晚、开始得更晚
+    expect(dawnAtLeast(line, withPoints([p(480, 2), p(700, 0.2), p(740, 0)]))).toBe(false)
+    expect(dawnAtLeast(line, withPoints([p(500, 2.7), p(700, 0.2), p(720, 0)]))).toBe(true)
+    expect(dawnAtLeast(line, withPoints([p(500, 2.8), p(720, 0)]))).toBe(false)
   })
   it('minuteOfDay 是本地时刻的整分钟', () => {
     expect(minuteOfDay(at(0))).toBe(0)

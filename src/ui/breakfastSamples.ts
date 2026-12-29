@@ -70,9 +70,9 @@ export function breakfastSample({ trial, sample }: Compared): BreakfastSample | 
 export const setupOf = ({ paramVersionId, form, context, review, createdAt }: TrialRecord): string =>
   JSON.stringify([paramVersionId, form.insulinId, context?.contextKey, review!.dueAt - createdAt])
 
-/** 近 60 天能比较、也吸收完了的早餐。每次只和自己当时的预测比，不看现在的版本和设置，免得换个版本就忘了打多过 */
-export function allBreakfasts(a: ReportInput): (Compared & { breakfast: BreakfastSample })[] {
-  const rows = reviewedIn(a, BREAKFAST_RULES.pastDays).filter(r => isBreakfast(r.trial))
+/** 近几天（默认 60 天）能比较、也吸收完了的早餐。每次只和自己当时的预测比，不看现在的版本和设置，免得换个版本就忘了打多过 */
+export function allBreakfasts(a: ReportInput, days: number = BREAKFAST_RULES.pastDays): (Compared & { breakfast: BreakfastSample })[] {
+  const rows = reviewedIn(a, days).filter(r => isBreakfast(r.trial))
   return [...comparable(rows, row => reviewedMeal(row, a.now)).values()].flatMap(found => {
     const breakfast = breakfastSample(found)
     return breakfast ? [{ ...found, breakfast }] : []

@@ -13,10 +13,11 @@ import { useReviewBadge } from '../stores/reviewBadge'
 import PageHeader from '../components/ui/PageHeader.vue'
 import EmptyState from '../components/ui/EmptyState.vue'
 import { useRoute, useRouter } from 'vue-router'
+import { dawnDialog } from '../stores/dawn'
 import { breakfastFrom, dawnReportFrom, readReviews, ReviewError, saveReview, type ReviewInput } from '../stores/reviews'
 import { breakfastChange } from '../ui/breakfast'
 import { dawnReportText, givesLess } from '../ui/dawn'
-import { confirmLines, dawnAfter, ENDS_OBSERVING } from '../ui/dawnText'
+import { ENDS_OBSERVING } from '../ui/dawnText'
 import { breakfastDose, breakfastLine } from '../ui/paramText'
 import type { ReviewHistory, ReviewRow } from '../ui/reviewEvidence'
 import { DEFAULT_REVIEW_WINDOW, reviewHeadline } from '../ui/reviewInsights'
@@ -226,22 +227,13 @@ async function adoptBreakfast() {
 
 /** 照复盘的建议把「早上会升」改小或停用 */
 async function adoptDawn() {
-  const report = dawn.value, p = profile.profile, current = profile.params
-  if (busy.value || !report || !givesLess(report.advice) || !p || !current) return
-  const { advice } = report, from = paramsOf(current)
+  const report = dawn.value, advice = report?.advice, action = report && dawnReportText(report).action
+  if (busy.value || !advice || !givesLess(advice) || !action) return
+  const dialog = dawnDialog(action, advice, Date.now())
+  if (!dialog) return
   busy.value = true
   try {
-    const choice = await beginDialog()({
-      title: dawnReportText(report).action,
-      message: confirmLines({
-        from, to: dawnAfter(from, advice), day: Date.now(), insulinId: p.bolusInsulinId, observing: !!p.candidate,
-        ctx: {
-          catalog: profile.catalog, targets: profile.targets, basalHabit: p.basalHabit, penStep: p.penStep, maxBolus: p.maxBolus,
-        },
-      }).join('\n'),
-      confirmButtonText: advice.kind === 'stop' ? '已核对，停用' : '已核对，保存',
-    })
-    if (choice !== 'confirm') return
+    if (await beginDialog()(dialog) !== 'confirm') return
     try {
       await calib.saveDawn(advice, 'review', Date.now())
       showSuccessToast('已保存')

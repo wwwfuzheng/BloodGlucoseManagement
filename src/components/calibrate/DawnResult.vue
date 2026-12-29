@@ -2,10 +2,10 @@
 import { computed, ref } from 'vue'
 import { showConfirmDialog, showFailToast, showSuccessToast } from 'vant'
 import type { DawnState } from '../../engine/dawnTest'
-import { paramsOf } from '../../engine/params'
 import { useCalibrateStore } from '../../stores/calibrate'
+import { dawnDialog } from '../../stores/dawn'
 import { useProfileStore } from '../../stores/profile'
-import { changeText, confirmLines, dawnAfter, dawnLines } from '../../ui/dawnText'
+import { changeText, dawnLines } from '../../ui/dawnText'
 
 /** 第 2 步测出来的结果，和启用、改大、改小、停用的按钮。改之前弹窗核对，保存时再按最新记录重算 */
 const props = defineProps<{ state: DawnState }>()
@@ -17,28 +17,17 @@ const inUse = computed(() => profile.params?.dawn)
 const lines = computed(() => dawnLines(props.state, inUse.value))
 const change = computed(() => props.state.change)
 const action = computed(() => change.value && changeText(change.value).action)
-const CONFIRM = { enable: '已核对，启用', stop: '已核对，停用', raise: '已核对，保存', reduce: '已核对，保存' } as const
 /** 从点按钮到存完：连点两下只弹一次窗 */
 const asking = ref(false)
 
 async function save() {
-  const shown = change.value, p = profile.profile, current = profile.params
-  if (asking.value || calib.busy || !shown || !p || !current) return
+  const shown = change.value
+  if (asking.value || calib.busy || !shown || !action.value) return
+  const dialog = dawnDialog(action.value, shown, Date.now())
+  if (!dialog) return
   asking.value = true
   try {
-    const from = paramsOf(current)
-    try {
-      await showConfirmDialog({
-        title: action.value,
-        message: confirmLines({
-          from, to: dawnAfter(from, shown), day: Date.now(), insulinId: p.bolusInsulinId, observing: !!p.candidate,
-          ctx: {
-            catalog: profile.catalog, targets: profile.targets, basalHabit: p.basalHabit, penStep: p.penStep, maxBolus: p.maxBolus,
-          },
-        }).join('\n'),
-        confirmButtonText: CONFIRM[shown.kind],
-      })
-    } catch { return }
+    try { await showConfirmDialog(dialog) } catch { return }
     try {
       await calib.saveDawn(shown, 'tests', Date.now())
       showSuccessToast('已保存')

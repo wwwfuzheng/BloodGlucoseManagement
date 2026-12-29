@@ -27,6 +27,10 @@ export function dawnLeft(points: DawnPoint[], min: number): number {
   return a.left + (b.left - a.left) * (min - a.min) / (b.min - a.min)
 }
 
+/** a 在每个时刻还会升的都不比 b 少。两条都是折线，只看转折的时刻就够 */
+export const dawnAtLeast = (a: DawnRise, b: DawnRise): boolean =>
+  [...a.points, ...b.points].every(({ min }) => dawnLeft(a.points, min) >= dawnLeft(b.points, min) - 1e-9)
+
 /** 本地日期的序号，用来数两个时刻隔了几天 */
 export function localDay(t: EpochMs): number {
   const d = new Date(t)

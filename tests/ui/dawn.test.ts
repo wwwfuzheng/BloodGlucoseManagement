@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CalibRecord, ParamVersion, Profile, TrialRecord } from '../../src/data/schema'
-import { scaleDawn } from '../../src/engine/dawn'
+import { dawnLeft, scaleDawn } from '../../src/engine/dawn'
 import { adviseDawn, type DawnAdvice } from '../../src/engine/dawnReview'
 import { resolveCatalog } from '../../src/engine/insulinCurve'
 import { APP_DEFAULT_TARGETS } from '../../src/engine/params'
@@ -9,7 +9,7 @@ import { localDateKey } from '../../src/engine/time'
 import { runTrial, type TrialForm } from '../../src/engine/trial'
 import type { DawnRise, InsulinId } from '../../src/engine/types'
 import { candidateKey } from '../../src/ui/candidate'
-import { dawnEvidence, dawnReport, dawnReportText, riseIn, type DawnReport } from '../../src/ui/dawn'
+import { dawnEvidence, dawnReport, dawnReportText, givesLess, riseIn, type DawnReport } from '../../src/ui/dawn'
 import { buildReviewRow, type ReviewHistory, type ReviewRow } from '../../src/ui/reviewEvidence'
 import { DAWN, DAWN_HABIT } from '../helpers'
 
@@ -21,9 +21,9 @@ const profile = {
   currentParamVersionId: 'v', bolusInsulinId: 'aspart', reviewDelayMin: 180, maxBolus: 10, curveOverrides: {},
   basalHabit: DAWN_HABIT, targets: APP_DEFAULT_TARGETS,
 } as unknown as Profile
-const version = (id: string, dawn?: DawnRise): ParamVersion => ({ id, createdAt: at(1), icr: 12.5, isf: 2.5, dawn, source: 'calibrated' })
-/** v：现在用的，已启用；off：没启用；old：另一版，早上会升一样；less：另一版，早上会升不一样 */
-const versions = [version('v', DAWN), version('off'), version('old', DAWN), version('less', scaleDawn(DAWN, 0.8))]
+const version = (id: string, dawn?: DawnRise, createdAt = at(1)): ParamVersion => ({ id, createdAt, icr: 12.5, isf: 2.5, dawn, source: 'calibrated' })
+/** v：现在用的，已启用；old：上一版，早上会升一样；off：再早一版，没启用；before：最早启用的那版 */
+const versions = [version('v', DAWN, at(1, 3)), version('old', DAWN, at(1, 2)), version('off', undefined, at(1, 1)), version('before', DAWN, at(1, 0))]
 
 interface Log { trials: TrialRecord[]; history: ReviewHistory; tests: CalibRecord[] }
 const empty = (): Log => ({ trials: [], history: { bg: [], doses: [], meals: [], exercises: [] }, tests: [] })
@@ -66,7 +66,11 @@ function input(log: Log, dawn: DawnRise | undefined, more: { now?: number; profi
     params: { icr: 12.5, isf: 2.5, icrBreakfast: undefined, dawn }, targets: { ...APP_DEFAULT_TARGETS, hypo: more.hypo ?? 3.9 },
   }
 }
-const report = (log: Log, dawn = DAWN, more: Parameters<typeof input>[2] = {}) => dawnReport(input(log, dawn, more))
+/** dawn 是现在用的，和现在那一版里存的一样 */
+function report(log: Log, dawn = DAWN, more: Parameters<typeof input>[2] = {}) {
+  const a = input(log, dawn, more)
+  return dawnReport({ ...a, versions: a.versions.map(v => (v.id === a.profile.currentParamVersionId ? { ...v, dawn } : v)) })
+}
 const evidence = (log: Log, more: Parameters<typeof input>[2] = {}) => dawnEvidence(input(log, DAWN, more))
 
 describe('dawnReport：用哪些早餐', () => {
@@ -137,12 +141,8 @@ describe('dawnReport：早上会升没变，只换过系数或设置', () => {
     expect(report(days(before, 20, [1, 1, 1]))).toMatchObject({ days: 3, advice: { kind: 'keep', reason: 'high' } })
     expect(report(days(days(empty(), 16, [1, 1, 1], { versionId: 'old' }), 20, [-1, -1]))).toMatchObject({ days: 2, advice: { kind: 'wait', days: 2 } })
   })
-  it('改小或停用以后就没有了：早上会升不一样的版本、没启用的都不看', () => {
-    const log = days(empty(), 18, [-2.5, -2.5, -2.5])
-    expect(report(log)).toMatchObject({ advice: SMALL })
-    const reduced = scaleDawn(DAWN, 0.5)
-    expect(report(log, reduced, { profile: { ...profile, currentParamVersionId: 'new' }, versions: [...versions, version('new', reduced)] })).toEqual(WAIT)
-    for (const versionId of ['less', 'off']) expect(report(days(empty(), 18, [-2.5, -2.5, -2.5], { versionId }))).toEqual(WAIT)
+  it('停用以后就没有了；没启用的、停用以前的都不看', () => {
+    for (const versionId of ['off', 'before']) expect(report(days(empty(), 18, [-2.5, -2.5, -2.5], { versionId }))).toEqual(WAIT)
   })
   it('换过几次：看最近那组说要改的；两组各 2 天不合起来', () => {
     const two = (first: number[], then: number[]) => report(days(days(empty(), 14, first, { versionId: 'old' }), 18, then, { key: 'other' })).advice.kind
@@ -151,47 +151,163 @@ describe('dawnReport：早上会升没变，只换过系数或设置', () => {
     expect(two([-1, -1, -1], [1, 1, 1])).toBe('reduce')
     expect(two([-2.5, -2.5], [-2.5, -2.5])).toBe('wait')
   })
+  it('哪组最近，看算进去的早餐，不看没算的', () => {
+    const log = days(days(empty(), 14, [-1, -1, -1], { versionId: 'old' }), 18, [-2.5, -2.5, -2.5], { key: 'other' })
+    eat(log, at(24, 10, 58), { versionId: 'old', error: -1 }) // 那时只剩 0.48
+    expect(report(log).advice).toEqual(SMALL)
+  })
   it('还是只看近 14 天', () => {
     expect(report(days(empty(), 12, [-2.5, -2.5, -2.5], { versionId: 'old' }))).toEqual(WAIT)
   })
+})
 
-  it('说了改小或停用的，不管是哪一组说的，之前的测试一定不能再用', () => {
-    let seed = 11
-    const next = () => (seed = (seed * 16807) % 2147483647) / 2147483647
-    const pick = <T,>(xs: T[]): T => xs[Math.floor(next() * xs.length)]!
-    const NOW_SETUP: MealOptions = {}
-    const SAME_RISE: MealOptions[] = [{ versionId: 'old' }, { key: 'other' }, { insulinId: 'lispro' }, { minutes: 240 }, { versionId: 'old', key: 'other' }]
-    const OTHER_RISE: MealOptions[] = [{ versionId: 'less' }, { versionId: 'off' }]
-    const seen = { current: 0, earlier: 0, reduce: 0, small: 0, none: 0 }
-    const saysLess = (a: DawnAdvice) => a.kind === 'reduce' || a.kind === 'stop'
-    for (let i = 0; i < 300; i++) {
-      const log = empty(), until = at(28, 21)
-      // 28 天里换过两三次，最后是现在用的；每一段另有自己的偏差
-      const setups = [pick(SAME_RISE), pick([...SAME_RISE, ...OTHER_RISE]), NOW_SETUP]
-      const starts = [1, 8 + Math.floor(next() * 12), 20 + Math.floor(next() * 9)]
-      const levels = setups.map(() => 4 * next() - 3)
-      const eaten = new Map<MealOptions, { date: string; time: number; error: number; rise: number }[]>()
-      for (let day = 1; day <= 28; day++) {
+/** 一版接一版，从旧到新，最后是现在用的 */
+type Chain = [id: string, dawn?: DawnRise][]
+const inTurn = (chain: Chain) => ({
+  versions: chain.map(([id, dawn], i) => version(id, dawn, at(1, 0, i))).reverse(), profile: { ...profile, currentParamVersionId: chain.at(-1)![0] },
+})
+const after = (log: Log, ...chain: Chain) => report(log, chain.at(-1)![1]!, inTurn(chain))
+
+describe('dawnReport：改小过以后，还看改小之前的早餐', () => {
+  const WAIT = { advice: { kind: 'wait', days: 0 }, days: 0, meanError: 0 }
+  const rise = (...left: number[]): DawnRise => ({ ...DAWN, points: DAWN.points.map(({ min }, i) => ({ min, left: left[i]! })) })
+  /** 又测了一个早上，只升 3.3；8:00 到 11:00 是 2.9 */
+  const CUT = rise(3.3, 2.8, 2.4, 0.4, 0)
+  const LOWER = days(empty(), 18, [-2.5, -2.5, -2.5]), LOW = days(empty(), 18, [-1.3, -1.3, -1.3])
+
+  it('只改小了一点：按现在用的重新算，该停用、该改小的还在', () => {
+    const stop = after(LOWER, ['v', DAWN], ['cut', CUT])
+    expect(stop).toMatchObject({ advice: { kind: 'stop', reason: 'small' }, days: 3, recalculated: true })
+    expect(stop.meanError).toBeCloseTo(-2.1) // −2.5 + 3.3 − 2.9
+    const reduce = after(LOW, ['v', DAWN], ['cut', CUT])
+    expect(reduce).toMatchObject({ days: 3, recalculated: true })
+    expect(reduce.meanError).toBeCloseTo(-0.9)
+    expect(reduce.advice.kind === 'reduce' && reduce.advice.dawn.points.map(p => p.left)).toEqual([2.2, 1.9, 1.6, 0.2, 0]) // × (1 − 0.9 ÷ 2.9)
+  })
+  it('改小以后又换过系数，也一样', () => {
+    expect(after(LOWER, ['v', DAWN], ['cut', CUT], ['icr', CUT])).toMatchObject({ advice: { kind: 'stop' }, recalculated: true })
+    expect(after(days(empty(), 18, [-2.5, -2.5, -2.5], { versionId: 'cut' }), ['v', DAWN], ['cut', CUT], ['icr', CUT])).not.toHaveProperty('recalculated')
+  })
+  it('已经改得够小，或者就是照卡片改的，不再提', () => {
+    expect(after(LOW, ['v', DAWN], ['half', scaleDawn(DAWN, 0.5)])).toEqual(WAIT)
+    const { advice } = report(LOW)
+    if (advice.kind !== 'reduce') throw new Error('应该建议改小')
+    expect(after(LOW, ['v', DAWN], ['less', advice.dawn])).toEqual(WAIT)
+  })
+  it('停用以后重新启用、改大过，之前的早餐就不看了，就算测出来完全一样', () => {
+    expect(after(LOWER, ['v', DAWN], ['off'], ['again', DAWN])).toEqual(WAIT)
+    expect(after(LOWER, ['v', DAWN], ['off'], ['again', CUT])).toEqual(WAIT)
+    expect(after(LOWER, ['v', CUT], ['more', DAWN])).toEqual(WAIT)
+    expect(after(LOWER, ['v', CUT], ['more', DAWN], ['less', scaleDawn(DAWN, 0.8)])).toEqual(WAIT)
+    // 一共升的更多就算改大，不管别的时刻
+    expect(after(LOWER, ['v', CUT], ['more', rise(3.4, 2, 1, 0.2, 0)])).toEqual(WAIT)
+  })
+  it('按保存的先后看，不管给的顺序；比现在用的还晚存的不看', () => {
+    const chain = inTurn([['v', DAWN], ['cut', CUT]]), later = version('later', undefined, at(1, 5))
+    expect(report(LOWER, CUT, { ...chain, versions: [version('v', DAWN, at(1, 0, 0)), later, version('cut', CUT, at(1, 0, 1))] }))
+      .toMatchObject({ advice: { kind: 'stop' } })
+    // 中间停用过，排在后面给也要看到
+    expect(report(LOWER, CUT, { ...chain, versions: [version('v', DAWN, at(1, 0, 0)), version('off', undefined, at(1, 0, 1)), version('cut', CUT, at(1, 0, 2))] })).toEqual(WAIT)
+  })
+  it('挑早餐看当时那一版算了多少，和 dawnEvidence 一样', () => {
+    const late = empty()
+    for (const day of [18, 19, 20]) eat(late, at(day, 10, 50), { error: -0.7 }) // 当时算了 0.78，按现在用的只有 0.4
+    expect(after(late, ['v', DAWN], ['less', scaleDawn(DAWN, 0.55)])).toMatchObject({ days: 3, advice: { kind: 'stop', reason: 'small' } })
+  })
+  it('改成升得更早的：当时没说打多了的早餐，不拿来说现在打多了，不然停用后马上又能启用', () => {
+    const slow = rise(3, 2.9, 2.6, 2, 0), early = rise(2.9, 1.5, 0.8, 0.3, 0) // 到 11:00 从升 1.0 变成 2.6
+    const chain: Chain = [['v', slow], ['early', early]]
+    const fine = days(empty(), 18, [0, 0, 0]), low = days(empty(), 18, [-0.5, -0.5, -0.5])
+    expect(after(fine, ...chain)).toEqual(WAIT)
+    expect(dawnEvidence(input(fine, early, inTurn(chain))).tooMuchAt).toBeUndefined()
+    expect(after(low, ...chain)).toMatchObject({ advice: { kind: 'stop' }, recalculated: true })
+    expect(dawnEvidence(input(low, early, inTurn(chain))).tooMuchAt).toBe(at(20))
+  })
+})
+
+describe('dawnReport 和 dawnEvidence：很多组随机的记录', () => {
+  let seed = 11
+  const next = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  const pick = <T,>(xs: T[]): T => xs[Math.floor(next() * xs.length)]!
+  const reshape = (d: DawnRise, by: number[]): DawnRise =>
+    ({ ...d, points: d.points.map(({ min, left }, i) => ({ min, left: Math.floor(left * by[i]! * 10 + 1e-9) / 10 })) })
+  interface Segment { id: string; dawn?: DawnRise; keeps: boolean; o: MealOptions; hour: number; eaten: { date: string; time: number; error: number }[] }
+
+  /** 28 天里换过 3 次版本。keeps：和上一版比没变大，也没停用过 */
+  function history() {
+    const log = empty(), versions: ParamVersion[] = [], segments: Segment[] = []
+    const starts = [1, 7 + Math.floor(next() * 5), 14 + Math.floor(next() * 6), 21 + Math.floor(next() * 8)]
+    let dawn = reshape(DAWN, Array(5).fill(1 - next() / 4))
+    starts.forEach((start, n) => {
+      const step = n === 0 ? 'same' : pick(['same', 'cut', 'cut', 'early', 'early', 'again', 'raise'])
+      if (step === 'cut') dawn = reshape(dawn, Array(5).fill(1 - next() / 4))
+      if (step === 'early') dawn = reshape(dawn, [1, 0.8, 0.5 + next() / 4, 0.3, 0])
+      if (step === 'raise') dawn = { ...dawn, points: dawn.points.map(({ min, left }, i) => ({ min, left: i === 4 ? 0 : Math.round((left + 0.2) * 10) / 10 })) }
+      if (step === 'again') versions.push(version('off' + n, undefined, at(start, 5)))
+      versions.push(version('v' + n, dawn, at(start, 6)))
+      // 有的还换过设置、短效或复盘时间；现在用的那段和现在的设置一样
+      const o = n === 3 ? {} : pick<MealOptions>([{}, { key: 'other' }, { insulinId: 'lispro' }, { minutes: 240 }])
+      const segment: Segment = { id: 'v' + n, dawn, keeps: step !== 'again' && step !== 'raise', o, hour: pick([8, 8, 9, 10]), eaten: [] }
+      const level = 4 * next() - 3
+      for (let day = start; day < (starts[n + 1] ?? 29); day++) {
         if (next() < 0.35) continue
-        const n = starts.findLastIndex(from => day >= from), o = setups[n]!
-        const error = Math.round((levels[n]! + 2 * next() - 1) * 10) / 10
-        eat(log, at(day), { ...o, error })
-        // 3 小时后剩 0.4，4 小时后升完
-        if (day >= 15) eaten.set(o, [...eaten.get(o) ?? [], { date: localDateKey(at(day)), time: at(day), error, rise: o.minutes ? 3.7 : 3.3 }])
+        const time = at(day, segment.hour), error = Math.round((level + 2 * next() - 1) * 10) / 10
+        eat(log, time, { ...o, versionId: segment.id, error })
+        if (day >= 15) segment.eaten.push({ date: localDateKey(time), time, error })
       }
-      const groups = [...eaten].map(([o, samples]) => ({ o, last: samples.at(-1)!.time, advice: adviseDawn({ dawn: DAWN, samples, breakfastLows: 0 }) }))
-      const current = groups.find(g => g.o === NOW_SETUP)
-      const earlier = groups.filter(g => SAME_RISE.includes(g.o) && saysLess(g.advice)).sort((a, b) => b.last - a.last)[0]
-      const from = current && current.advice.kind !== 'wait' ? current : earlier
-
-      const more = { now: until }, { advice } = report(log, DAWN, more)
-      expect(advice, `第 ${i} 组`).toEqual(from?.advice ?? current?.advice ?? { kind: 'wait', days: 0 })
-      if (!from || !saysLess(advice)) { seen.none++; continue }
-      expect(evidence(log, more).tooMuchAt, `第 ${i} 组`).toBeGreaterThanOrEqual(from.last)
-      seen[from === current ? 'current' : 'earlier']++
-      seen[advice.kind === 'reduce' ? 'reduce' : 'small']++
+      segments.push(segment)
+    })
+    return { log, versions: versions.reverse(), segments, dawn }
+  }
+  /** 那段早餐，预测里按 dawn 算了多少 */
+  const risen = ({ hour, o }: Segment, dawn: DawnRise) => dawnLeft(dawn.points, hour * 60) - dawnLeft(dawn.points, hour * 60 + (o.minutes ?? 180))
+  const advise = (s: Segment, dawn: DawnRise, error: (e: number) => number = e => e) =>
+    adviseDawn({ dawn, breakfastLows: 0, samples: s.eaten.map(b => ({ date: b.date, error: error(b.error), rise: risen(s, dawn) })) })
+  /** 哪一段说要改小或停用：按现在用的 dawn 另外算一遍 */
+  function source(segments: Segment[], dawn: DawnRise): { from: Segment; advice: DawnAdvice } | undefined {
+    for (const from of [...segments].reverse()) {
+      const old = risen(from, from.dawn!), now = risen(from, dawn), corrected = (e: number) => e + old - now
+      const changed = JSON.stringify(from.dawn) !== JSON.stringify(dawn), mean = from.eaten.reduce((sum, b) => sum + corrected(b.error), 0) / from.eaten.length
+      const advice = advise(from, dawn, corrected)
+      if (old >= 0.5 - 1e-9 && givesLess(advise(from, from.dawn!)) && givesLess(advice) && (!changed || mean < -0.1 - 1e-9)) return { from, advice }
+      if (!from.keeps) return undefined
     }
-    for (const count of Object.values(seen)) expect(count, JSON.stringify(seen)).toBeGreaterThan(20)
+    return undefined
+  }
+
+  it('说了改小或停用的，不管是哪一段说的，之前的测试一定不能再用；照着改几次就不再说', () => {
+    const until = at(28, 21), seen = { current: 0, earlier: 0, recalculated: 0, reduce: 0, small: 0, none: 0, twice: 0 }
+    for (let i = 0; i < 600; i++) {
+      const { log, versions, segments, dawn } = history()
+      let inUse = { id: 'v3', dawn }
+      const current = segments.at(-1)!, asked: Segment[] = []
+      const more = () => ({ now: until, versions, profile: { ...profile, currentParamVersionId: inUse.id } })
+      const own = risen(current, dawn) >= 0.5 - 1e-9 ? advise(current, dawn) : { kind: 'wait', days: 0 } as const
+      const expected = own.kind === 'wait' ? source(segments, dawn) : { from: current, advice: own }
+      let r = report(log, dawn, more())
+      expect(r.advice, `第 ${i} 组`).toEqual(expected?.advice ?? own)
+      if (!expected || !givesLess(r.advice)) { seen.none++; continue }
+      seen[expected.from === current ? 'current' : 'earlier']++
+      seen[r.advice.kind === 'reduce' ? 'reduce' : 'small']++
+      if (r.recalculated) seen.recalculated++
+
+      let next: ReturnType<typeof source> = expected
+      while (next) {
+        expect(evidence(log, more()).tooMuchAt, `第 ${i} 组`).toBeGreaterThanOrEqual(next.from.eaten.at(-1)!.time)
+        // 照着改过以后，不会再为同样的几次早餐要他改
+        expect(asked, `第 ${i} 组`).not.toContain(next.from)
+        asked.push(next.from)
+        if (r.advice.kind !== 'reduce') break
+        inUse = { id: 'accepted' + asked.length, dawn: r.advice.dawn }
+        versions.unshift(version(inUse.id, inUse.dawn, until + asked.length))
+        r = report(log, inUse.dawn, more())
+        next = source(segments, inUse.dawn)
+        expect(givesLess(r.advice), `第 ${i} 组`).toBe(next !== undefined)
+        if (next) expect(r.advice, `第 ${i} 组`).toEqual(next.advice)
+      }
+      if (asked.length > 1) seen.twice++
+    }
+    for (const count of Object.values(seen)) expect(count, JSON.stringify(seen)).toBeGreaterThan(10)
   })
 })
 
@@ -234,6 +350,11 @@ describe('dawnReportText', () => {
   it('还不够：写现在有几天', () => {
     expect(text([-1, -1])).toEqual({ title: '记录还不够', lines: ['要有 3 天能比较的早餐，现在有 2 天。'] })
     expect(text([]).lines).toEqual(['要有 3 天能比较的早餐，现在有 0 天。'])
+  })
+  it('那几次早餐预测时算的升高和现在用的不一样：写明是按现在用的算的', () => {
+    const r = (advice: DawnAdvice): DawnReport => ({ advice, days: 3, meanError: -2.1, recalculated: true })
+    expect(dawnReportText(r({ kind: 'stop', reason: 'small' })).lines).toEqual(['按现在用的算，实测平均比预计低约 2.1，改小后就不到 1.1 了。'])
+    expect(dawnReportText(r({ kind: 'reduce', dawn: scaleDawn(DAWN, 0.9) })).lines).toEqual(['近 14 天有 3 天早餐能比较，按现在用的算，实测平均比预计低约 2.1，早餐可能打多了。'])
   })
   it('相差四舍五入后是 0：写一点，不写约 0.0', () => {
     const r = (advice: DawnAdvice, meanError: number): DawnReport => ({ advice, days: 3, meanError })
