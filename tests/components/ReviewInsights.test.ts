@@ -7,7 +7,7 @@ import { useProfileStore } from '../../src/stores/profile'
 import { DEFAULT_TARGETS } from '../../src/engine/params'
 import type { ReviewRow } from '../../src/ui/reviewEvidence'
 import ReviewInsights from '../../src/components/ReviewInsights.vue'
-import { freshRepo } from '../helpers'
+import { DAWN, freshRepo } from '../helpers'
 
 const now = new Date(2026, 5, 30, 18).getTime()
 const start = new Date(2026, 5, 22, 8).getTime()
@@ -50,6 +50,12 @@ it('切换近 7、14、30 天，显示当前版本的误差和低血糖提醒，
   // 上面的卡片会给早餐系数的建议，这里要和它说得一致
   expect(w.text()).toContain('发现低血糖时优先核对风险。这些差距只能说明记录的情况，不能直接用来改剂量。')
   expect(w.text()).toContain('这些差距只能说明记录的情况，不能直接用来改剂量。早餐系数看上面的建议，改哪个系数都请先和医生核对。')
+  const profile = useProfileStore(), before = profile.params!
+  profile.params = { ...before, dawn: DAWN }
+  await w.vm.$nextTick()
+  expect(w.text()).toContain('这些差距只能说明记录的情况，不能直接用来改剂量。「早上会升」看上面的建议，改哪个系数都请先和医生核对。')
+  expect(w.text()).not.toContain('早餐系数')
+  profile.params = before
   await buttons[2]!.trigger('click')
   await w.setProps({ rows: [{ ...row, quality: 'excluded', low: true, firstLowAt: time, reasons: ['有加餐'] }] })
   expect(w.text()).toContain('低血糖')

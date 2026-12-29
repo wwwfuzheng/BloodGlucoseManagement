@@ -145,7 +145,7 @@ function direction(mean: number) {
       <h3 v-if="report.total">详细统计</h3>
       <p v-if="report.total">普通 {{ report.standard }} 次，有干扰 {{ report.excluded }} 次。可供核对和普通记录计入平均值。</p>
       <p v-if="report.reasons.length">还要留意这些情况。{{ report.reasons.join('、') }}。</p>
-      <p v-if="report.total">这些差距只能说明记录的情况，不能直接用来改剂量。早餐系数看上面的建议，改哪个系数都请先和医生核对。</p>
+      <p v-if="report.total">这些差距只能说明记录的情况，不能直接用来改剂量。{{ store.params?.dawn ? '「早上会升」' : '早餐系数' }}看上面的建议，改哪个系数都请先和医生核对。</p>
       <template v-if="report.summary.count">
         <details v-for="group in groups" :key="group.title">
           <summary>{{ group.title }}</summary>

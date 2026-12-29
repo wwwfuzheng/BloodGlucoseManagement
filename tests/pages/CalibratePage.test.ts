@@ -861,6 +861,14 @@ describe('候选系数核对', () => {
       expect(profile.params).toMatchObject({ isf: 2, dawn })
     })
 
+    it('放弃候选以后，不说早餐系数可以订正', async () => {
+      const { w, profile } = await observe(2, 'candidate', undefined, { extraTests: [eveningCorr(2), eveningCorr(3)], dawn })
+      await w.get('.discard').trigger('click')
+      await until(() => expect(profile.profile!.candidate).toBeUndefined())
+      await until(() => expect(w.text()).toContain('复盘不会自动改系数。早上会升可以在「我的系数」里按建议改小或停用，其他系数在设置里改。改之前都请先和医生核对。商量后，'))
+      expect(w.text()).not.toContain('早餐')
+    })
+
     it('全天碳水系数有变化时，早餐也按它算，不说早餐不算在内', async () => {
       const mealTest = (h: number) => done({ kind: 'meal', startedAt: NOW - h * HOUR, dueAt: NOW - (h - 5) * HOUR,
         finishedAt: NOW - (h - 5) * HOUR, startBg: 8, endBg: 8, units: 4, carbs: 40, minBg: undefined, maxBg: undefined })

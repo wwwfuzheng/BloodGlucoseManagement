@@ -274,7 +274,7 @@ describe('所有情况下说法一致', () => {
   const STARTS = [[480, 485, 480], [480, 570, 450], [480, 540, 540], [500, 440, 495]]
   const IN_USE = [undefined, AB, rise('485:1.4 600:0.9 720:0'), rise('480:3.7 540:3.1 600:2.7 660:0.4 720:0')]
   const FACTS: [afternoon: DawnFacts['afternoon'], recentLow: boolean, tooMuchAt?: number][] =
-    [['pass', false], ['none', false], ['fail', false], ['none', true], ['pass', false, at(27, 13)]]
+    [['pass', false], ['pass', true], ['none', false], ['fail', false], ['none', true], ['pass', false, at(27, 13)]]
   const cases: { name: string; tests: CalibTest[]; s: DawnState; inUse: DawnRise | undefined }[] = []
   for (const starts of STARTS) for (let i = -1; i < KINDS.length; i++) for (let j = -1; j < KINDS.length; j++) for (let k = -1; k < KINDS.length; k++) {
     if ((i < 0 && j >= 0) || (j < 0 && k >= 0)) continue

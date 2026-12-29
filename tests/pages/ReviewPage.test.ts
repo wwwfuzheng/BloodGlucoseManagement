@@ -278,10 +278,10 @@ describe('ReviewPage', () => {
     ascending(order('近 14 天出现过低血糖', '现在用的系数', '原来的预测准吗？'))
   })
 
-  it('操作说明写明早餐系数可以按建议订正，改哪个系数都先和医生核对', async () => {
+  it('操作说明写明早餐系数和早上会升可以按建议改，改哪个系数都先和医生核对', async () => {
     const { w } = await setup([])
     await click(w, '怎么用')
-    expect(w.get('.page-guide').text()).toContain('复盘不会自动改系数。早餐系数可以在「我的系数」里按建议订正，其他系数在设置里改。改之前都请先和医生核对。')
+    expect(w.get('.page-guide').text()).toContain('复盘不会自动改系数。早餐系数，或启用后的「早上会升」，可以在「我的系数」里按建议改。「早上会升」只会改小或停用，其他系数在设置里改。改之前都请先和医生核对。')
     expect(w.get('.page-guide').text()).toContain('接着是各个系数的意思')
   })
 
@@ -545,6 +545,9 @@ describe('早餐系数卡片', () => {
     await vi.waitFor(() => expect(w.find('.breakfast-panel').exists()).toBe(true))
     expect(card(w).text()).toContain('先测早上会升多少')
     expect(card(w).text()).not.toContain('改成 10.1')
+    expect(card(w).find('button').exists()).toBe(false)
+    expect(card(w).get('a[href="#/calibrate"]').text()).toBe('先测早上不吃不打会升多少')
+    expect(w.find('.dawn-panel').exists()).toBe(false)
   })
 
   it('确认框写清新旧系数和剂量，取消不保存，确认后存成新版本，卡片跟着更新', async () => {
@@ -672,5 +675,179 @@ describe('早餐系数卡片', () => {
     await useRepository().saveBg({ id: 'breakfast', time: daysAgo(4, 10), value: 3.4, source: 'manual' })
     await refreshed(() => expect(shown()).toBe(true))
     expect(w.find('.daily-risk').exists()).toBe(true)
+  })
+})
+
+describe('早上会升卡片', () => {
+  const REDUCE = [-1, -0.5, -0.5], SMALL = [-2.5, -2.5, -2], HIGH = [1, 1, 1]
+  const LINK = '「早上会升」可以改小，去看看', STOP = '停用「早上会升」'
+  const daysAgo = (days: number, hour: number) => new Date(2026, 0, 5 - days, hour).getTime()
+  const until = (check: () => unknown) => vi.waitFor(check, { timeout: 5000 })
+  const card = (w: ReturnType<typeof mount>) => w.get('.dawn-panel')
+  const versions = async () => (await useRepository().listParamVersions()).length
+  /** 正在读取时回到前台不会再读，所以没读到就再试 */
+  const refreshed = (done: () => void) => until(() => {
+    document.dispatchEvent(new Event('visibilitychange'))
+    done()
+  })
+  /** 两张卡片永远只有一张 */
+  const only = (w: ReturnType<typeof mount>, shown: 'dawn-panel' | 'breakfast-panel') =>
+    expect(['dawn-panel', 'breakfast-panel'].filter(c => w.find('.' + c).exists())).toEqual([shown])
+  /** 已启用 DAWN；4 天前起往前每天一次早餐，预测里都算了 3.3 */
+  async function withDawn(errors: number[]) {
+    const { w, profile } = await setup([]), repo = useRepository()
+    await saveDawnVersion(repo, DAWN, NOW - 3600000)
+    await profile.load()
+    for (const [i, error] of errors.entries()) await saveReviewedMeal(repo, profile.profile!, daysAgo(4 + i, 8), error)
+    await refreshed(() => expect(w.text()).toContain(`已复盘 ${errors.length} 次`))
+    return { w, profile, repo }
+  }
+  async function openParams(w: ReturnType<typeof mount>) {
+    await btn(w, '我的系数')!.trigger('click')
+    await until(() => expect(w.find('.param-meaning').exists()).toBe(true))
+  }
+  const observe = async () => {
+    const repo = useRepository(), stored = (await repo.getProfile())!
+    await repo.saveProfile({ ...stored, candidate: {
+      id: 'c', createdAt: NOW, baseVersionId: stored.currentParamVersionId, icr: 12.5, isf: 2, insulinId: 'aspart', contextKey: 'k', testIds: [],
+    } })
+  }
+  /** 等这一次点按钮的事都做完 */
+  const settled = (w: ReturnType<typeof mount>, text: string) => until(() => expect(btn(w, text)!.attributes('disabled')).toBeUndefined())
+
+  it('启用后代替早餐系数的卡片，排在现用系数后面、候选前面；没启用时反过来', async () => {
+    const { w, profile } = await withDawn([])
+    await observe()
+    await refreshed(() => expect(w.text()).toContain('正在观察候选系数'))
+    await openParams(w)
+    only(w, 'dawn-panel')
+    expect(card(w).text()).toContain('现在用的：8:00–12:00 约 3.7')
+    expect(card(w).text()).toContain('要有 3 天能比较的早餐，现在有 0 天。')
+    const text = w.get('.review-page').text()
+    expect(text).toContain('复盘不会自动改系数。早上会升可以按下面的建议改小或停用，其他系数在设置里改。改之前都请先和医生核对。')
+    expect(text).not.toContain('早餐系数')
+    const order = ['现在用的系数', '现在用的：8:00', '候选系数观察中', '原来的预测准吗？'].map(s => text.indexOf(s))
+    expect(order).not.toContain(-1)
+    expect(order).toEqual([...order].sort((a, b) => a - b))
+    await profile.setParams({ icr: 12.5, isf: 2.5, icrBreakfast: undefined, dawn: undefined }, NOW)
+    await until(() => only(w, 'breakfast-panel'))
+    expect(w.get('.review-page').text()).toContain('复盘不会自动改系数。早餐系数可以按下面的建议订正，其他系数在设置里改。改之前都请先和医生核对。')
+  })
+
+  it('改小：确认框写新旧两段和剂量，取消不保存，确认后换成新版本，候选观察结束', async () => {
+    const { w, profile, repo } = await withDawn(REDUCE), before = profile.params!.id
+    await observe()
+    await refreshed(() => expect(w.text()).toContain('正在观察候选系数'))
+    await openParams(w)
+    expect(card(w).text()).toContain('近 14 天有 3 天早餐能比较，实测平均比预计低约 0.7，早餐可能打多了。')
+    dialog.show.mockRejectedValueOnce('cancel')
+    await btn(w, '改成约升 2.9')!.trigger('click')
+    await settled(w, '改成约升 2.9')
+    expect(dialog.show.mock.calls[0]![0]).toMatchObject({ title: '改成约升 2.9', confirmButtonText: '已核对，保存' })
+    expect(dialog.show.mock.calls[0]![0].message.split('\n')).toEqual([
+      '早上会升 8:00–12:00 约 3.7 → 8:00–12:00 约 2.9，之后都这样算进预测。',
+      expect.stringMatching(/^同样 8:00、血糖 8\.0、吃 40 克碳水，参考剂量.*单位。$/),
+      '保存后马上生效。请先和医生核对。', '保存后会结束候选观察。',
+    ])
+    expect(profile.params!.id).toBe(before)
+    expect(await versions()).toBe(2)
+
+    await btn(w, '改成约升 2.9')!.trigger('click')
+    await until(() => expect(card(w).text()).toContain('记录还不够'))
+    only(w, 'dawn-panel')
+    expect(card(w).text()).toContain('现在用的：8:00–12:00 约 2.9')
+    expect(card(w).find('button').exists()).toBe(false)
+    expect(profile.params).toMatchObject({ icr: 12.5, isf: 2.5, source: 'calibrated' })
+    expect(profile.params!.dawn!.points.map(p => p.left)).toEqual([2.9, 2.4, 2.1, 0.3, 0])
+    expect((await repo.getProfile())!.currentParamVersionId).toBe(profile.params!.id)
+    expect(await versions()).toBe(3)
+    expect(profile.profile!.candidate).toBeUndefined()
+    await until(() => expect(w.find('.candidate-panel').exists()).toBe(false))
+    expect(dialog.success).toHaveBeenCalledExactlyOnceWith('已保存')
+    expect(dialog.fail).not.toHaveBeenCalled()
+  })
+
+  it('停用：确认后换回早餐系数的卡片', async () => {
+    const { w, profile } = await withDawn(SMALL)
+    await openParams(w)
+    expect(card(w).text()).toContain('实测平均比预计低约 2.3，改小后就不到 1.1 了。')
+    await btn(w, STOP)!.trigger('click')
+    await until(() => only(w, 'breakfast-panel'))
+    const shown = dialog.show.mock.calls[0]![0]
+    expect(shown).toMatchObject({ title: STOP, confirmButtonText: '已核对，停用' })
+    expect(shown.message.split('\n')).toEqual([
+      '停用后，预测不再算早上会升的部分。', '早餐和全天用同一个碳水系数 12.5。',
+      expect.stringMatching(/^同样 8:00.*参考剂量从约 .+ 单位变成约 .+ 单位。$/), '保存后马上生效。请先和医生核对。',
+    ])
+    expect(profile.params!.dawn).toBeUndefined()
+    await until(() => expect(dialog.success).toHaveBeenCalledOnce())
+  })
+
+  it('停用前只改了碳水系数：建议还在，照样能停用', async () => {
+    const { w, profile } = await withDawn(SMALL)
+    await profile.setParams({ icr: 11, isf: 2.5, icrBreakfast: undefined, dawn: profile.params!.dawn }, NOW)
+    await openParams(w)
+    await refreshed(() => expect(card(w).text()).toContain('建议先停用'))
+    await settled(w, STOP)
+    await btn(w, STOP)!.trigger('click')
+    await until(() => expect(profile.params!.dawn).toBeUndefined())
+    expect(profile.params!.icr).toBe(11)
+    expect(dialog.fail).not.toHaveBeenCalled()
+  })
+
+  it('页面开着时又记了一次早餐后低血糖：不保存，提示重新核对，卡片换成先停用', async () => {
+    const { w, profile, repo } = await withDawn(REDUCE), before = profile.params!.id
+    await openParams(w)
+    await repo.saveBg({ id: 'low', time: daysAgo(4, 10), value: 3.4, source: 'manual' })
+    await btn(w, '改成约升 2.9')!.trigger('click')
+    await until(() => expect(card(w).text()).toContain('近 14 天早餐后有过低血糖。'))
+    expect(dialog.fail).toHaveBeenCalledExactlyOnceWith('记录已变化，请重新核对')
+    expect(dialog.success).not.toHaveBeenCalled()
+    expect(profile.params!.id).toBe(before)
+    expect(await versions()).toBe(2)
+    await settled(w, STOP)
+    await btn(w, STOP)!.trigger('click')
+    await until(() => expect(profile.params!.dawn).toBeUndefined())
+  })
+
+  it('保存失败时告诉使用者，什么都不变，可以再试', async () => {
+    const { w, profile, repo } = await withDawn(REDUCE)
+    await openParams(w)
+    vi.spyOn(repo, 'saveProfile').mockRejectedValueOnce(new Error('存储空间不足'))
+    await btn(w, '改成约升 2.9')!.trigger('click')
+    await until(() => expect(dialog.fail).toHaveBeenCalledWith('存储空间不足'))
+    await settled(w, '改成约升 2.9')
+    expect(profile.params!.dawn).toEqual(DAWN)
+    expect(await versions()).toBe(2)
+  })
+
+  it('连点两下只弹一次；确认框开着时按返回键算取消，按钮还能再点', async () => {
+    const { w, profile } = await withDawn(REDUCE)
+    await openParams(w)
+    let confirm!: () => void
+    dialog.show.mockReturnValueOnce(new Promise(resolve => { confirm = () => resolve('confirm') })) // Vant 被返回键关掉时不会有结果
+    const button = btn(w, '改成约升 2.9')!
+    void button.trigger('click')
+    await button.trigger('click')
+    expect(button.attributes('disabled')).toBeDefined()
+    expect(dialog.show).toHaveBeenCalledOnce()
+    window.dispatchEvent(new PopStateEvent('popstate'))
+    await settled(w, '改成约升 2.9')
+    confirm()
+    await flushPromises()
+    expect(await versions()).toBe(2)
+    await btn(w, '改成约升 2.9')!.trigger('click')
+    await until(() => expect(profile.params!.dawn!.points[0]!.left).toBe(2.9))
+    expect(await versions()).toBe(3)
+  })
+
+  it('每日复盘：要改小或停用时才有入口', async () => {
+    const link = (w: ReturnType<typeof mount>) => w.findAll('.daily a').find(a => a.text() === LINK)
+    for (const [errors, shown] of [[REDUCE, true], [SMALL, true], [HIGH, false], [[-0.2, -0.1, -0.1], false], [[-1, -1], false]] as const) {
+      const { w } = await withDawn([...errors])
+      expect(link(w)?.attributes('href'), errors.join()).toBe(shown ? '#/review?tab=params' : undefined)
+      expect(w.get('.daily').text()).not.toContain('早餐系数')
+      w.unmount()
+    }
   })
 })

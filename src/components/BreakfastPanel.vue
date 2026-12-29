@@ -9,6 +9,7 @@ const emit = defineEmits<{ adopt: [] }>()
 const profile = useProfileStore()
 const text = computed(() => profile.params && breakfastText(props.report, paramsOf(profile.params)))
 const unset = computed(() => profile.params?.icrBreakfast === undefined)
+const risesInMorning = computed(() => props.report.advice.kind === 'wait' && props.report.advice.reason === 'dawn')
 const tooEarly = computed(() => profile.profile && reviewTooEarly(profile.profile.reviewDelayMin))
 const unused = computed(() => props.report.total - props.report.usable)
 </script>
@@ -22,8 +23,8 @@ const unused = computed(() => props.report.total - props.report.usable)
     <template v-if="text">
       <strong>{{ text.title }}</strong>
       <p v-for="line in text.lines" :key="line">{{ line }}</p>
-      <!-- 第一次多打之前，不管这个数来自研究还是自己的记录 -->
-      <a v-if="unset && text.action" href="#/calibrate">先确认上午不吃不打时血糖稳</a>
+      <!-- 第一次多打之前，不管这个数来自研究还是自己的记录；或者已经测出会升，还没测完 -->
+      <a v-if="(unset && text.action) || risesInMorning" href="#/calibrate">先测早上不吃不打会升多少</a>
       <van-button v-if="text.action" type="primary" block :disabled="busy" @click="emit('adopt')">{{ text.action }}</van-button>
     </template>
     <p v-if="unused > 0">有 {{ unused }} 次早餐没用上{{ report.reasons.length ? `，主要是：${report.reasons.join('、')}` : '' }}</p>

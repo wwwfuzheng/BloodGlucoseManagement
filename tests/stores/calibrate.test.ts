@@ -1278,6 +1278,23 @@ describe('启用、改小、停用「早上会升」', () => {
       await low.calib.saveDawn({ kind: 'stop', reason: 'low' }, 'review', NOW)
       expect(low.profile.params!.dawn).toBeUndefined()
     })
+    it('只换了碳水系数或目标，早上会升没变：之前说过的停用还在，也能存；停用以后就没有了', async () => {
+      const changes: ((s: Setup) => Promise<unknown>)[] = [
+        s => s.profile.setParams({ ...paramsOf(s.profile.params!), icr: 11 }, NOW - HOUR),
+        s => s.profile.updateProfile({ targets: { ...s.profile.profile!.targets, bandLow: s.profile.profile!.targets.bandLow + 0.5 } }),
+      ]
+      for (const change of changes) {
+        const s = await withBreakfasts([-2.5, -2.5, -2.5])
+        expect(await s.advice()).toEqual({ kind: 'stop', reason: 'small' })
+        await change(s)
+        const shown = (await s.advice())!, { icr } = s.profile.params!
+        expect(shown).toEqual({ kind: 'stop', reason: 'small' })
+        await s.calib.saveDawn(shown, 'review', NOW)
+        expect(s.profile.params).toMatchObject({ icr, source: 'calibrated' })
+        expect(s.profile.params!.dawn).toBeUndefined()
+        expect(await s.advice()).toBeUndefined()
+      }
+    })
     it('不用改的、还不够的，没有可存的', async () => {
       for (const errors of [[1, 1, 1], [-0.2, -0.1, -0.1], [-1, -1]]) {
         const { advice, refused } = await withBreakfasts(errors)
@@ -1306,10 +1323,14 @@ describe('启用、改小、停用「早上会升」', () => {
     const NEEDS = { needs: ['tooMuch'], change: undefined }
 
     it('手动停用、恢复旧版本、照建议停用以后，之前的测试都不能再用来启用；再测两个早上才行', async () => {
+      const byReview = async (s: Awaited<ReturnType<typeof tooMuch>>) =>
+        s.calib.saveDawn(dawnReportFrom(await readReviews(clock(2, 8)), await s.repo.listParamVersions(), clock(2, 8))!.advice, 'review', clock(2, 8))
       const stops: ((s: Awaited<ReturnType<typeof tooMuch>>) => Promise<unknown>)[] = [
         s => s.profile.setParams({ icr: 12.5, isf: 2.5, icrBreakfast: undefined, dawn: undefined }, clock(2, 8)),
         s => s.profile.setParams(paramsOf(s.old), clock(2, 8), { restoredFrom: s.old.id }),
-        async s => s.calib.saveDawn(dawnReportFrom(await readReviews(clock(2, 8)), await s.repo.listParamVersions(), clock(2, 8))!.advice, 'review', clock(2, 8)),
+        byReview,
+        // 先换了碳水系数，建议是换之前那几次早餐给的
+        async s => { await s.profile.setParams({ ...paramsOf(s.profile.params!), icr: 11 }, clock(2, 7)); await byReview(s) },
       ]
       for (const stop of stops) {
         const s = await tooMuch()

@@ -13,8 +13,10 @@ import { useReviewBadge } from '../stores/reviewBadge'
 import PageHeader from '../components/ui/PageHeader.vue'
 import EmptyState from '../components/ui/EmptyState.vue'
 import { useRoute, useRouter } from 'vue-router'
-import { breakfastFrom, readReviews, ReviewError, saveReview, type ReviewInput } from '../stores/reviews'
+import { breakfastFrom, dawnReportFrom, readReviews, ReviewError, saveReview, type ReviewInput } from '../stores/reviews'
 import { breakfastChange } from '../ui/breakfast'
+import { dawnReportText, givesLess } from '../ui/dawn'
+import { confirmLines, dawnAfter, ENDS_OBSERVING } from '../ui/dawnText'
 import { breakfastDose, breakfastLine } from '../ui/paramText'
 import type { ReviewHistory, ReviewRow } from '../ui/reviewEvidence'
 import { DEFAULT_REVIEW_WINDOW, reviewHeadline } from '../ui/reviewInsights'
@@ -24,6 +26,7 @@ import ReviewEntry from '../components/ReviewEntry.vue'
 import ReviewInsights from '../components/ReviewInsights.vue'
 import ParamMeaning from '../components/ParamMeaning.vue'
 import BreakfastPanel from '../components/BreakfastPanel.vue'
+import DawnPanel from '../components/DawnPanel.vue'
 import CandidatePanel from '../components/CandidatePanel.vue'
 import { useDataDialogs } from './settings/useDataDialogs'
 
@@ -84,12 +87,15 @@ const currentCount = computed(() => rows.value.filter(r => r.quality !== 'exclud
   && r.trial.paramVersionId === profile.params?.id && r.trial.form.insulinId === profile.profile?.bolusInsulinId).length)
 const remind = computed(() => shouldOfferExitCalibration(!!profile.profile?.calibrationMode, currentCount.value)
   && !rows.value.some(r => r.low && r.trial.paramVersionId === profile.params?.id))
-const breakfast = computed(() => breakfastFrom(
-  { trials: trials.value, history: history.value, rows: rows.value, tests: tests.value }, versions.value, now.value))
+const reviewData = computed(() => ({ trials: trials.value, history: history.value, rows: rows.value, tests: tests.value }))
+// 启用了「早上会升」就只有它的，没启用就只有早餐系数的
+const breakfast = computed(() => breakfastFrom(reviewData.value, versions.value, now.value))
+const dawn = computed(() => dawnReportFrom(reviewData.value, versions.value, now.value))
 /** 照早餐建议改完以后的系数，没有可改的就没有 */
 const breakfastNext = computed(() => breakfast.value && profile.params && breakfastChange(breakfast.value.advice, paramsOf(profile.params)))
 // 只是推荐起点时不提，免得天天提醒。近 14 天有低血糖时不会建议多打（tighten），不会和页面上方的低血糖提醒矛盾
 const canCorrectBreakfast = computed(() => !!breakfastNext.value && breakfast.value?.advice.kind !== 'start')
+const canReduceDawn = computed(() => !!dawn.value && givesLess(dawn.value.advice))
 const busy = ref(false)
 const state = ref<'loading' | 'ready' | 'error'>('loading')
 const notice = ref('')
@@ -203,13 +209,41 @@ async function adoptBreakfast() {
       title: '保存早餐系数',
       message: [
         breakfastLine(from, next), breakfastDose(from, next), '全天碳水系数和敏感系数不变。', '请先和医生核对。',
-        profile.profile?.candidate ? '保存后会结束候选观察。' : '',
+        profile.profile?.candidate ? ENDS_OBSERVING : '',
       ].filter(Boolean).join('\n'),
       confirmButtonText: '已核对，保存',
     })
     if (choice !== 'confirm') return
     try {
       await calib.adoptBreakfast(advice, Date.now())
+      showSuccessToast('已保存')
+    } catch (e) { showFailToast(e instanceof Error ? e.message : '保存失败') }
+    await refresh()
+  } finally {
+    busy.value = false
+  }
+}
+
+/** 照复盘的建议把「早上会升」改小或停用 */
+async function adoptDawn() {
+  const report = dawn.value, p = profile.profile, current = profile.params
+  if (busy.value || !report || !givesLess(report.advice) || !p || !current) return
+  const { advice } = report, from = paramsOf(current)
+  busy.value = true
+  try {
+    const choice = await beginDialog()({
+      title: dawnReportText(report).action,
+      message: confirmLines({
+        from, to: dawnAfter(from, advice), day: Date.now(), insulinId: p.bolusInsulinId, observing: !!p.candidate,
+        ctx: {
+          catalog: profile.catalog, targets: profile.targets, basalHabit: p.basalHabit, penStep: p.penStep, maxBolus: p.maxBolus,
+        },
+      }).join('\n'),
+      confirmButtonText: advice.kind === 'stop' ? '已核对，停用' : '已核对，保存',
+    })
+    if (choice !== 'confirm') return
+    try {
+      await calib.saveDawn(advice, 'review', Date.now())
       showSuccessToast('已保存')
     } catch (e) { showFailToast(e instanceof Error ? e.message : '保存失败') }
     await refresh()
@@ -245,10 +279,11 @@ const signed = (x: number) => (Math.abs(x) < 0.05 ? '0.0' : (x > 0 ? '+' : '') +
           <section v-if="profile.params" class="card">
             <h2 class="section-title">现在用的系数</h2>
             <ParamMeaning :icr="profile.params.icr" :isf="profile.params.isf" :icr-breakfast="profile.params.icrBreakfast" :dawn="profile.params.dawn" />
-            <p>复盘不会自动改系数。早餐系数可以按下面的建议订正，其他系数在设置里改。改之前都请先和医生核对。</p>
+            <p>复盘不会自动改系数。{{ profile.params.dawn ? '早上会升可以按下面的建议改小或停用' : '早餐系数可以按下面的建议订正' }}，其他系数在设置里改。改之前都请先和医生核对。</p>
             <a class="settings" href="#/settings?section=params">去设置查看系数版本</a>
           </section>
-          <BreakfastPanel v-if="breakfast" :report="breakfast" :busy="busy || calib.busy" @adopt="adoptBreakfast" />
+          <DawnPanel v-if="dawn" :report="dawn" :busy="busy || calib.busy" @adopt="adoptDawn" />
+          <BreakfastPanel v-else-if="breakfast" :report="breakfast" :busy="busy || calib.busy" @adopt="adoptBreakfast" />
           <CandidatePanel v-if="profile.profile?.candidate" :rows="comparison" />
         </ReviewInsights>
       </template>
@@ -263,6 +298,7 @@ const signed = (x: number) => (Math.abs(x) < 0.05 ? '0.0' : (x > 0 ? '+' : '') +
         <a v-if="runningTest" class="running-test" href="#/calibrate">专项测试{{ runningTest.dueAt <= now ? '已到时间' : '进行中' }} · {{ displayTime(runningTest.dueAt) }} 核对结果</a>
         <a v-if="profile.profile?.candidate" class="settings" href="#/review?tab=params">正在观察候选系数，查看对照</a>
         <a v-if="canCorrectBreakfast" class="settings" href="#/review?tab=params">早餐系数可以订正，去看看</a>
+        <a v-if="canReduceDawn" class="settings" href="#/review?tab=params">「早上会升」可以改小，去看看</a>
         <div v-if="nextDue" class="next-review">
           <strong>下次核对 · {{ displayTime(nextDue) }}</strong>
           <p>{{ due.length ? '这条现在不用填' : '现在还没有待复盘的试算，不用提前填' }}，到时再看血糖仪上的实测值。</p>

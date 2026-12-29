@@ -30,6 +30,7 @@ function show(advice: BreakfastAdvice, more: Partial<BreakfastReport> = {}, busy
 }
 const links = (w: ReturnType<typeof show>) => w.findAll('a').map(a => [a.text(), a.attributes('href')])
 const SETTINGS = '#/settings?section=params'
+const MEASURE = ['先测早上不吃不打会升多少', '#/calibrate']
 
 it('写现在的早餐系数、建议和理由，点按钮只发出事件', async () => {
   const profile = useProfileStore()
@@ -46,22 +47,32 @@ it('写现在的早餐系数、建议和理由，点按钮只发出事件', asyn
   expect(profile.params!.icrBreakfast).toBe(10.9)
 })
 
-it('没设时写和全天一样，链接不提停用；给起点时要先确认上午稳不稳', () => {
+it('没设时写和全天一样，链接不提停用；给起点时要先测早上会升多少', () => {
   const w = show(START)
   expect(w.text()).toContain('现在和全天一样')
   expect(w.get('button').text()).toBe('设为 10.9')
-  expect(links(w)).toEqual([['先确认上午不吃不打时血糖稳', '#/calibrate'], ['自己填', SETTINGS]])
-  expect(links(show({ ...START, value: 11.3, low: 11.3, high: 11.3 }))[0]).toEqual(['先确认上午不吃不打时血糖稳', '#/calibrate'])
+  expect(links(w)).toEqual([MEASURE, ['自己填', SETTINGS]])
+  expect(links(show({ ...START, value: 11.3, low: 11.3, high: 11.3 }))[0]).toEqual(MEASURE)
 })
 
-it('第一次多打前都要先确认上午稳不稳：没设时按记录改小也有这个链接，设了以后没有', async () => {
-  const CHECK = ['先确认上午不吃不打时血糖稳', '#/calibrate']
-  expect(links(show(TIGHTEN))).toEqual([CHECK, ['自己填', SETTINGS]])
+it('第一次多打前都要先测早上会升多少：没设时按记录改小也有这个链接，设了以后没有', async () => {
+  expect(links(show(TIGHTEN))).toEqual([MEASURE, ['自己填', SETTINGS]])
   for (const advice of [{ kind: 'keep', reason: 'close' }, { kind: 'wait', reason: 'risk' }] as const) {
     expect(links(show(advice))).toEqual([['自己填', SETTINGS]])
   }
   await useProfileStore().setParams({ icr: 12.5, isf: 2.5, icrBreakfast: 10.9 }, NOW + 1)
   expect(links(show(TIGHTEN))).toEqual([['自己填，或停用', SETTINGS]])
+})
+
+it('测出过早上会升、还没启用：没有按钮，设没设过都有去测的链接', async () => {
+  const dawn: BreakfastAdvice = { kind: 'wait', reason: 'dawn' }
+  const w = show(dawn)
+  expect(w.get('strong').text()).toBe('先测早上会升多少')
+  expect(w.text()).toContain('早上不吃也会升，先把「早上会升」测完。')
+  expect(w.find('button').exists()).toBe(false)
+  expect(links(w)).toEqual([MEASURE, ['自己填', SETTINGS]])
+  await useProfileStore().setParams({ icr: 12.5, isf: 2.5, icrBreakfast: 10.9 }, NOW + 1)
+  expect(links(show(dawn))).toEqual([MEASURE, ['自己填，或停用', SETTINGS]])
 })
 
 it('复盘时间设成 2 小时，写明为什么没法比较；2.5 小时以上不写', async () => {
