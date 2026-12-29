@@ -207,9 +207,10 @@ describe('calibrate store', () => {
     expect(calib.blocks('basal', NOW)).toEqual([{ code: 'basalOff' }])
   })
 
-  async function withProposal() {
+  /** 两次单独纠正，各在几小时前开始 */
+  async function withProposal(hoursAgo = [60, 30]) {
     const s = await withBasalPass()
-    for (const h of [60, 30]) {
+    for (const h of hoursAgo) {
       await s.repo.saveCalibTest(done({ id: 'corr' + h, kind: 'correction', startedAt: NOW - h * HOUR, startBg: 13,
         units: 2, endBg: 10.5, minBg: undefined, maxBg: undefined }))
     }
@@ -254,7 +255,7 @@ describe('calibrate store', () => {
   })
 
   async function withDawnCandidate() {
-    const s = await withProposal()
+    const s = await withProposal([46, 22]) // 都是 14:00：早上会升的时段里测的不算
     const v = await s.repo.addParamVersion({ createdAt: NOW - 10 * DAY, icr: 12.5, isf: 2.5, dawn: DAWN, source: 'calibrated' })
     await s.repo.saveProfile({ ...(await s.repo.getProfile())!, currentParamVersionId: v.id })
     await s.profile.load()

@@ -1,15 +1,19 @@
 import type {
-  BasalHabit, CurveModel, DoseEvent, EpochMs, ExerciseEvent, InsulinCatalog, InsulinId, MealEvent, Params, Targets, Trend,
+  BasalHabit, CurveModel, DawnRise, DoseEvent, EpochMs, ExerciseEvent, InsulinCatalog, InsulinId, MealEvent, Params, Targets,
+  Trend,
 } from './types'
+import { basalFits } from './basal'
 import { BOUNDS } from './bounds'
+import { dawnVerdict, measuredUnder, riseWindow, wentLow } from './dawnTest'
 import { durationMin } from './insulinCurve'
 import { INSULINS } from './insulins'
 import { BREAKFAST, isBreakfastTime } from './params'
 import { predict, type PredictInput } from './predict'
+import { localDateKey } from './time'
 
 /**
  * 专项校准：分开测，一次只测一个数（docs/superpowers/specs/2026-12-22-quick-calibration-design.md）。
- * 查长效（不吃不打）→ 早上会升多少（不吃不打，见 dawnTest.ts）→ 定量餐（碳水系数）→ 单独纠正（敏感系数）。
+ * 查长效（下午不吃不打）→ 早上会升多少（早上不吃不打，见 dawnTest.ts）→ 定量餐（碳水系数）→ 单独纠正（敏感系数）。
  */
 export type CalibKind = 'basal' | 'dawn' | 'meal' | 'correction'
 export type CalibVoidReason = 'low' | 'interfered' | 'cancelled'
@@ -39,14 +43,27 @@ export const CALIB = {
   mealGapMin: 180, exerciseGapMin: 720, lowGapMin: 1440, tailMin: 15,
   /** 测试要在睡觉前结束：不早于 5 点开始，不晚于 23 点结束 */
   dayStartHour: 5, dayEndHour: 23,
+  /** 查长效从几点起可以开始；早上那一步在 dayStartHour 点到 dawnUntilHour 点之间开始，起点比安全下限高这么多就行 */
+  afternoonHour: 11, dawnUntilHour: 10, dawnAboveSafeLow: 0.5,
+  /** 长效换过以后，这么多天才稳定；忘了在应用里开始的早上，这么多天内可以补记 */
+  steadyDays: 5, backfillDays: 7,
   keepDays: 14, needed: 2, maxTests: 5, agree: 0.2, maxTighten: 0.25,
 } as const
 
 const EPS = 1e-9
 
-/** 查长效固定 4 小时；另外两种等短效起完作用 */
+/** 要打针、用来算系数的两种；查长效和早上不吃不打的不是 */
+const forRatio = (kind: CalibKind): kind is 'meal' | 'correction' => kind === 'meal' || kind === 'correction'
+
+/** 不吃不打的两种固定 4 小时；另外两种等短效起完作用 */
 export function testDurationMin(kind: CalibKind, model: CurveModel): number {
-  return kind === 'basal' ? CALIB.basalMin : durationMin(model)
+  return forRatio(kind) ? durationMin(model) : CALIB.basalMin
+}
+
+/** t 那天（days 天后）从 0 点起 min 分钟的时刻 */
+function onDay(t: EpochMs, min: number, days = 0): EpochMs {
+  const d = new Date(t)
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days, 0, min).getTime()
 }
 
 /** 定量餐打完多少分钟再吃：常规胰岛素 30 分钟，速效马上吃 */
@@ -54,10 +71,10 @@ export function calibMealDelayMin(insulinId: InsulinId): number {
   return INSULINS[insulinId].family === 'regular' ? 30 : 0
 }
 
-/** 最近 14 天、当前这种短效的测试，按开始时间升序 */
+/** 最近 14 天的测试，按开始时间升序；要打针的两种只看当前这种短效 */
 export function recentTests<T extends CalibTest>(tests: T[], now: EpochMs, insulinId: InsulinId): T[] {
   return tests
-    .filter(t => t.startedAt >= now - CALIB.keepDays * DAY && (t.kind === 'basal' || t.insulinId === insulinId))
+    .filter(t => t.startedAt >= now - CALIB.keepDays * DAY && (!forRatio(t.kind) || t.insulinId === insulinId))
     .sort((a, b) => a.startedAt - b.startedAt)
 }
 
@@ -66,9 +83,50 @@ export function basalVerdict(t: CalibTest): 'pass' | 'fail' {
   return drift <= CALIB.basalDriftMax + EPS ? 'pass' : 'fail'
 }
 
-function basalStatus(recent: CalibTest[]): 'none' | 'pass' | 'fail' {
-  const last = recent.filter(t => t.kind === 'basal' && t.status === 'done').pop()
-  return last ? basalVerdict(last) : 'none'
+const inAfternoon = (t: CalibTest): boolean => new Date(t.startedAt).getHours() >= CALIB.afternoonHour
+
+/** 按开始时间升序的查长效里，最近一次过没过；中途偏低停的算没过 */
+function lastBasal(basals: CalibTest[]): 'none' | 'pass' | 'fail' {
+  const last = basals.filter(t => t.status === 'done' || wentLow(t)).pop()
+  if (!last) return 'none'
+  return last.status === 'done' ? basalVerdict(last) : 'fail'
+}
+
+/** retest = 以前上午测的没过，要下午再测一次才看得出是不是长效的问题 */
+export type BasalStatus = 'none' | 'pass' | 'fail' | 'retest'
+
+/**
+ * 第 1 步过没过（recent 是近 14 天的，按开始时间升序）。先看早上有没有在降，再看下午的，最后才看上午的：
+ * 早上血糖自己可能会升，上午测没过不能说明长效有问题；下午没过，也只有下午再测通过才能推翻。
+ */
+function basalStatus(recent: CalibTest[]): BasalStatus {
+  const basals = recent.filter(t => t.kind === 'basal'), dawns = recent.filter(t => t.kind === 'dawn')
+  const afternoon = basals.filter(inAfternoon)
+  const fell = dawns.filter(t => wentLow(t) || (t.status === 'done' && dawnVerdict(t) === 'falling')).pop()
+  if (fell && !afternoon.some(t => t.startedAt > fell.startedAt && lastBasal([t]) === 'pass')) return 'fail'
+  const byAfternoon = lastBasal(afternoon)
+  if (byAfternoon !== 'none') return byAfternoon
+  const lastDawn = dawns.filter(t => t.status === 'done').pop()
+  if (lastDawn && dawnVerdict(lastDawn) === 'steady') return 'pass'
+  const byMorning = lastBasal(basals)
+  return byMorning === 'fail' ? 'retest' : byMorning
+}
+
+/** 启用「早上会升」要看的：近 14 天、11:00 以后测、长效习惯和现在一样的第 1 步，最近一次过没过 */
+export function afternoonBasal(tests: CalibTest[], now: EpochMs, habit: BasalHabit): 'none' | 'pass' | 'fail' {
+  return lastBasal(tests
+    .filter(t => t.kind === 'basal' && t.startedAt >= now - CALIB.keepDays * DAY && inAfternoon(t) && measuredUnder(t, habit))
+    .sort((a, b) => a.startedAt - b.startedAt))
+}
+
+/**
+ * 从 from 测到 to，碰到当天早上会升的时段时，返回那段时间几点结束；没碰到为 undefined。
+ * 开始条件和校准结果都用它判断，免得开始时说可以、算的时候又不算。
+ */
+function riseEnd(rise: ReturnType<typeof riseWindow>, from: EpochMs, to: EpochMs): EpochMs | undefined {
+  if (!rise) return undefined
+  const end = onDay(from, rise.to)
+  return from < end && to > onDay(from, rise.from) ? end : undefined
 }
 
 export type CalibBlock =
@@ -77,30 +135,54 @@ export type CalibBlock =
   | { code: 'overnight'; until: EpochMs }
   /** 设了早餐系数，这顿会落在早餐时间；until = 最早几点可以开始 */
   | { code: 'breakfast'; until: EpochMs }
-  | { code: 'basalOff' | 'needBasal' }
+  /** 查长效：上午不能测；今天早上已经空腹测过。早上那一步：不在 5:00–9:59。定量餐、单独纠正：会碰到早上会升的时段 */
+  | { code: 'notAfternoon' | 'fastedToday' | 'dawnHours' | 'dawnWindow'; until: EpochMs }
+  /** basalChanged = 近 5 天记过的长效和设置里的不一样 */
+  | { code: 'basalOff' | 'needBasal' | 'basalChanged' }
 
-/** 现在不能开始测的原因（与血糖无关的）；空数组 = 可以开始填血糖 */
+/**
+ * 现在不能开始测的原因（与血糖无关的）；空数组 = 可以开始填血糖。
+ * habit：设置里的长效习惯，传了才检查近 5 天的长效。dawn：已经启用的「早上会升」
+ */
 export function startBlocks(a: {
   kind: CalibKind; now: EpochMs; insulinId: InsulinId; catalog: InsulinCatalog
   doses: DoseEvent[]; meals: MealEvent[]; exercises: ExerciseEvent[]; bg: { time: EpochMs; value: number }[]
   tests: CalibTest[]; hypo: number; basalOff: boolean; breakfastSet?: boolean
+  habit?: BasalHabit; dawn?: DawnRise
 }): CalibBlock[] {
-  const { now, catalog } = a
+  const { now, catalog, kind, habit } = a
   const out: CalibBlock[] = []
   const block = (code: 'bolusActive' | 'mealRecent' | 'exerciseRecent' | 'lowRecent', ends: EpochMs[]) => {
     const until = Math.max(...ends)
     if (until > now) out.push({ code, until })
   }
-  if (a.kind !== 'basal' && basalStatus(recentTests(a.tests, now, a.insulinId)) !== 'pass') out.push({ code: 'needBasal' })
+  if (forRatio(kind) && basalStatus(recentTests(a.tests, now, a.insulinId)) !== 'pass') out.push({ code: 'needBasal' })
   if (a.basalOff) out.push({ code: 'basalOff' })
-  const ends = now + testDurationMin(a.kind, catalog[a.insulinId].model) * MIN
-  const day = new Date(now)
-  const at = (hour: number) => new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour).getTime()
-  if (now < at(CALIB.dayStartHour) || ends > at(CALIB.dayEndHour)) out.push({ code: 'overnight', until: ends })
+  if (!forRatio(kind) && habit) {
+    const since = onDay(now, 0, -CALIB.steadyDays)
+    const recorded = a.doses.filter(d => catalog[d.insulinId]?.role === 'basal' && d.time >= since && d.time <= now)
+    if (!basalFits(recorded, habit)) out.push({ code: 'basalChanged' })
+  }
+  const ends = now + testDurationMin(kind, catalog[a.insulinId].model) * MIN
+  const at = (hour: number, days = 0) => onDay(now, hour * 60, days)
+  const rise = riseWindow(a.tests, now, a.dawn)
+  if (kind === 'dawn') {
+    if (now < at(CALIB.dayStartHour)) out.push({ code: 'dawnHours', until: at(CALIB.dayStartHour) })
+    else if (now >= at(CALIB.dawnUntilHour)) out.push({ code: 'dawnHours', until: at(CALIB.dayStartHour, 1) })
+  } else if (now < at(CALIB.dayStartHour) || ends > at(CALIB.dayEndHour)) out.push({ code: 'overnight', until: ends })
+  if (kind === 'basal') {
+    const from = Math.max(at(CALIB.afternoonHour), rise ? onDay(now, rise.to) : 0)
+    if (now < from) out.push({ code: 'notAfternoon', until: from })
+    if (a.tests.some(t => t.kind === 'dawn' && t.status === 'done' && localDateKey(t.startedAt) === localDateKey(now))) {
+      out.push({ code: 'fastedToday', until: at(CALIB.afternoonHour, 1) })
+    }
+  }
   const delay = calibMealDelayMin(a.insulinId) * MIN
-  if (a.kind === 'meal' && a.breakfastSet && isBreakfastTime(now + delay)) {
+  if (kind === 'meal' && a.breakfastSet && isBreakfastTime(now + delay)) {
     out.push({ code: 'breakfast', until: at(BREAKFAST.untilHour) - delay })
   }
+  const riseOver = forRatio(kind) ? riseEnd(rise, now, ends) : undefined
+  if (riseOver !== undefined) out.push({ code: 'dawnWindow', until: riseOver })
   block('bolusActive', a.doses
     .filter(d => catalog[d.insulinId]?.role === 'bolus' && d.units > 0)
     .map(d => d.time + durationMin(catalog[d.insulinId].model) * MIN))
@@ -108,16 +190,16 @@ export function startBlocks(a: {
   block('exerciseRecent', a.exercises.map(e => e.time + (e.durationMin + CALIB.exerciseGapMin) * MIN))
   block('lowRecent', [
     ...a.bg.filter(b => b.value < a.hypo).map(b => b.time),
-    ...a.tests.filter(t => t.status === 'void' && t.voidReason === 'low').map(t => t.finishedAt ?? t.startedAt),
+    ...a.tests.filter(wentLow).map(t => t.finishedAt ?? t.startedAt),
   ].map(t => t + CALIB.lowGapMin * MIN))
   return out
 }
 
 export interface CalibBgRange { min: number; max: number }
 export function startRange(kind: CalibKind, targets: Targets): CalibBgRange {
-  return kind === 'correction'
-    ? { min: CALIB.corrStartMin, max: CALIB.corrStartMax }
-    : { min: targets.safeLow + CALIB.startAboveSafeLow, max: CALIB.startMax }
+  if (kind === 'correction') return { min: CALIB.corrStartMin, max: CALIB.corrStartMax }
+  // 早上那一步不打短效，起点可以低一点
+  return { min: targets.safeLow + (kind === 'dawn' ? CALIB.dawnAboveSafeLow : CALIB.startAboveSafeLow), max: CALIB.startMax }
 }
 
 export type CalibBgBlock = 'tooLow' | 'tooHigh' | 'notFlat'
@@ -125,7 +207,8 @@ export function bgBlock(kind: CalibKind, bg: number, trend: Trend, targets: Targ
   const { min, max } = startRange(kind, targets)
   if (bg < min - EPS) return 'tooLow'
   if (bg > max + EPS) return 'tooHigh'
-  return trend === 'flat' ? null : 'notFlat'
+  // 早上本来就可能在升，缓慢向上也可以开始
+  return trend === 'flat' || (kind === 'dawn' && trend === 'up') ? null : 'notFlat'
 }
 
 /**
@@ -240,12 +323,14 @@ export interface CalibProposal extends Pick<Params, 'icr' | 'isf'> {
   changed: boolean
 }
 export interface CalibResult {
-  basal: 'none' | 'pass' | 'fail'
+  basal: BasalStatus
   icr: CalibSummary; isf: CalibSummary
   /** 做完了但算不出合理数值的次数 */
   unusable: { meal: number; correction: number }
   /** 设了早餐系数时，做完了但在早餐时间吃、没有算进全天系数的定量餐次数 */
   skippedBreakfast: number
+  /** 做完了但碰到早上会升的时段、没有算进系数的次数；已经算在 skippedBreakfast 里的不重复算 */
+  skippedDawn: { meal: number; correction: number }
   proposal?: CalibProposal
 }
 
@@ -254,7 +339,7 @@ export interface CalibResult {
  * 系数变小 = 多打胰岛素：一次最多小 25%，那一步偏低过就不许变小；变大不限。
  * 幅度以这批测试开始前生效的系数为准（versions 新→旧），同一批测试反复保存不会越改越小；
  * 之后调大过的，按调大后的算，不然会一次改小超过 25%。
- * 设了早餐系数时，icr 另看早餐定量餐以外的第一次测试开始前的版本，两者取较大的：早餐测试不能放宽下限。
+ * 另看不会被跳过的第一次测试开始前的版本，两者取较大的：早餐时间、早上会升时跳过的测试不能放宽下限。
  */
 export function calibrate(a: {
   tests: CalibTest[]; now: EpochMs; insulinId: InsulinId; current: Params
@@ -264,11 +349,14 @@ export function calibrate(a: {
   const done = (kind: CalibKind) => recent.filter(t => t.kind === kind && t.status === 'done')
   const known = (xs: (number | undefined)[]) => xs.filter((x): x is number => x !== undefined)
 
-  // 早上吃的那顿只能说明早餐系数；偏低中止的照旧在下面当警告
-  const corrections = done('correction'), allMeals = done('meal')
+  // 早上吃的那顿只能说明早餐系数；早上血糖自己会升时，测出来的也不准。偏低中止的照旧在下面当警告
   const atBreakfast = (t: CalibTest) => a.current.icrBreakfast !== undefined && t.kind === 'meal'
     && isBreakfastTime(t.startedAt + calibMealDelayMin(t.insulinId) * MIN)
-  const meals = allMeals.filter(t => !atBreakfast(t))
+  const rise = riseWindow(a.tests, a.now, a.current.dawn)
+  const inRise = (t: CalibTest) => riseEnd(rise, t.startedAt, t.dueAt) !== undefined
+  const allMeals = done('meal'), allCorrections = done('correction')
+  const ownMeals = allMeals.filter(t => !atBreakfast(t))
+  const meals = ownMeals.filter(t => !inRise(t)), corrections = allCorrections.filter(t => !inRise(t))
   const isfs = known(corrections.map(isfFrom))
   const isf = summarize(isfs)
   const isfUsed = isf.value ?? a.current.isf
@@ -277,27 +365,31 @@ export function calibrate(a: {
   const basal = basalStatus(recent)
   const result: CalibResult = {
     basal, icr, isf, unusable: { meal: meals.length - icrs.length, correction: corrections.length - isfs.length },
-    skippedBreakfast: allMeals.length - meals.length,
+    skippedBreakfast: allMeals.length - ownMeals.length,
+    skippedDawn: { meal: ownMeals.length - meals.length, correction: allCorrections.length - corrections.length },
   }
   if (basal !== 'pass' || (icr.value === undefined && isf.value === undefined)) return result
 
-  const low = (kind: CalibKind) => recent.some(t => t.kind === kind && t.status === 'void' && t.voidReason === 'low')
+  const low = (kind: CalibKind) => recent.some(t => t.kind === kind && wentLow(t))
   const inForce = (first: CalibTest | undefined) =>
     a.versions.find(v => first !== undefined && v.createdAt <= first.startedAt) ?? a.current
-  const first = recent.find(t => t.kind !== 'basal')
-  const before = inForce(first)
-  // 早餐时间的定量餐不论有没有做完都另看一次。只会把下限改高：
+  const ratioTests = recent.filter(t => forRatio(t.kind))
+  const first = ratioTests[0]
+  const atStart = inForce(first)
+  // 会跳过的测试不论有没有做完都另看一次。只会把下限改高：
   // 这些测试也不能丢开，靠它们改小过的系数不能接着再改小一次
-  const icrBefore = Math.max(before.icr, inForce(recent.find(t => t.kind !== 'basal' && !atBreakfast(t))).icr)
+  const before = {
+    icr: Math.max(atStart.icr, inForce(ratioTests.find(t => !atBreakfast(t) && !inRise(t))).icr),
+    isf: Math.max(atStart.isf, inForce(ratioTests.find(t => !inRise(t))).isf),
+  }
   // 这批测试开始以后用过的最大的系数：中途调大过的，改小的幅度要按调大后的算
   const since = [a.current, ...a.versions.filter(v => first !== undefined && v.createdAt > first.startedAt)]
   const limited: ('icr' | 'isf')[] = []
   const settle = (key: 'icr' | 'isf', s: CalibSummary, hadLow: boolean): number => {
     if (s.value === undefined) return a.current[key]
-    const base = key === 'icr' ? icrBefore : before.isf
     const keep = hadLow ? 1 : 1 - CALIB.maxTighten
     // 调大后又改回来的，只挡住再改小，不把建议推到比现在还大
-    const floor = Math.max(base * keep, Math.min(Math.max(...since.map(v => v[key])) * keep, a.current[key]))
+    const floor = Math.max(before[key] * keep, Math.min(Math.max(...since.map(v => v[key])) * keep, a.current[key]))
     const rounded = Math.round(s.value * 10) / 10
     if (s.value >= floor - EPS && rounded >= floor - EPS) return rounded
     limited.push(key)

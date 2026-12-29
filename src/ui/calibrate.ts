@@ -109,8 +109,13 @@ export function blockText(b: CalibBlock, now: EpochMs): string {
   switch (b.code) {
     case 'needBasal': return `先做完第 1 步「${KIND_NAME.basal}」并通过`
     case 'basalOff': return '长效今天漏打了，或者最近打的时间、剂量和平时不一样，等恢复正常再测'
+    case 'basalChanged': return `近 ${CALIB.steadyDays} 天记过的长效，和现在设置里的种类、时间或剂量不一样。作用要几天才稳定，满 ${CALIB.steadyDays} 天再测`
+    case 'dawnHours': return `这一步要在 5:00–9:59 之间开始，${untilText(b.until, now)} 以后再来`
+    case 'notAfternoon': return `上午血糖自己可能会升，看不出长效稳不稳，${untilText(b.until, now)} 以后再测。早上不吃饭的话，可以先做第 2 步`
+    case 'fastedToday': return '今天早上已经空腹测过了，换一天再测'
     case 'overnight': return `现在开始要到${localDateKey(b.until) === localDateKey(now) ? ' ' : ''}${untilText(b.until, now)} 才结束，睡着后没法看血糖，换白天测`
     case 'breakfast': return `早餐用的是单独的系数，测全天系数请等到 ${untilText(b.until, now)} 以后`
+    case 'dawnWindow': return `早上血糖自己会升，这时测不准，${untilText(b.until, now)} 以后再测`
     case 'bolusActive': return `还有短效没起完作用，${untilText(b.until, now)} 以后再测`
     case 'mealRecent': return `吃的东西还没吸收完，${untilText(b.until, now)} 以后再测`
     case 'exerciseRecent': return `运动后 12 小时内胰岛素作用会变强，${untilText(b.until, now)} 以后再测`
@@ -143,7 +148,8 @@ export function noUnitsText(kind: 'meal' | 'correction', safeLow: number): strin
 
 export function stepStatus(kind: CalibKind, r: CalibResult): { text: string; done: boolean } {
   if (kind === 'basal') {
-    return r.basal === 'pass' ? { text: '✓ 通过', done: true } : { text: r.basal === 'fail' ? '没通过' : '还没测', done: false }
+    const text = { none: '还没测', pass: '✓ 通过', fail: '没通过', retest: '下午再测一次' }[r.basal]
+    return { text, done: r.basal === 'pass' }
   }
   const s = kind === 'meal' ? r.icr : r.isf
   if (s.status === 'ok') return { text: '✓ 测完了', done: true }

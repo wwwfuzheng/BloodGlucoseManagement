@@ -35,8 +35,10 @@ const recentDawn = (tests: CalibTest[], now: EpochMs): CalibTest[] => tests
   .filter(t => t.kind === 'dawn' && t.startedAt >= now - DAWN_TEST.keepDays * DAY)
   .sort((a, b) => a.startedAt - b.startedAt)
 
-const measuredUnder = (t: CalibTest, habit: BasalHabit): boolean => t.basal !== undefined && sameHabit(t.basal, habit)
-const wentLow = (t: CalibTest): boolean => t.status === 'void' && t.voidReason === 'low'
+/** 测的时候长效习惯和现在一样；没存的旧记录不算 */
+export const measuredUnder = (t: CalibTest, habit: BasalHabit): boolean => t.basal !== undefined && sameHabit(t.basal, habit)
+/** 中途偏低停的 */
+export const wentLow = (t: CalibTest): boolean => t.status === 'void' && t.voidReason === 'low'
 
 /** 能算的测试：近 14 天做完、长效习惯和现在一样、在 after 之后开始的 */
 const usable = (tests: CalibTest[], a: { now: EpochMs; habit: BasalHabit; after?: EpochMs }): CalibTest[] =>

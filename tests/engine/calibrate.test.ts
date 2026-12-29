@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
-  basalVerdict, bgBlock, calibrate, CALIB, cautiousParams, icrFrom, interference, isfFrom, startBlocks, summarize, testDurationMin,
-  unitOptions, type CalibTest,
+  afternoonBasal, basalVerdict, bgBlock, calibrate, CALIB, cautiousParams, icrFrom, interference, isfFrom, recentTests, startBlocks, startRange,
+  summarize, testDurationMin, unitOptions, type CalibTest,
 } from '../../src/engine/calibrate'
 import { predict, type PredictInput } from '../../src/engine/predict'
 import { INSULINS } from '../../src/engine/insulins'
 import { APP_DEFAULT_TARGETS } from '../../src/engine/params'
+import { DAWN, DAWN_HABIT } from '../helpers'
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR
 const NOW = new Date(2026, 0, 5, 12, 0).getTime()
@@ -25,9 +26,24 @@ function corrTest(endBg: number, over: Partial<CalibTest> = {}): CalibTest {
     units: 2, status: 'done', finishedAt: NOW - DAY + 5 * HOUR, endBg, ...over }
 }
 
+/** 1 月几号的几点；0 以下是 12 月 */
+const clock = (day: number, h: number, m = 0) => new Date(2026, 0, day, h, m).getTime()
+/** 一次做完的第 1 步 */
+const step1 = (startedAt: number, ok = true, over: Partial<CalibTest> = {}) => basalTest({
+  startedAt, dueAt: startedAt + 4 * HOUR, finishedAt: startedAt + 4 * HOUR, maxBg: ok ? 8.6 : 9.5, basal: DAWN_HABIT, ...over,
+})
+/** 一次做完的早上测试，读数写成 [起点, …4 个] */
+const fasting = (startedAt: number, [startBg, ...readings]: number[], over: Partial<CalibTest> = {}): CalibTest => ({
+  kind: 'dawn', insulinId: 'aspart', startedAt, dueAt: startedAt + 4 * HOUR, finishedAt: startedAt + 4 * HOUR,
+  startBg: startBg!, readings, basal: DAWN_HABIT, status: 'done', ...over,
+})
+const RISE = [6.1, 6.7, 7.1, 9.4, 9.8], STEADY = [6, 6.5, 6.2, 5.5, 6.9], FALLING = [8, 6.8, 8, 9, 10], UNCLEAR = [6, 7.5, 8, 7, 6.5]
+const LOW = { status: 'void', voidReason: 'low' } as const
+
 describe('testDurationMin', () => {
   it('basal is 4 h; the others last as long as the short insulin acts', () => {
     expect(testDurationMin('basal', INSULINS.aspart.model)).toBe(240)
+    expect(testDurationMin('dawn', INSULINS.regular.model)).toBe(240)
     expect(testDurationMin('meal', INSULINS.aspart.model)).toBe(300)
     expect(testDurationMin('correction', INSULINS.regular.model)).toBe(420)
     expect(testDurationMin('meal', { type: 'exponential', tp: 75, td: 360 })).toBe(360)
@@ -82,7 +98,8 @@ describe('startBlocks', () => {
     expect(startBlocks({ ...base, now: at(19) })).toEqual([])
     expect(startBlocks({ ...base, now: at(21) })[0]!.code).toBe('overnight')
     expect(startBlocks({ ...base, now: at(4, 59) })[0]!.code).toBe('overnight')
-    expect(startBlocks({ ...base, now: at(5) })).toEqual([])
+    // 5:00 不算跨夜，但第 1 步要等到 11:00
+    expect(startBlocks({ ...base, now: at(5) })).toEqual([{ code: 'notAfternoon', until: at(11) }])
   })
   it('basal out of step blocks every step', () => {
     expect(startBlocks({ ...base, basalOff: true })).toEqual([{ code: 'basalOff' }])
@@ -104,7 +121,8 @@ describe('startBlocks', () => {
     expect(startBlocks({ ...set, now: at(10, 59) })).toEqual([{ code: 'breakfast', until: at(11) }])
     expect(startBlocks({ ...set, now: at(11) })).toEqual([])
     expect(startBlocks({ ...set, now: at(9), breakfastSet: false })).toEqual([])
-    for (const kind of ['basal', 'correction'] as const) expect(startBlocks({ ...set, kind, now: at(9) })).toEqual([])
+    expect(startBlocks({ ...set, kind: 'correction', now: at(9) })).toEqual([])
+    expect(startBlocks({ ...set, kind: 'basal', now: at(9) })).toEqual([{ code: 'notAfternoon', until: at(11) }])
   })
   it('常规胰岛素打完 30 分钟才吃，按吃饭时间算早餐', () => {
     const at = (h: number, m = 0) => new Date(2026, 0, 5, h, m).getTime()
@@ -113,9 +131,211 @@ describe('startBlocks', () => {
     expect(startBlocks({ ...set, now: at(10, 29) })).toEqual([{ code: 'breakfast', until: at(10, 30) }])
     expect(startBlocks({ ...set, now: at(10, 30) })).toEqual([])
   })
+
+  describe('第 1 步放在下午', () => {
+    it('11:00 以前不能开始', () => {
+      expect(startBlocks({ ...base, now: clock(5, 10, 59) })).toEqual([{ code: 'notAfternoon', until: clock(5, 11) }])
+      expect(startBlocks({ ...base, now: clock(5, 11) })).toEqual([])
+      expect(startBlocks({ ...base, now: clock(5, 4, 59) }).map(b => b.code)).toEqual(['overnight', 'notAfternoon'])
+    })
+    it('测出过早上会升，或者已经启用，要等那段时间过了', () => {
+      const rose = { ...base, tests: [fasting(clock(3, 8, 5), RISE)] }
+      expect(startBlocks({ ...rose, now: clock(5, 10) })).toEqual([{ code: 'notAfternoon', until: clock(5, 12, 5) }])
+      expect(startBlocks({ ...rose, now: clock(5, 12, 1) })).toEqual([{ code: 'notAfternoon', until: clock(5, 12, 5) }])
+      expect(startBlocks({ ...rose, now: clock(5, 12, 5) })).toEqual([])
+      expect(startBlocks({ ...base, dawn: DAWN, now: clock(5, 11, 59) })).toEqual([{ code: 'notAfternoon', until: clock(5, 12) }])
+      // 12:00 以前就升完的，仍然是 11:00
+      const early = { ...base, tests: [fasting(clock(3, 5), RISE)] }
+      expect(startBlocks({ ...early, now: clock(5, 10) })).toEqual([{ code: 'notAfternoon', until: clock(5, 11) }])
+      for (const values of [STEADY, UNCLEAR]) {
+        expect(startBlocks({ ...base, tests: [fasting(clock(3, 8, 5), values)], now: clock(5, 11) })).toEqual([])
+      }
+    })
+    it('早上测过的当天不能再测，免得空腹太久', () => {
+      const today = fasting(clock(5, 6), STEADY)
+      const until = clock(6, 11)
+      expect(startBlocks({ ...base, tests: [today], now: clock(5, 13) })).toEqual([{ code: 'fastedToday', until }])
+      expect(startBlocks({ ...base, tests: [today], now: clock(5, 19) })).toEqual([{ code: 'fastedToday', until }])
+      expect(startBlocks({ ...base, tests: [today], now: clock(6, 11) })).toEqual([])
+      expect(startBlocks({ ...base, tests: [fasting(clock(4, 6), STEADY)], now: clock(5, 13) })).toEqual([])
+      expect(startBlocks({ ...base, tests: [{ ...today, status: 'void', voidReason: 'cancelled' }], now: clock(5, 13) })).toEqual([])
+      // 只管第 1 步
+      for (const kind of ['meal', 'correction'] as const) {
+        expect(startBlocks({ ...base, kind, tests: [today], now: clock(5, 13) })).toEqual([])
+      }
+    })
+  })
+
+  describe('第 2 步在 5:00–9:59 开始', () => {
+    const dawn = { ...base, kind: 'dawn' as const }
+    it('不在这段时间，下一个 5:00 再来；不写跨夜，也不要求第 1 步通过', () => {
+      expect(startBlocks({ ...dawn, now: clock(5, 4, 59) })).toEqual([{ code: 'dawnHours', until: clock(5, 5) }])
+      expect(startBlocks({ ...dawn, now: clock(5, 5) })).toEqual([])
+      expect(startBlocks({ ...dawn, now: clock(5, 9, 59) })).toEqual([])
+      expect(startBlocks({ ...dawn, now: clock(5, 10) })).toEqual([{ code: 'dawnHours', until: clock(6, 5) }])
+      expect(startBlocks({ ...dawn, now: clock(5, 23) })).toEqual([{ code: 'dawnHours', until: clock(6, 5) }])
+      expect(startBlocks({ ...dawn, now: clock(5, 8), tests: [step1(clock(4, 13), false)] })).toEqual([])
+    })
+    it('已经启用、测出过会升的，也能再测；别的开始条件和第 1 步一样', () => {
+      expect(startBlocks({ ...dawn, now: clock(5, 8), dawn: DAWN, breakfastSet: true, tests: [fasting(clock(4, 8), RISE)] })).toEqual([])
+      expect(startBlocks({
+        ...dawn, now: clock(5, 8), basalOff: true,
+        doses: [{ time: clock(5, 6), insulinId: 'aspart', units: 3 }], meals: [{ time: clock(5, 6), carbs: 20, absorptionMin: 60 }],
+        exercises: [{ time: clock(4, 21), kind: 'walk', durationMin: 60 }], bg: [{ time: clock(4, 22), value: 3.5 }],
+      }).map(b => b.code)).toEqual(['basalOff', 'bolusActive', 'mealRecent', 'exerciseRecent', 'lowRecent'])
+    })
+  })
+
+  describe('这 5 天的长效要和设置里的一样', () => {
+    const shot = (time: number, over = {}) => ({ time, insulinId: 'glargineU300' as const, units: 7, ...over })
+    const starts = [{ kind: 'basal' as const, now: NOW }, { kind: 'dawn' as const, now: clock(5, 9, 30) }]
+    const run = (doses: ReturnType<typeof shot>[], over = {}) =>
+      starts.map(s => startBlocks({ ...base, ...s, habit: DAWN_HABIT, doses, ...over }).map(b => b.code))
+    const ok = [[], []], changed = [['basalChanged'], ['basalChanged']]
+
+    it('没有记录，或者都对得上，可以开始', () => {
+      expect(run([])).toEqual(ok)
+      expect(run([0, 1, 2, 3, 4, 5].map(d => shot(clock(d, 8, d * 10))))).toEqual(ok)
+    })
+    it.each([
+      ['单位不一样', [shot(clock(2, 8), { units: 8 })]],
+      ['差了 90 分钟', [shot(clock(2, 9, 30))]],
+      ['换了种类', [shot(clock(2, 8), { insulinId: 'glargineU100' })]],
+      ['同一个时间记了两针', [shot(clock(2, 7, 50)), shot(clock(2, 8, 10))]],
+      ['今天刚打的那针不一样', [shot(clock(5, 8), { units: 8 })]],
+    ])('%s，不能开始', (_, doses) => { expect(run(doses)).toEqual(changed) })
+    it('从 5 天前的 0 点算起，更早的不管；现在以后的也不管', () => {
+      expect(run([shot(clock(0, 8), { units: 8 })])).toEqual(changed) // 12-31
+      expect(run([shot(clock(-1, 23, 59), { units: 8 })])).toEqual(ok) // 12-30
+      expect(run([shot(clock(5, 13), { units: 8 })])).toEqual(ok)
+    })
+    it('短效不算；没传长效习惯时不检查；第 3、4 步不检查', () => {
+      expect(run([shot(clock(2, 9, 30), { insulinId: 'aspart' })])).toEqual(ok)
+      expect(run([shot(clock(2, 8), { units: 8 })], { habit: undefined })).toEqual(ok)
+      for (const kind of ['meal', 'correction'] as const) {
+        expect(startBlocks({ ...base, kind, habit: DAWN_HABIT, doses: [shot(clock(2, 8), { units: 8 })], tests: [step1(clock(4, 13))] })).toEqual([])
+      }
+    })
+  })
+
+  describe('第 3、4 步避开早上会升的时段', () => {
+    const passed = step1(clock(4, 13))
+    const codes = (now: number, over: Partial<Parameters<typeof startBlocks>[0]>) =>
+      (['meal', 'correction'] as const).map(kind => startBlocks({ ...base, kind, now, tests: [passed], ...over }))
+    const both = (until: number) => [[{ code: 'dawnWindow', until }], [{ code: 'dawnWindow', until }]]
+
+    it('测出过会升，或者已经启用：从开始到结束碰到那段时间就不行', () => {
+      for (const over of [{ dawn: DAWN }, { tests: [passed, fasting(clock(3, 8), RISE)] }]) {
+        expect(codes(clock(5, 5), over)).toEqual(both(clock(5, 12))) // 测到一半会进入时段
+        expect(codes(clock(5, 9), over)).toEqual(both(clock(5, 12)))
+        expect(codes(clock(5, 11, 59), over)).toEqual(both(clock(5, 12)))
+        expect(codes(clock(5, 12), over)).toEqual([[], []])
+      }
+      expect(codes(clock(5, 12), { tests: [passed, fasting(clock(3, 8, 5), RISE)] })).toEqual(both(clock(5, 12, 5)))
+    })
+    it('没测出会升时，早上照旧能开始', () => {
+      expect(codes(clock(5, 9), {})).toEqual([[], []])
+      for (const values of [STEADY, UNCLEAR]) {
+        expect(codes(clock(5, 9), { tests: [passed, fasting(clock(3, 8), values)] })).toEqual([[], []])
+      }
+      expect(codes(clock(5, 9), { tests: [passed, fasting(NOW - 15 * DAY, RISE)] })).toEqual([[], []])
+    })
+    it('早餐系数还没清掉时，两个原因都写', () => {
+      expect(startBlocks({ ...base, kind: 'meal', now: clock(5, 9), tests: [passed, fasting(clock(3, 8), RISE)], breakfastSet: true }))
+        .toEqual([{ code: 'breakfast', until: clock(5, 11) }, { code: 'dawnWindow', until: clock(5, 12) }])
+    })
+  })
+})
+
+describe('第 1 步过没过', () => {
+  const NOON = clock(5, 21)
+  const status = (tests: CalibTest[]) => calibrate({ tests, now: NOON, insulinId: 'aspart', current: params, versions: [] }).basal
+  const pm = (day: number, ok = true) => step1(clock(day, 12), ok), am = (day: number, ok = true) => step1(clock(day, 8), ok)
+
+  it.each<[string, CalibTest[], ReturnType<typeof status>]>([
+    ['什么都没测', [], 'none'],
+    ['下午通过', [pm(1)], 'pass'],
+    ['下午没过', [pm(1, false)], 'fail'],
+    ['11:00 开始算下午', [step1(clock(1, 11), false)], 'fail'],
+    ['下午没过，之后早上测出稳', [pm(1, false), fasting(clock(2, 8), STEADY)], 'fail'],
+    ['下午没过，之后下午通过', [pm(1, false), pm(2)], 'pass'],
+    ['下午通过，之后下午没过', [pm(1), pm(2, false)], 'fail'],
+    ['下午中途偏低停了，算没过', [pm(1), step1(clock(2, 12), true, LOW)], 'fail'],
+    ['下午取消的不算', [pm(1), step1(clock(2, 12), false, { status: 'void', voidReason: 'cancelled' })], 'pass'],
+    ['早上在降，没有下午的', [fasting(clock(2, 8), FALLING)], 'fail'],
+    ['早上在降，之前下午通过过', [pm(1), fasting(clock(2, 8), FALLING)], 'fail'],
+    ['早上在降，之后下午通过', [fasting(clock(2, 8), FALLING), pm(3)], 'pass'],
+    ['早上在降，之后下午没过', [fasting(clock(2, 8), FALLING), pm(3, false)], 'fail'],
+    ['早上在降，之后早上又测出稳', [fasting(clock(2, 8), FALLING), fasting(clock(3, 8), STEADY)], 'fail'],
+    ['早上在降，下午通过，之后早上又在降', [fasting(clock(1, 8), FALLING), pm(2), fasting(clock(3, 8), FALLING)], 'fail'],
+    ['早上中途偏低停了，和在降一样', [pm(1), fasting(clock(2, 8), [6], LOW)], 'fail'],
+    ['早上偏低停过，之后下午通过', [fasting(clock(2, 8), [6], LOW), pm(3)], 'pass'],
+    ['早上取消的不算', [pm(1), fasting(clock(2, 8), FALLING, { status: 'void', voidReason: 'cancelled' })], 'pass'],
+    ['只有早上稳', [fasting(clock(2, 8), STEADY)], 'pass'],
+    ['只有早上会升', [fasting(clock(2, 8), RISE)], 'none'],
+    ['早上先稳，后来会升', [fasting(clock(2, 8), STEADY), fasting(clock(3, 8), RISE)], 'none'],
+    ['早上会升不影响下午通过', [pm(1), fasting(clock(2, 8), RISE)], 'pass'],
+    ['以前上午测的通过', [am(1)], 'pass'],
+    ['以前上午测的通过，后来早上会升', [am(1), fasting(clock(2, 8), RISE)], 'pass'],
+    ['以前上午测的没过', [am(1, false)], 'retest'],
+    ['以前上午测的，看最近一次', [am(1), am(2, false)], 'retest'],
+    ['以前上午测的偏低停了', [am(1), step1(clock(2, 8), true, LOW)], 'retest'],
+    ['以前上午测的没过，后来早上稳', [am(1, false), fasting(clock(2, 8), STEADY)], 'pass'],
+    ['以前上午测的没过，后来下午通过', [am(1, false), pm(2)], 'pass'],
+    ['14 天以前的不算', [step1(clock(-10, 12)), fasting(clock(-10, 8), FALLING)], 'none'],
+  ])('%s', (_, tests, want) => {
+    expect(status(tests)).toBe(want)
+    expect(status([...tests].reverse())).toBe(want)
+    // 只有通过才放开第 3、4 步，才给建议
+    const now = clock(5, 14), rest = [corrTest(9, { startedAt: clock(4, 13), dueAt: clock(4, 18) }), corrTest(9, { startedAt: clock(3, 14), dueAt: clock(3, 19) })]
+    const blocks = startBlocks({
+      kind: 'correction', now, insulinId: 'aspart', catalog: INSULINS, doses: [], meals: [], exercises: [], bg: [], tests, hypo: 3.9, basalOff: false,
+    })
+    expect(blocks.some(b => b.code === 'needBasal')).toBe(want !== 'pass')
+    expect(calibrate({ tests: [...tests, ...rest], now: NOON, insulinId: 'aspart', current: params, versions: [] }).proposal !== undefined)
+      .toBe(want === 'pass')
+  })
+  it('长效和早上的测试不看短效种类', () => {
+    const tests = [step1(clock(1, 12), true, { insulinId: 'regular' }), fasting(clock(2, 8), FALLING, { insulinId: 'regular' })]
+    expect(recentTests(tests, NOON, 'aspart')).toEqual(tests)
+    expect(status(tests)).toBe('fail')
+  })
+})
+
+describe('afternoonBasal', () => {
+  const run = (tests: CalibTest[]) => afternoonBasal(tests, clock(5, 21), DAWN_HABIT)
+  const other = { basal: { ...DAWN_HABIT, unitsPerDose: 8 } }
+  it('只认 11:00 以后开始、长效习惯和现在一样的，看最近一次', () => {
+    expect(run([])).toBe('none')
+    expect(run([step1(clock(1, 11))])).toBe('pass')
+    expect(run([step1(clock(1, 10, 59))])).toBe('none')
+    expect(run([step1(clock(1, 12)), step1(clock(2, 12), false)])).toBe('fail')
+    expect(run([step1(clock(2, 12)), step1(clock(1, 12), false)])).toBe('pass')
+    expect(run([step1(clock(1, 12)), step1(clock(2, 12), false, other)])).toBe('pass')
+    expect(run([step1(clock(1, 12), true, other)])).toBe('none')
+    expect(run([step1(clock(1, 12), true, { basal: undefined })])).toBe('none')
+    expect(run([step1(clock(-10, 12))])).toBe('none')
+  })
+  it('中途偏低停的算没过；取消、有干扰、早上测的都不算', () => {
+    expect(run([step1(clock(1, 12)), step1(clock(2, 12), true, LOW)])).toBe('fail')
+    for (const voidReason of ['cancelled', 'interfered'] as const) {
+      expect(run([step1(clock(1, 12)), step1(clock(2, 12), false, { status: 'void', voidReason })])).toBe('pass')
+    }
+    expect(run([fasting(clock(2, 8), STEADY)])).toBe('none')
+    expect(run([step1(clock(1, 12)), fasting(clock(2, 8), FALLING)])).toBe('pass')
+  })
 })
 
 describe('bgBlock', () => {
+  it('早上从安全下限 + 0.5 到 10.0；平稳、缓慢向上都可以', () => {
+    expect(startRange('dawn', T)).toEqual({ min: 5.5, max: 10 })
+    expect(bgBlock('dawn', 5.4, 'flat', T)).toBe('tooLow')
+    expect(bgBlock('dawn', 5.5, 'flat', T)).toBeNull()
+    expect(bgBlock('dawn', 5.5, 'up', T)).toBeNull()
+    expect(bgBlock('dawn', 10, 'up', T)).toBeNull()
+    expect(bgBlock('dawn', 10.1, 'flat', T)).toBe('tooHigh')
+    for (const t of ['upFast', 'down', 'downFast'] as const) expect(bgBlock('dawn', 8, t, T)).toBe('notFlat')
+  })
   it('basal and meal start between safeLow + 1.5 and 10.0', () => {
     for (const kind of ['basal', 'meal'] as const) {
       expect(bgBlock(kind, 6.4, 'flat', T)).toBe('tooLow')
@@ -481,6 +701,103 @@ describe('calibrate', () => {
       const r = run([basalTest(), low, mealTest(9.5), mealTest(9.5)], { current: set })
       expect(r.skippedBreakfast).toBe(0)
       expect(r.proposal).toMatchObject({ icr: 12.5, limited: ['icr'], changed: false })
+    })
+  })
+
+  describe('早上会升的时段', () => {
+    const from = (startedAt: number) => ({ startedAt, dueAt: startedAt + 5 * HOUR, finishedAt: startedAt + 5 * HOUR })
+    const rose = fasting(clock(1, 8), RISE)
+    const set = { ...params, dawn: DAWN }
+
+    it('在时段里测的不算进系数，并报告跳过了几次', () => {
+      const tests = [basalTest(), mealTest(9, from(clock(2, 8))), mealTest(9, from(clock(3, 11))), corrTest(9, from(clock(4, 9)))]
+      const before = run(tests)
+      expect(before.skippedDawn).toEqual({ meal: 0, correction: 0 })
+      expect([before.icr.count, before.isf.count]).toEqual([2, 1])
+      for (const r of [run([...tests, rose]), run(tests, { current: set })]) {
+        expect(r.skippedDawn).toEqual({ meal: 2, correction: 1 })
+        expect([r.icr.count, r.isf.count]).toEqual([0, 0])
+        expect(r.unusable).toEqual({ meal: 0, correction: 0 })
+        expect(r.proposal).toBeUndefined()
+      }
+    })
+    it('和开始条件用同一条线：测到一半进入时段的也跳过，时段一结束就开始的算', () => {
+      const skipped = (startedAt: number) => {
+        const { meal, correction } = run([mealTest(9, from(startedAt)), corrTest(9, from(startedAt))], { current: set }).skippedDawn
+        expect(correction).toBe(meal)
+        return meal
+      }
+      expect([clock(3, 3), clock(3, 3, 1), clock(3, 11, 59), clock(3, 12)].map(skipped)).toEqual([0, 1, 1, 0])
+    })
+    it('午饭的照常计入；取消的不报', () => {
+      const r = run([basalTest(), rose, mealTest(9, from(clock(2, 8))), mealTest(9), mealTest(9),
+        mealTest(9, { ...from(clock(3, 8)), status: 'void', voidReason: 'cancelled' })])
+      expect(r.skippedDawn).toEqual({ meal: 1, correction: 0 })
+      expect(r.icr.count).toBe(2)
+      expect(r.proposal).toMatchObject({ icr: 11.4 })
+    })
+    it('早餐时间跳过的只算在早餐那边', () => {
+      const r = run([rose, mealTest(9, from(clock(2, 8))), mealTest(9, from(clock(3, 11))), corrTest(9, from(clock(4, 9)))],
+        { current: { ...params, icrBreakfast: 9 } })
+      expect(r.skippedBreakfast).toBe(1)
+      expect(r.skippedDawn).toEqual({ meal: 1, correction: 1 })
+    })
+    it('时段里中途偏低停的，照样不能改小', () => {
+      const low = { ...LOW, ...from(clock(3, 8)), endBg: undefined }
+      const meals = run([basalTest(), rose, mealTest(0, low), mealTest(9.5), mealTest(9.5)])
+      expect(meals.skippedDawn.meal).toBe(0)
+      expect(meals.proposal).toMatchObject({ icr: 12.5, limited: ['icr'], changed: false })
+      expect(run([basalTest(), rose, corrTest(0, low), corrTest(9), corrTest(9)]).proposal)
+        .toMatchObject({ isf: 2.5, limited: ['isf'], changed: false })
+    })
+
+    describe('25% 的限制', () => {
+      // 1 日 08:00 先测一次，2 日 12:00 改过系数，3、4 日 12:00 测两次
+      const version = (createdAt: number, icr: number, isf: number) => ({ createdAt, icr, isf })
+      const MEASURED = { icr: 8, isf: 1.25 } // 午后两次测出来的
+      const later = {
+        icr: [mealTest(13.6, from(clock(3, 12))), mealTest(13.6, from(clock(4, 12)))],
+        isf: [corrTest(10.5, from(clock(3, 12))), corrTest(10.5, from(clock(4, 12)))],
+      }
+      const early = { icr: mealTest(13.6, from(clock(1, 8))), isf: corrTest(10.5, from(clock(1, 8))) }
+      /** history：最早的系数，2 日 12:00 的，2 日 20:00 的，4 日 20:00 的 */
+      const calc = (key: 'icr' | 'isf', history: (number | undefined)[], extra: CalibTest[]) => {
+        const times = [NOW - 30 * DAY, clock(2, 12), clock(2, 20), clock(4, 20)]
+        const versions = history.flatMap((x, i) =>
+          x === undefined ? [] : [key === 'icr' ? version(times[i]!, x, 2.5) : version(times[i]!, 12.5, x)]).reverse()
+        const r = run([basalTest(), ...extra, ...later[key]], { current: { ...versions[0]!, icrBreakfast: undefined, dawn: DAWN }, versions })
+        expect(r[key].value).toBeCloseTo(MEASURED[key], 1)
+        return r
+      }
+
+      it.each<['icr' | 'isf', (number | undefined)[], number]>([
+        ['icr', [10, 13], 9.8], // 调大过
+        ['icr', [12.5, 20, 12.5], 9.4], // 调大后又改回来，都在午后的测试以前
+        ['isf', [2, 3], 2.3],
+        ['isf', [2.5, 5, 2.5], 1.9],
+      ])('早上不吃不打的测试不算这批的第一次：%s %j', (key, history, want) => {
+        const without = calc(key, history, [])
+        expect(without.proposal).toMatchObject({ [key]: want, limited: [key] })
+        for (const test of [rose, fasting(clock(1, 8), STEADY), fasting(clock(1, 8), [6], LOW)]) {
+          const tests = test.status === 'void' ? [test, step1(clock(4, 12))] : [test]
+          expect(calc(key, history, tests)).toEqual(without)
+        }
+      })
+      it.each<['icr' | 'isf', (number | undefined)[], number]>([
+        ['icr', [10, 13], 9.8], // 之后调大过，按调大后的算
+        ['icr', [13, 10], 9.8], // 已经改小过一次，不能再改小 25%
+        ['icr', [12.5, 20, undefined, 12.5], 15], // 午后开始测时用的是 20，和没有早上那次一样
+        ['isf', [2, 3], 2.3],
+        ['isf', [3, 2.3], 2.3],
+        ['isf', [2.5, 5, undefined, 2.5], 3.8],
+      ])('时段里跳过的测试不能把下限放宽：%s %j', (key, history, want) => {
+        for (const extra of [early[key], { ...early[key], status: 'void', voidReason: 'cancelled' } as CalibTest]) {
+          const r = calc(key, history, [extra])
+          expect(r.skippedDawn[key === 'icr' ? 'meal' : 'correction']).toBe(extra.status === 'done' ? 1 : 0)
+          expect(r.proposal).toMatchObject({ [key]: want, limited: [key] })
+          expect(r.proposal![key]).toBeGreaterThanOrEqual(calc(key, history, []).proposal![key])
+        }
+      })
     })
   })
 })

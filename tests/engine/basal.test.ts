@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import { INSULINS } from '../../src/engine/insulins'
-import { withAssumedBasal, basalDeviationEffect, basalReminderDue, sameHabit } from '../../src/engine/basal'
+import {
+  basalDeviationEffect, basalFits, basalReminderDue, habitSlot, sameHabit, withAssumedBasal,
+} from '../../src/engine/basal'
 import { localDateKey } from '../../src/engine/time'
 
 const at = (d: number, h: number, m = 0) => new Date(2026, 11, 10 + d, h, m).getTime()
@@ -19,6 +21,27 @@ describe('basal', () => {
       expect(sameHabit(a, b)).toBe(false)
       expect(sameHabit(b, a)).toBe(false)
     }
+  })
+  it('habitSlot：前后 60 分钟里最近的习惯时间，跨午夜也认，不看秒', () => {
+    expect(habitSlot(at(0, 8, 40), ['08:00', '20:00'])).toBe(at(0, 8))
+    expect(habitSlot(at(0, 7), ['08:00'])).toBe(at(0, 8))
+    expect(habitSlot(at(0, 6, 59), ['08:00'])).toBeUndefined()
+    expect(habitSlot(at(0, 9) + 59_000, ['08:00'])).toBe(at(0, 8))
+    expect(habitSlot(at(0, 9, 1), ['08:00'])).toBeUndefined()
+    expect(habitSlot(at(0, 0, 10), ['23:30'])).toBe(at(-1, 23, 30))
+    expect(habitSlot(at(0, 23, 50), ['00:20'])).toBe(at(1, 0, 20))
+    expect(habitSlot(at(0, 8, 50), ['08:00', '09:00'])).toBe(at(0, 9))
+  })
+  it('basalFits：种类、单位都一样，每针对得上一个没用过的习惯时间', () => {
+    const twice = { ...habit, times: ['08:00', '20:00'] }
+    expect(basalFits([], habit)).toBe(true)
+    expect(basalFits([dose(at(0, 8)), dose(at(1, 7)), dose(at(2, 9))], habit)).toBe(true)
+    expect(basalFits([dose(at(0, 8)), dose(at(0, 20, 30))], twice)).toBe(true)
+    expect(basalFits([dose(at(0, 8)), dose(at(0, 20, 30))], habit)).toBe(false)
+    expect(basalFits([dose(at(0, 8)), dose(at(1, 9, 1))], habit)).toBe(false)
+    expect(basalFits([dose(at(0, 7, 50)), dose(at(0, 8, 10))], habit)).toBe(false)
+    expect(basalFits([{ ...dose(at(0, 8)), units: 19 }], habit)).toBe(false)
+    expect(basalFits([{ ...dose(at(0, 8)), insulinId: 'glargineU100' }], habit)).toBe(false)
   })
   it('assumes every habit time in [now − 72h, now + 8h] when nothing is recorded', () => {
     expect(withAssumedBasal([], habit, at(0, 12)).map(d => d.time)).toEqual([at(-2, 8), at(-1, 8), at(0, 8)])

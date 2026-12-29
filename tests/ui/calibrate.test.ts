@@ -9,7 +9,8 @@ const NOW = new Date(2026, 0, 5, 12, 0).getTime(), MIN = 60_000, HOUR = 60 * MIN
 const T = APP_DEFAULT_TARGETS
 const more = (count: number) => ({ status: 'more' as const, count })
 const result = (over: Partial<CalibResult> = {}): CalibResult =>
-  ({ basal: 'pass', icr: more(0), isf: more(0), unusable: { meal: 0, correction: 0 }, skippedBreakfast: 0, ...over })
+  ({ basal: 'pass', icr: more(0), isf: more(0), unusable: { meal: 0, correction: 0 }, skippedBreakfast: 0,
+    skippedDawn: { meal: 0, correction: 0 }, ...over })
 
 describe('calibrate copy', () => {
   it('untilText names the day when it is not today', () => {
@@ -31,6 +32,17 @@ describe('calibrate copy', () => {
     expect(blockText({ code: 'breakfast', until: NOW - HOUR }, NOW - 3 * HOUR))
       .toBe('早餐用的是单独的系数，测全天系数请等到 11:00 以后')
   })
+  it('blockText：和早上会升有关的几种', () => {
+    const at = (day: number, h: number, m = 0) => new Date(2026, 0, day, h, m).getTime()
+    expect(blockText({ code: 'notAfternoon', until: at(5, 11) }, at(5, 9)))
+      .toBe('上午血糖自己可能会升，看不出长效稳不稳，11:00 以后再测。早上不吃饭的话，可以先做第 2 步')
+    expect(blockText({ code: 'fastedToday', until: at(6, 11) }, NOW)).toBe('今天早上已经空腹测过了，换一天再测')
+    expect(blockText({ code: 'dawnHours', until: at(6, 5) }, NOW)).toBe('这一步要在 5:00–9:59 之间开始，明天 05:00 以后再来')
+    expect(blockText({ code: 'dawnHours', until: at(5, 5) }, at(5, 4))).toBe('这一步要在 5:00–9:59 之间开始，05:00 以后再来')
+    expect(blockText({ code: 'basalChanged' }, NOW))
+      .toBe('近 5 天记过的长效，和现在设置里的种类、时间或剂量不一样。作用要几天才稳定，满 5 天再测')
+    expect(blockText({ code: 'dawnWindow', until: NOW }, at(5, 9))).toBe('早上血糖自己会升，这时测不准，12:00 以后再测')
+  })
   it('bgHint names the range; a real low says treat it first', () => {
     expect(bgHint('basal', 6, 'flat', T)).toBe('起点要在 6.5–10.0 之间，现在偏低，今天先不测')
     expect(bgHint('meal', 11, 'flat', T)).toBe('起点要在 6.5–10.0 之间，现在偏高，等降下来再测')
@@ -43,7 +55,8 @@ describe('calibrate copy', () => {
   it('stepStatus', () => {
     expect(stepStatus('basal', result({ basal: 'none' }))).toEqual({ text: '还没测', done: false })
     expect(stepStatus('basal', result())).toEqual({ text: '✓ 通过', done: true })
-    expect(stepStatus('basal', result({ basal: 'fail' })).text).toBe('没通过')
+    expect(stepStatus('basal', result({ basal: 'fail' }))).toEqual({ text: '没通过', done: false })
+    expect(stepStatus('basal', result({ basal: 'retest' }))).toEqual({ text: '下午再测一次', done: false })
     expect(stepStatus('meal', result())).toEqual({ text: '还没测，要 2 次', done: false })
     expect(stepStatus('meal', result({ icr: more(1) })).text).toBe('测了 1 次，还要 1 次')
     expect(stepStatus('meal', result({ icr: more(2) })).text).toBe('测了 2 次，差得有点多，再加 1 次')
