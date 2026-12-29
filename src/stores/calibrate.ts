@@ -316,6 +316,7 @@ export const useCalibrateStore = defineStore('calibrate', {
           if (JSON.stringify(reviewed) !== JSON.stringify(report)) throw new Error('对照结果已变化，请重新核对')
           return writeVersion(p, {
             createdAt: now, icr: c.icr, isf: c.isf, icrBreakfast: profile.params.icrBreakfast,
+            dawn: profile.params.dawn,
             source: 'calibrated', candidateId: c.id,
           })
         })

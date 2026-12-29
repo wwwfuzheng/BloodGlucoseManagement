@@ -8,7 +8,8 @@ import { BUILTIN_FOODS, byGrams } from '../../src/data/foods'
 import { bolusIob } from '../../src/engine/insulinCurve'
 import { INSULINS } from '../../src/engine/insulins'
 import { formatHHmm } from '../../src/engine/time'
-import { freshRepo } from '../helpers'
+import { freshRepo, DAWN } from '../helpers'
+import { scaleDawn } from '../../src/engine/dawn'
 
 // 2026-01-05 12:00 local (lunch slot -> habit lunch dose 6)
 const NOW = new Date(2026, 0, 5, 12, 0).getTime()
@@ -299,6 +300,25 @@ describe('trial store', () => {
       expect(await repo.listMeals(0, NOW)).toEqual([])
       expect(await repo.listBg(0, NOW)).toEqual([])
     })
+  })
+
+  it('确认前「早上会升」在别处改过，不写任何记录；没改过照常记录', async () => {
+    const profile = useProfileStore(), repo = useRepository()
+    const at = new Date(2026, 0, 5, 8, 0).getTime()
+    const v = await repo.addParamVersion({ createdAt: at - HOUR, icr: 12.5, isf: 2.5, dawn: DAWN, source: 'calibrated' })
+    await repo.saveProfile({ ...(await repo.getProfile())!, currentParamVersionId: v.id })
+    await profile.load()
+    trial.resetForm(at)
+    trial.form = { ...trial.form, bg: 8, units: 4, carbs: 45 }
+    expect(trial.context!.params.dawn).toEqual(DAWN)
+    for (const dawn of [scaleDawn(DAWN, 0.9), undefined]) {
+      // 版本 id 和几个系数都没变，只有早上会升不同
+      vi.spyOn(repo, 'getParamVersion').mockResolvedValueOnce({ ...v, dawn })
+      await expect(trial.confirm(at)).rejects.toThrow('设置已变化，请重新打开后再试算')
+    }
+    expect(await repo.listTrials()).toEqual([])
+    expect(await repo.listDoses(0, NOW)).toEqual([])
+    expect(await trial.confirm(at)).toBeDefined()
   })
 
   describe('FR-I4 prefill after a recent bolus', () => {

@@ -312,7 +312,8 @@ export const useTrialStore = defineStore('trial', {
           const version = await repo.getParamVersion(trial.paramVersionId)
           if (!stored || stored.currentParamVersionId !== trial.paramVersionId || candidateKey(stored) !== contextKey
             || version?.icr !== ctx.params.icr || version.isf !== ctx.params.isf
-            || version.icrBreakfast !== ctx.params.icrBreakfast) {
+            || version.icrBreakfast !== ctx.params.icrBreakfast
+            || JSON.stringify(version.dawn) !== JSON.stringify(ctx.params.dawn)) {
             throw new OutdatedTrialError('设置已变化，请重新打开后再试算')
           }
           // 只在确认时用同一份输入多算一遍。候选结果只留预测点，不进入建议或表单。

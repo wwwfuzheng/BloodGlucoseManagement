@@ -2,10 +2,11 @@ import type { EpochMs } from '../engine/types'
 import type { AppDB } from './db'
 import { INSULINS } from '../engine/insulins'
 import { checkParams } from '../engine/bounds'
+import { checkDawn } from '../engine/dawn'
 import { validateCurve } from '../engine/insulinCurve'
 import type { CgmPoint } from '../engine/cgm'
 import { EXERCISE } from '../engine/exercise'
-import type { CurveModel } from '../engine/types'
+import type { BasalHabit, CurveModel, DawnRise } from '../engine/types'
 import {
   SCHEMA_VERSION,
   type BackupData, type BgReading, type CalibRecord, type DoseRecord, type ExerciseRecord, type Food, type MealRecord,
@@ -82,9 +83,14 @@ const isMealRecord = (x: unknown): x is MealRecord =>
 const isBgReading = (x: unknown): x is BgReading =>
   isObj(x) && isStr(x.id) && isNum(x.time) && isNum(x.value) && isOneOf(x.source, ['trial', 'review', 'manual'])
   && (x.trend === undefined || isTrend(x.trend))
+// 先把结构查全，checkDawn 只查数值
+const isDawn = (x: unknown): x is DawnRise =>
+  isObj(x) && Array.isArray(x.points) && x.points.every(p => isObj(p) && isNum(p.min) && isNum(p.left))
+  && isBasalHabit(x.basal)
 const isParamVersion = (x: unknown): x is ParamVersion =>
   isObj(x) && isStr(x.id) && isNum(x.createdAt) && isNum(x.icr) && isNum(x.isf) && isOptNum(x.icrBreakfast)
   && checkParams(x.icr as number, x.isf as number, x.icrBreakfast as number | undefined) === null
+  && (x.dawn === undefined || (isDawn(x.dawn) && checkDawn(x.dawn, x.icrBreakfast as number | undefined) === null))
   && isOneOf(x.source, ['estimated', 'manual', 'calibrated']) && isOptId(x.restoredFrom) && isOptId(x.candidateId)
 const isPredPoint = (x: unknown) => isObj(x) && isNum(x.t) && isNum(x.bg)
 const isTrialRecord = (x: unknown): x is TrialRecord =>
@@ -124,6 +130,8 @@ const isCalibRecord = (x: unknown): x is CalibRecord =>
 const isHabitTime = (x: unknown) => typeof x === 'string' && /^\d{2}:\d{2}$/.test(x)
   && Number(x.slice(0, 2)) <= 23 && Number(x.slice(3)) <= 59
 const isHabitTimes = (x: unknown) => Array.isArray(x) && x.length > 0 && x.every(isHabitTime)
+const isBasalHabit = (x: unknown): x is BasalHabit =>
+  isObj(x) && isInsulinId(x.insulinId) && isHabitTimes(x.times) && isNum(x.unitsPerDose)
 // 每条曲线微调：已知胰岛素、与该胰岛素默认模型同类型、数值合法并通过 validateCurve
 const isCurveModel = (x: unknown): x is CurveModel =>
   isObj(x) && ((x.type === 'exponential' && isNum(x.tp) && isNum(x.td))
@@ -136,8 +144,7 @@ const isTrialContext = (x: unknown) => isObj(x) && isStr(x.contextKey)
   && (x.recentExercise === undefined || typeof x.recentExercise === 'boolean')
   && isNum(x.durationMin) && (x.durationMin as number) > 0 && isNum(x.iob)
   && isCurveOverrides(x.curveOverrides) && isNum(x.exerciseScale) && isOptId(x.basalDismissedOn)
-  && isObj(x.basalHabit) && isInsulinId(x.basalHabit.insulinId)
-  && isHabitTimes(x.basalHabit.times) && isNum(x.basalHabit.unitsPerDose)
+  && isBasalHabit(x.basalHabit)
 const isCandidate = (x: unknown) => isObj(x) && isStr(x.id) && isNum(x.createdAt)
   && isStr(x.contextKey) && isStr(x.baseVersionId) && isInsulinId(x.insulinId)
   && Array.isArray(x.testIds) && x.testIds.length > 0 && x.testIds.every(isStr)
@@ -145,8 +152,7 @@ const isCandidate = (x: unknown) => isObj(x) && isStr(x.id) && isNum(x.createdAt
 const isProfile = (x: unknown): x is Profile =>
   isObj(x) && x.id === 'me' && isNum(x.setupAt) && isNum(x.disclaimerAcceptedAt)
   && isInsulinId(x.bolusInsulinId)
-  && isObj(x.basalHabit) && isInsulinId(x.basalHabit.insulinId) && isHabitTimes(x.basalHabit.times)
-  && isNum(x.basalHabit.unitsPerDose)
+  && isBasalHabit(x.basalHabit)
   && isObj(x.bolusHabit) && ['breakfast', 'lunch', 'dinner'].every(k => isNum((x.bolusHabit as Record<string, unknown>)[k]))
   && isOptNum(x.weightKg) && isOneOf(x.penStep, [1, 0.5]) && isNum(x.maxBolus) && isTargets(x.targets)
   && typeof x.calibrationMode === 'boolean' && isStrArray(x.stapleFoodIds)

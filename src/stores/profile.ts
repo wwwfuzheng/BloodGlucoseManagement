@@ -4,6 +4,8 @@ import { APP_DEFAULT_TARGETS, effectiveTargets, estimateParams, paramsOf } from 
 import { EXERCISE_SCALE } from '../engine/exercise'
 import { resolveCatalog } from '../engine/insulinCurve'
 import { checkParams } from '../engine/bounds'
+import { checkDawn } from '../engine/dawn'
+import { sameHabit } from '../engine/basal'
 import { CALIB, calibrate, interference } from '../engine/calibrate'
 import { candidateFits, sourceTests } from '../ui/candidate'
 import { INSULINS } from '../engine/insulins'
@@ -59,15 +61,17 @@ export async function validSource(p: Profile, candidate: Candidate): Promise<boo
 }
 
 /** 在调用方事务内同时保存版本与指针。提交后调用方再一起更新内存。 */
-// icrBreakfast 是必填键：漏传会让类型检查报错，免得新版本悄悄丢掉早餐系数
+// icrBreakfast 和 dawn 是必填键：漏传会让类型检查报错，免得新版本悄悄丢掉它们
 export async function writeVersion(
   p: Omit<Profile, 'currentParamVersionId'>,
-  value: Omit<ParamVersion, 'id' | 'icrBreakfast'> & { icrBreakfast: number | undefined },
+  value: Omit<ParamVersion, 'id' | 'icrBreakfast' | 'dawn'> & Pick<Params, 'icrBreakfast' | 'dawn'>,
 ) {
   const err = checkParams(value.icr, value.isf, value.icrBreakfast)
+    ?? (value.dawn ? checkDawn(value.dawn, value.icrBreakfast) : null)
   if (err) throw new Error(err)
   const repo = useRepository()
-  const params = await repo.addParamVersion(value)
+  // dawn 可能是 store 里的响应式对象，IndexedDB 存不了
+  const params = await repo.addParamVersion({ ...value, dawn: value.dawn && plain(value.dawn) })
   const profile = { ...p, currentParamVersionId: params.id }
   delete profile.candidate
   await repo.saveProfile(profile)
@@ -140,24 +144,32 @@ export const useProfileStore = defineStore('profile', {
       if (input.weightKg !== undefined) profile.weightKg = input.weightKg
       else delete profile.weightKg
       const saved = await repo.transaction(() => writeVersion(profile, {
-        createdAt: now, icr, isf, icrBreakfast: undefined, source, // 重新设置会清掉早餐系数
+        createdAt: now, icr, isf, icrBreakfast: undefined, dawn: undefined, source, // 重新设置会清掉早餐系数和早上会升
       }))
       this.profile = saved.profile
       this.params = saved.params
       this.loaded = true
       await requestPersistentStorage()
     },
-    async updateProfile(patch: Partial<Omit<Profile, 'candidate' | 'currentParamVersionId'>>) {
+    async updateProfile(patch: Partial<Omit<Profile, 'candidate' | 'currentParamVersionId'>>, now: EpochMs = Date.now()) {
       if (!this.profile) throw new Error('尚未完成设置')
       const repo = useRepository()
-      this.profile = await repo.transaction(async () => {
+      const saved = await repo.transaction(async () => {
         const p = await repo.getProfile()
         if (!p || p.currentParamVersionId !== this.params?.id) throw new Error('设置已改变，请重新打开')
         const next: Profile = plain({ ...p, ...patch, id: 'me' as const })
         if (next.candidate && !candidateFits(next, next.candidate)) delete next.candidate
+        // 早上会升是在当时的长效习惯下测的，习惯改了就停用
+        const current = await repo.getParamVersion(p.currentParamVersionId)
+        if (current?.dawn && patch.basalHabit && !sameHabit(patch.basalHabit, current.dawn.basal)) {
+          const { icr, isf, icrBreakfast } = current
+          return writeVersion(next, { createdAt: now, icr, isf, icrBreakfast, dawn: undefined, source: 'manual' })
+        }
         await repo.saveProfile(next)
-        return next
+        return { profile: next, params: undefined }
       })
+      this.profile = saved.profile
+      if (saved.params) this.params = saved.params
     },
     async setParams(params: Params, now: EpochMs, opts?: { restoredFrom?: string }) {
       if (!this.profile) throw new Error('尚未完成设置')
@@ -172,8 +184,13 @@ export const useProfileStore = defineStore('profile', {
           if (!old || old.id === p.currentParamVersionId || old.icr !== icr || old.isf !== isf
               || old.icrBreakfast !== icrBreakfast) throw new Error('原版本已改变，请重新核对')
         }
+        // 早上会升是测出来的：这里只能原样带着或停用，恢复旧版本也不带回
+        const dawn = restoredFrom ? undefined : params.dawn
+        if (dawn && JSON.stringify(dawn) !== JSON.stringify((await repo.getParamVersion(p.currentParamVersionId))?.dawn)) {
+          throw new Error('「早上会升」只能在专项校准里改')
+        }
         return writeVersion(p, {
-          createdAt: now, icr, isf, icrBreakfast, source: 'manual', ...(restoredFrom ? { restoredFrom } : {}),
+          createdAt: now, icr, isf, icrBreakfast, dawn, source: 'manual', ...(restoredFrom ? { restoredFrom } : {}),
         })
       })
       this.profile = saved.profile

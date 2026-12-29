@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { INSULINS } from '../../src/engine/insulins'
-import { withAssumedBasal, basalDeviationEffect, basalReminderDue } from '../../src/engine/basal'
+import { withAssumedBasal, basalDeviationEffect, basalReminderDue, sameHabit } from '../../src/engine/basal'
 import { localDateKey } from '../../src/engine/time'
 
 const at = (d: number, h: number, m = 0) => new Date(2026, 11, 10 + d, h, m).getTime()
@@ -8,6 +8,18 @@ const habit = { insulinId: 'glargineU300', times: ['08:00'], unitsPerDose: 20 } 
 const dose = (t: number) => ({ time: t, insulinId: 'glargineU300' as const, units: 20 })
 
 describe('basal', () => {
+  it('sameHabit：时间不分先后，种类、单位、次数、时间任一不同都不算一样', () => {
+    const a = { insulinId: 'glargineU300' as const, times: ['08:00', '20:00'], unitsPerDose: 7 }
+    expect(sameHabit(a, { ...a, times: ['20:00', '08:00'] })).toBe(true)
+    expect(a.times).toEqual(['08:00', '20:00'])
+    for (const b of [
+      { ...a, unitsPerDose: 8 }, { ...a, insulinId: 'glargineU100' as const },
+      { ...a, times: ['08:00', '21:00'] }, { ...a, times: ['08:00'] }, { ...a, times: ['08:00', '08:00'] },
+    ]) {
+      expect(sameHabit(a, b)).toBe(false)
+      expect(sameHabit(b, a)).toBe(false)
+    }
+  })
   it('assumes every habit time in [now − 72h, now + 8h] when nothing is recorded', () => {
     expect(withAssumedBasal([], habit, at(0, 12)).map(d => d.time)).toEqual([at(-2, 8), at(-1, 8), at(0, 8)])
     // 02:00: today's 08:00 is upcoming (within 8 h) and the window reaches back to day −3 08:00

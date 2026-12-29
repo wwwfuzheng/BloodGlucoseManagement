@@ -1,8 +1,9 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { setRepository, useRepository } from '../../src/data/repo'
 import { useProfileStore } from '../../src/stores/profile'
-import { freshRepo } from '../helpers'
+import { freshRepo, DAWN, DAWN_HABIT } from '../helpers'
+import { scaleDawn } from '../../src/engine/dawn'
 import type { SetupInput } from '../../src/stores/profile'
 
 const input: SetupInput = {
@@ -13,6 +14,7 @@ const input: SetupInput = {
 let store: ReturnType<typeof useProfileStore>
 
 beforeEach(() => {
+  vi.restoreAllMocks()
   setRepository(freshRepo())
   setActivePinia(createPinia())
   store = useProfileStore()
@@ -115,5 +117,92 @@ describe('profile store re-run setup', () => {
     expect((await useRepository().listParamVersions()).length).toBe(2)
     expect(p.currentParamVersionId).toBe(store.params!.id)
     expect(await useRepository().getProfile()).toMatchObject({ setupAt: 1000, stapleFoodIds: ['rice'] })
+  })
+})
+
+describe('早上会升', () => {
+  const NOW = 5000
+  const dawnInput: SetupInput = { ...input, basalHabit: DAWN_HABIT, icr: 12, isf: 2.5 }
+  /** 直接存一个带 DAWN 的版本并 load() */
+  async function withDawn() {
+    await store.completeSetup(dawnInput, 1000)
+    const repo = useRepository()
+    const v = await repo.addParamVersion({ createdAt: 2000, icr: 12, isf: 2.5, dawn: DAWN, source: 'calibrated' })
+    await repo.saveProfile({ ...(await repo.getProfile())!, currentParamVersionId: v.id })
+    await store.load()
+    return { repo, id: v.id }
+  }
+
+  it('设置里改系数时原样带着', async () => {
+    const { repo } = await withDawn()
+    await store.setParams({ icr: 11, isf: 2.5, icrBreakfast: undefined, dawn: store.params!.dawn }, NOW)
+    expect(store.params).toMatchObject({ icr: 11, dawn: DAWN, source: 'manual' })
+    expect((await repo.getParamVersion(store.params!.id))!.dawn).toStrictEqual(DAWN)
+  })
+
+  it('不能在设置里改或加上', async () => {
+    const { repo } = await withDawn()
+    const params = { icr: 11, isf: 2.5, icrBreakfast: undefined }
+    await expect(store.setParams({ ...params, dawn: scaleDawn(DAWN, 1.05) }, NOW)).rejects.toThrow('「早上会升」只能在专项校准里改')
+    await expect(store.setParams({ ...params, icrBreakfast: 9, dawn: DAWN }, NOW)).rejects.toThrow('「早上会升」和早餐碳水系数不能同时用')
+    expect(await repo.listParamVersions()).toHaveLength(2)
+
+    await store.setParams({ ...params, dawn: undefined }, NOW) // 停用总是可以
+    expect(store.params!.dawn).toBeUndefined()
+    await expect(store.setParams({ ...params, dawn: DAWN }, NOW + 1)).rejects.toThrow('「早上会升」只能在专项校准里改')
+    expect(await repo.listParamVersions()).toHaveLength(3)
+  })
+
+  it('恢复旧版本不带回「早上会升」，其他系数照旧恢复', async () => {
+    const { id } = await withDawn()
+    for (const dawn of [DAWN, undefined]) {
+      await store.setParams({ icr: 11, isf: 2.5, icrBreakfast: undefined, dawn: undefined }, NOW)
+      await store.setParams({ icr: 12, isf: 2.5, icrBreakfast: undefined, dawn }, NOW + 1, { restoredFrom: id })
+      expect(store.params).toMatchObject({ icr: 12, isf: 2.5, restoredFrom: id, source: 'manual' })
+      expect(store.params!.dawn).toBeUndefined()
+    }
+  })
+
+  it('重新设置后没有', async () => {
+    await withDawn()
+    await store.completeSetup(dawnInput, NOW)
+    expect(store.params!.dawn).toBeUndefined()
+  })
+
+  it('长效习惯改了就停用，旧的观察候选一起清掉', async () => {
+    const { repo, id } = await withDawn()
+    await repo.saveProfile({ ...(await repo.getProfile())!, candidate: {
+      id: 'c', createdAt: 3000, baseVersionId: id, icr: 11, isf: 2.5, insulinId: 'aspart', contextKey: 'x', testIds: ['t'],
+    } })
+    await store.load()
+    const basalHabit = { ...DAWN_HABIT, unitsPerDose: 8 }
+    await store.updateProfile({ basalHabit }, NOW)
+    expect(store.profile!.basalHabit).toEqual(basalHabit)
+    expect(store.params).toMatchObject({ icr: 12, isf: 2.5, source: 'manual', createdAt: NOW })
+    expect(store.params!.dawn).toBeUndefined()
+    expect(store.params!.id).not.toBe(id)
+    expect(store.profile!.currentParamVersionId).toBe(store.params!.id)
+    expect(store.profile!.candidate).toBeUndefined()
+    const stored = (await repo.getProfile())!
+    expect(stored).toMatchObject({ basalHabit, currentParamVersionId: store.params!.id })
+    expect(stored.candidate).toBeUndefined()
+  })
+
+  it('长效习惯没变、或改别的设置时不动版本', async () => {
+    const { repo, id } = await withDawn()
+    await store.updateProfile({ basalHabit: { ...DAWN_HABIT, times: [...DAWN_HABIT.times] } }, NOW)
+    await store.updateProfile({ maxBolus: 12 }, NOW)
+    expect(store.params).toMatchObject({ id, dawn: DAWN })
+    expect((await repo.getProfile())!.currentParamVersionId).toBe(id)
+    expect(await repo.listParamVersions()).toHaveLength(2)
+  })
+
+  it('新版本存不上时，习惯和版本都不变', async () => {
+    const { repo, id } = await withDawn()
+    vi.spyOn(repo, 'addParamVersion').mockRejectedValueOnce(new Error('disk'))
+    await expect(store.updateProfile({ basalHabit: { ...DAWN_HABIT, unitsPerDose: 8 } }, NOW)).rejects.toThrow('disk')
+    expect(await repo.getProfile()).toMatchObject({ basalHabit: DAWN_HABIT, currentParamVersionId: id })
+    expect(store.profile!.basalHabit).toEqual(DAWN_HABIT)
+    expect(store.params!.id).toBe(id)
   })
 })

@@ -9,7 +9,11 @@ import { useProfileStore } from '../../src/stores/profile'
 import { useRecordsStore } from '../../src/stores/records'
 import { breakfastFrom, readReviews } from '../../src/stores/reviews'
 import type { InsulinId } from '../../src/engine/types'
-import { freshRepo, saveReviewedMeal } from '../helpers'
+import { freshRepo, saveReviewedMeal, DAWN } from '../helpers'
+import { readReviewRows } from '../../src/stores/reviews'
+import { compareCandidate } from '../../src/ui/reviewInsights'
+import { predictedAt } from '../../src/engine/review'
+import { paramsOf } from '../../src/engine/params'
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR
 const NOW = new Date(2026, 0, 5, 12, 0).getTime()
@@ -247,6 +251,50 @@ describe('calibrate store', () => {
     expect(t.paramVersionId).toBe(original.id)
     expect(t.context?.contextKey).toEqual(c.contextKey)
     expect(profile.params!.id).toBe(original.id)
+  })
+
+  async function withDawnCandidate() {
+    const s = await withProposal()
+    const v = await s.repo.addParamVersion({ createdAt: NOW - 10 * DAY, icr: 12.5, isf: 2.5, dawn: DAWN, source: 'calibrated' })
+    await s.repo.saveProfile({ ...(await s.repo.getProfile())!, currentParamVersionId: v.id })
+    await s.profile.load()
+    await s.calib.load(NOW)
+    await s.calib.observe(NOW)
+    return { ...s, candidate: (await s.repo.getProfile())!.candidate! }
+  }
+
+  it('候选对照沿用当时的「早上会升」', async () => {
+    const { repo, candidate: c } = await withDawnCandidate()
+    const trial = useTrialStore()
+    const later = NOW + 20 * DAY - 4 * HOUR // 08:00
+    trial.resetForm(later)
+    trial.form = { ...trial.form, bg: 8, units: 4, carbs: 45 }
+    const params = { icr: c.icr, isf: c.isf, icrBreakfast: undefined, dawn: DAWN }
+    const comparison = runTrial(trial.effectiveForm, { ...trial.context!, params })
+    const without = runTrial(trial.effectiveForm, { ...trial.context!, params: { ...params, dawn: undefined } })
+    if (comparison.status !== 'ok' || without.status !== 'ok') throw new Error('expected ok')
+    const t = (await repo.getTrial((await trial.confirm(later))!))!
+    expect(t.shadow!.prediction).toEqual(comparison.prediction.points)
+    expect(t.shadow!.prediction).not.toEqual(without.prediction.points)
+  })
+
+  it('启用候选系数时保留现在的「早上会升」', async () => {
+    const { calib, profile, repo, candidate: c } = await withDawnCandidate()
+    const trial = useTrialStore()
+    for (let i = 1; i <= 3; i++) {
+      const at = NOW + i * DAY
+      trial.resetForm(at)
+      trial.form = { ...trial.form, bg: 13, units: 2 }
+      const t = (await repo.getTrial((await trial.confirm(at))!))!
+      const time = t.review!.dueAt, value = predictedAt(t.shadow!.prediction, time), bgId = 'review' + i
+      await repo.saveBg({ time, value, id: bgId, source: 'review' })
+      await repo.saveTrial({ ...t, review: { ...t.review!, actualBg: value, measuredAt: time, filledAt: time, bgId } })
+    }
+    const now = NOW + 5 * DAY
+    const report = compareCandidate(await readReviewRows(now), c, paramsOf(profile.params!))
+    await calib.adopt(c, true, report, now)
+    expect(profile.params).toMatchObject({ isf: c.isf, dawn: DAWN, source: 'calibrated', candidateId: c.id })
+    expect((await repo.getParamVersion(profile.params!.id))!.dawn).toStrictEqual(DAWN)
   })
 
   it('候选对照沿用当时的早餐系数', async () => {

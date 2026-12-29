@@ -36,6 +36,12 @@ export function withAssumedBasal(
   return [...recorded, ...assumed].sort((a, b) => a.time - b.time)
 }
 
+/** 长效习惯一样：种类、单位、次数和时间都一样，时间不分先后 */
+export function sameHabit(a: BasalHabit, b: BasalHabit): boolean {
+  const times = (h: BasalHabit) => [...h.times].sort().join()
+  return a.insulinId === b.insulinId && a.unitsPerDose === b.unitsPerDose && times(a) === times(b)
+}
+
 /** [from, to] 内长效相对稳态的血糖偏差（mmol/L）：实际衰减 − 稳态补给 */
 export function basalDeviationEffect(
   doses: DoseEvent[], habit: BasalHabit, catalog: InsulinCatalog,

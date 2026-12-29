@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { freshRepo, dose, emptyData } from '../helpers'
+import { freshRepo, dose, emptyData, DAWN, DAWN_HABIT } from '../helpers'
 import { DexieRepository, useRepository, setRepository } from '../../src/data/repo'
 import { AppDB } from '../../src/data/db'
 import { DEFAULT_TARGETS } from '../../src/engine/params'
@@ -37,7 +37,7 @@ describe('DexieRepository', () => {
   })
   it('getMeta defaults and persists', async () => {
     const repo = freshRepo()
-    expect(await repo.getMeta()).toEqual({ key: 'meta', schemaVersion: 5 })
+    expect(await repo.getMeta()).toEqual({ key: 'meta', schemaVersion: 6 })
     await repo.saveMeta({ key: 'meta', schemaVersion: 1, lastBackupAt: 7 })
     expect((await repo.getMeta()).lastBackupAt).toBe(7)
   })
@@ -481,5 +481,54 @@ describe('newId fallback', () => {
       await repo.importAll(emptyData, 'replace')
       expect(await repo.listCgm(0, Infinity)).toEqual([{ time: 60000, value: 5 }])
     })
+  })
+})
+
+describe('系数版本里的「早上会升」', () => {
+  const version = { id: 'v', createdAt: 1, icr: 12, isf: 2.5, source: 'calibrated' as const }
+  const data = (row: object) => ({ ...emptyData, paramVersions: [row] }) as BackupData
+
+  it('导出再导入不变；没有 dawn 的旧备份照常导入', async () => {
+    const a = freshRepo(), b = freshRepo()
+    await a.importAll(data({ ...version, dawn: DAWN }), 'replace')
+    const file = await a.exportAll()
+    await b.importAll(JSON.parse(JSON.stringify(file)), 'replace')
+    expect(await b.listParamVersions()).toStrictEqual([{ ...version, dawn: DAWN }])
+    await b.importAll(data(version), 'replace')
+    expect(await b.listParamVersions()).toStrictEqual([version])
+  })
+
+  it('不合格的整个拒绝，什么都不导入', async () => {
+    const points = DAWN.points
+    const withPoints = (p: unknown) => ({ ...version, dawn: { ...DAWN, points: p } })
+    const bad: [string, object][] = [
+      ['null', { ...version, dawn: null }],
+      ['字符串', { ...version, dawn: 'x' }],
+      ['数组', { ...version, dawn: [] }],
+      ['没有 points', { ...version, dawn: { basal: DAWN_HABIT } }],
+      ['points 不是数组', withPoints({})],
+      ['point 是 null', withPoints([null, points[4]])],
+      ['point 缺 left', withPoints([{ min: 480 }, points[4]])],
+      ['left 是字符串', withPoints([{ min: 480, left: '3' }, points[4]])],
+      ['min 不是有限数', withPoints([{ min: NaN, left: 3 }, points[4]])],
+      ['只有一个时刻', withPoints([points[4]])],
+      ['时刻没从早到晚', withPoints([points[1], points[0], points[4]])],
+      ['时刻超出一天', withPoints([points[0], { min: 1440, left: 0 }])],
+      ['数值变大', withPoints([{ min: 480, left: 1 }, { min: 540, left: 2 }, points[4]])],
+      ['最后不是 0', withPoints([points[0], points[1]])],
+      ['超过 4', withPoints([{ min: 480, left: 4.1 }, points[4]])],
+      ['没有 basal', { ...version, dawn: { points } }],
+      ['basal 缺单位', { ...version, dawn: { points, basal: { insulinId: 'glargineU300', times: ['08:00'] } } }],
+      ['basal 时间不对', { ...version, dawn: { points, basal: { ...DAWN_HABIT, times: ['25:00'] } } }],
+      ['basal 胰岛素不认识', { ...version, dawn: { points, basal: { ...DAWN_HABIT, insulinId: 'x' } } }],
+      ['同时有早餐系数', { ...version, icrBreakfast: 9, dawn: DAWN }],
+    ]
+    for (const [name, row] of bad) {
+      const repo = freshRepo()
+      await repo.saveDose(dose('keep'))
+      await expect(repo.importAll(data(row), 'replace'), name).rejects.toThrow('备份数据无效：paramVersions[0]')
+      expect(await repo.listParamVersions()).toEqual([])
+      expect((await repo.listDoses(0, Infinity)).map(d => d.id)).toEqual(['keep'])
+    }
   })
 })
