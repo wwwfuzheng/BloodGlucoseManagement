@@ -1,0 +1,326 @@
+import { describe, it, expect } from 'vitest'
+import { checkDawn, dawnLeft, scaleDawn } from '../../src/engine/dawn'
+import {
+  DAWN_TEST, dawnLess, dawnState, dawnVerdict, mergeDawn, riseWindow, type DawnChange, type DawnFacts,
+} from '../../src/engine/dawnTest'
+import type { CalibTest } from '../../src/engine/calibrate'
+import type { BasalHabit, DawnPoint, DawnRise, EpochMs } from '../../src/engine/types'
+import { DAWN, DAWN_HABIT } from '../helpers'
+
+/** 12 月几号的几点；超过 31 就是 1 月 */
+const at = (day: number, h: number, m = 0, s = 0): EpochMs => new Date(2026, 11, day, h, m, s).getTime()
+const HOUR = 3_600_000
+const NOW = at(30, 14)
+
+/** 一次做完的早上测试，读数写成 [起点, …4 个] */
+function morning(startedAt: EpochMs, [startBg, ...readings]: number[], over: Partial<CalibTest> = {}): CalibTest {
+  return {
+    kind: 'dawn', insulinId: 'aspart', startedAt, dueAt: startedAt + 4 * HOUR, finishedAt: startedAt + 4 * HOUR,
+    startBg: startBg!, readings, basal: DAWN_HABIT, status: 'done', ...over,
+  }
+}
+/** 中途偏低停了的 */
+const lowMorning = (startedAt: EpochMs, over: Partial<CalibTest> = {}) =>
+  morning(startedAt, [6], { readings: undefined, status: 'void', voidReason: 'low', ...over })
+/** '485:3.0 540:2.7' → 各个时刻 */
+const pts = (text: string): DawnPoint[] => text.split(' ').map(x => {
+  const [min, left] = x.split(':').map(Number)
+  return { min: min!, left: left! }
+})
+
+const RISE = [6.1, 6.7, 7.1, 9.4, 9.8]
+const STEADY = [6, 6.5, 6.2, 5.5, 6.9]
+const FALLING = [8, 6.8, 8, 9, 10]
+const UNCLEAR = [6, 7.5, 8, 7, 6.5]
+const A = morning(at(27, 8), RISE)
+const B = morning(at(29, 8, 5), [5.9, 6.3, 7.2, 8.8, 9.0])
+const C = morning(at(30, 8), [6, 6.4, 6.9, 7.6, 8])
+const AB_POINTS = pts('485:3.0 540:2.7 545:2.6 600:1.8 605:1.7 660:0.3 665:0.1 720:0')
+const AB: DawnRise = { points: AB_POINTS, basal: DAWN_HABIT }
+const OTHER: BasalHabit = { ...DAWN_HABIT, unitsPerDose: 8 }
+
+const merge = (tests: CalibTest[], over: Partial<Parameters<typeof mergeDawn>[1]> = {}) =>
+  mergeDawn(tests, { now: NOW, habit: DAWN_HABIT, ...over })
+/** 8:00 开始的一次，只看它自己 */
+const alone = (values: number[]) => merge([morning(at(27, 8), values)], { needed: 1 })
+
+describe('dawnVerdict', () => {
+  it('限制值', () => {
+    expect(DAWN_TEST).toEqual({ steady: 1.1, needed: 2, used: 3, keepDays: 14, minWindowMin: 180, same: 0.1 })
+  })
+  it.each([
+    ['都在 ±1.1 以内', STEADY, 'steady'],
+    ['最后高了超过 1.1', RISE, 'rise'],
+    ['最后恰好高 1.1', [6.1, 6.1, 6.1, 6.1, 7.2], 'steady'],
+    ['中间恰好低 1.1', [7.2, 6.1, 7, 7, 7], 'steady'],
+    ['中间恰好低 1.1、最后升了', [7.2, 6.1, 7, 8, 9], 'rise'],
+    ['降过，最后又升了，按在降', FALLING, 'falling'],
+    ['最后才降', [8, 8, 8, 8, 6.8], 'falling'],
+    ['中间升过又降，按在降', [6, 7.5, 7, 6, 4.8], 'falling'],
+    ['中间升过又回来', UNCLEAR, 'unclear'],
+    ['中间升过，最后恰好高 1.1', [6.1, 8, 8, 8, 7.2], 'unclear'],
+    ['读数不全，看不准', [6, 7, 8, 9], 'unclear'],
+    ['读数不是数，看不准', [6, 7, NaN, 8, 9], 'unclear'],
+  ])('%s', (_, [startBg, ...readings], verdict) => {
+    expect(dawnVerdict({ startBg: startBg!, readings })).toBe(verdict)
+  })
+  it('没有读数的不算稳，也不算升', () => { expect(dawnVerdict({ startBg: 6 })).toBe('unclear') })
+})
+
+describe('mergeDawn', () => {
+  it('两次合起来，每个时刻取升得少的，算到都测到的时间为止', () => {
+    expect(merge([A, B])).toEqual({
+      status: 'ok', count: 2, points: AB_POINTS, capped: false, unclear: false, otherHabit: 0,
+    })
+    expect(checkDawn(AB)).toBeNull()
+  })
+  it('先后顺序和开始时的秒数不影响结果', () => {
+    expect(merge([{ ...B, startedAt: at(29, 8, 5, 37) }, A]).points).toEqual(AB_POINTS)
+  })
+  it('只有一次：默认还要再测，needed 1 时直接算', () => {
+    expect(merge([A])).toEqual({ status: 'more', count: 1, capped: false, unclear: false, otherHabit: 0 })
+    expect(merge([A], { needed: 1 })).toMatchObject({ status: 'ok', points: pts('480:3.7 540:3.1 600:2.7 660:0.4 720:0') })
+  })
+  it('没有测试', () => {
+    expect(merge([])).toEqual({ status: 'none', count: 0, capped: false, unclear: false, otherHabit: 0 })
+  })
+  it('最多按 4.0 算', () => {
+    expect(alone([6, 7, 8.5, 10, 11.2])).toMatchObject({ status: 'ok', capped: true, points: pts('480:4 540:4 600:2.7 660:1.2 720:0') })
+    expect(alone([6, 7, 8, 9, 10])).toMatchObject({ capped: false, points: pts('480:4 540:3 600:2 660:1 720:0') })
+  })
+  it('几次里有一次超过 4.0 就说明，哪怕取小以后没有超过', () => {
+    expect(merge([A, morning(at(29, 8), [6, 7, 8.5, 10, 11.2])])).toMatchObject({ status: 'ok', capped: true })
+  })
+  it('只会越来越少，也不会小于 0', () => {
+    expect(alone([6, 5.5, 7, 8, 9]).points).toEqual(pts('480:3 540:3 600:2 660:1 720:0'))
+    expect(alone([6, 8, 10, 9, 8]).points).toEqual(pts('480:2 540:0 600:0 660:0 720:0'))
+  })
+  it('都测到的时间正好 3 小时可以，少一点就不行', () => {
+    const late = (m: number) => morning(at(29, 9, m), [6, 6.5, 7, 7.5, 8])
+    expect(merge([A, late(0)])).toMatchObject({ status: 'ok', points: pts('540:1.5 600:1 660:0.4 720:0') })
+    const short = merge([A, late(5)])
+    expect(short.status).toBe('short')
+    expect(short.points).toBeUndefined()
+  })
+  it('两次都升，合起来不到 1.1', () => {
+    const m = merge([
+      morning(at(27, 8), [6, 7, 7.1, 7.1, 7.15]), morning(at(29, 8, 5), [6, 6.1, 6.2, 6.3, 7.2]),
+    ])
+    expect(m).toMatchObject({ status: 'small', count: 2 })
+    expect(m.points![0]).toEqual({ min: 485, left: 1 })
+  })
+  it('稳、不是每天都升、在降', () => {
+    const steady = morning(at(29, 8), STEADY)
+    expect(merge([morning(at(28, 8), STEADY), steady])).toMatchObject({ status: 'steady', unclear: false })
+    expect(merge([A, steady])).toMatchObject({ status: 'notDaily', unclear: false })
+    expect(merge([A, morning(at(29, 8), UNCLEAR)])).toMatchObject({ status: 'notDaily', unclear: true })
+    expect(merge([morning(at(28, 8), FALLING), B, C])).toMatchObject({ status: 'falling', count: 3 })
+    expect(merge([morning(at(28, 8), FALLING)])).toMatchObject({ status: 'falling', count: 1 })
+  })
+  it('不算进去的：太早的、长效习惯不同的、没做完的、不是早上测试的', () => {
+    const others = [
+      morning(at(15, 8), FALLING),
+      morning(at(28, 8), FALLING, { basal: OTHER }), morning(at(26, 8), FALLING, { basal: undefined }),
+      morning(at(28, 8), FALLING, { status: 'running' }), lowMorning(at(28, 8)),
+      morning(at(28, 8), FALLING, { kind: 'basal' }),
+      morning(at(15, 8), RISE, { basal: OTHER }),
+    ]
+    expect(merge([A, B, ...others])).toMatchObject({ status: 'ok', count: 2, points: AB_POINTS, otherHabit: 2 })
+  })
+  it('正好 14 天前的还算', () => {
+    expect(merge([A], { now: at(41, 8) }).count).toBe(1)
+    expect(merge([A], { now: at(41, 8, 1) }).count).toBe(0)
+  })
+  it('只算 after 之后开始的', () => {
+    expect(merge([A, B], { after: at(28, 8) }).count).toBe(1)
+    expect(merge([A, B], { after: A.startedAt }).count).toBe(1)
+    expect(merge([A, B], { after: A.startedAt - 1 }).count).toBe(2)
+  })
+  it('有 4 次时只用最近 3 次', () => {
+    expect(merge([morning(at(26, 8), FALLING), A, B, C])).toMatchObject({ status: 'ok', count: 3 })
+  })
+})
+
+describe('riseWindow', () => {
+  it('会升的几次合起来，从最早开始到最晚结束', () => {
+    expect(riseWindow([A, B], NOW)).toEqual({ from: 480, to: 725 })
+  })
+  it('没测出会升、也没启用', () => {
+    expect(riseWindow([], NOW)).toBeUndefined()
+    expect(riseWindow([morning(at(29, 8), STEADY), lowMorning(at(28, 8)), morning(at(15, 8), RISE)], NOW)).toBeUndefined()
+  })
+  it('启用了的也算进去', () => {
+    expect(riseWindow([], NOW, DAWN)).toEqual({ from: 480, to: 720 })
+    expect(riseWindow([morning(at(29, 9), RISE)], NOW, DAWN)).toEqual({ from: 480, to: 780 })
+  })
+  it('长效习惯改过的测试也算：早上会升这件事还在', () => {
+    expect(riseWindow([{ ...A, basal: OTHER }], NOW)).toEqual({ from: 480, to: 720 })
+  })
+})
+
+const facts = (tests: CalibTest[], over: Partial<Parameters<typeof dawnState>[0]> = {}): Parameters<typeof dawnState>[0] =>
+  ({ tests, now: NOW, habit: DAWN_HABIT, current: undefined, afternoon: 'pass', recentLow: false, ...over })
+
+describe('dawnState：没启用', () => {
+  it('条件都满足就可以启用', () => {
+    expect(dawnState(facts([A, B]))).toEqual({
+      merge: merge([A, B]), larger: false, needs: [], change: { kind: 'enable', dawn: AB },
+    })
+  })
+  it.each([
+    ['下午没测过', { afternoon: 'none' }, ['afternoon']],
+    ['下午没通过', { afternoon: 'fail' }, ['afternoonFail']],
+    ['有过低血糖', { recentLow: true }, ['recentLow']],
+    ['几样都差', { afternoon: 'none', recentLow: true }, ['afternoon', 'recentLow']],
+  ] as const)('%s', (_, over, needs) => {
+    const s = dawnState(facts([A, B], over))
+    expect(s.needs).toEqual(needs)
+    expect(s.change).toBeUndefined()
+  })
+  it('早上测试偏低停过，14 天内都不能启用，换过长效习惯也算', () => {
+    for (const low of [lowMorning(at(28, 8)), lowMorning(at(20, 8), { basal: OTHER })]) {
+      const s = dawnState(facts([low, A, B]))
+      expect(s.needs).toEqual(['recentLow'])
+      expect(s.change).toBeUndefined()
+    }
+    expect(dawnState(facts([lowMorning(at(16, 8)), A, B])).needs).toEqual([])
+  })
+  it('合起来还不行的，没有启用', () => {
+    for (const tests of [[], [A], [A, morning(at(29, 8), STEADY)], [A, morning(at(29, 8), FALLING)]]) {
+      const s = dawnState(facts(tests))
+      expect(s.change).toBeUndefined()
+      expect(s.needs).toEqual([])
+    }
+  })
+  it('早餐打多过：之前的测试不能用', () => {
+    const s = dawnState(facts([A, B], { tooMuchAt: at(28, 8) }))
+    expect(s.needs).toEqual(['tooMuch'])
+    expect(s.merge.count).toBe(1)
+    expect(s.change).toBeUndefined()
+    expect(dawnState(facts([A, B], { tooMuchAt: at(29, 9) }))).toMatchObject({ needs: ['tooMuch'], merge: { status: 'none' } })
+  })
+  it('打多以后又测了两次，只用后两次', () => {
+    const s = dawnState(facts([A, B, C], { tooMuchAt: at(28, 8) }))
+    expect(s.needs).toEqual([])
+    expect(s.change).toEqual({ kind: 'enable', dawn: { points: merge([B, C]).points, basal: DAWN_HABIT } })
+  })
+  it('打多过，但没有因此少算测试：不写 tooMuch', () => {
+    expect(dawnState(facts([B], { tooMuchAt: at(28, 8) })).needs).toEqual([])
+    expect(dawnState(facts([{ ...A, basal: OTHER }], { tooMuchAt: at(28, 8) })).needs).toEqual([])
+  })
+})
+
+describe('dawnState：已启用', () => {
+  const on = (tests: CalibTest[], over: Partial<Parameters<typeof dawnState>[0]> = {}) =>
+    dawnState(facts(tests, { current: AB, ...over }))
+  /** 改小以后的第一个时刻 */
+  const firstPoint = (change?: DawnChange) => (change?.kind === 'reduce' ? change.dawn.points[0] : undefined)
+
+  it('还是那两次，不用改', () => {
+    expect(on([A, B])).toEqual({ merge: merge([A, B]), larger: false, needs: [], change: undefined })
+  })
+  it('又测了一次升得少：改小', () => {
+    expect(on([A, B, C]).change).toEqual({
+      kind: 'reduce', dawn: { points: pts('485:1.9 540:1.6 545:1.5 600:1.1 605:1 660:0.3 665:0.1 720:0'), basal: DAWN_HABIT },
+    })
+  })
+  it('改小只要一次新的测试', () => {
+    const change = on([A, B, morning(at(42, 8), [6, 6.4, 6.9, 7.6, 8])], { now: at(43, 12) }).change
+    expect(firstPoint(change)).toEqual({ min: 480, left: 2 })
+  })
+  it('旧测试过期了，只是少了一次，不算变大', () => {
+    const s = on([A, B], { now: at(41, 12) })
+    expect(s.merge).toMatchObject({ status: 'more', count: 1 })
+    expect(s.change).toBeUndefined()
+    expect(s.larger).toBe(false)
+    expect(on([], { now: at(50, 12) }).change).toBeUndefined()
+  })
+  it('只差 0.1 不算，差 0.2 才算', () => {
+    const less = (d: number): DawnRise => ({ ...AB, points: AB.points.map(p => ({ min: p.min, left: Math.max(0, p.left - d) })) })
+    const more = (d: number): DawnRise => ({ ...AB, points: AB.points.map(p => ({ min: p.min, left: p.left && p.left + d })) })
+    expect(on([A, B], { current: more(0.1) }).change).toBeUndefined()
+    expect(on([A, B], { current: more(0.2) }).change).toEqual({ kind: 'reduce', dawn: AB })
+    expect(on([A, B], { current: less(0.1) })).toMatchObject({ larger: false, change: undefined })
+    expect(on([A, B], { current: less(0.2) })).toMatchObject({ larger: true, change: { kind: 'raise', dawn: AB } })
+  })
+  it.each([
+    ['steady', morning(at(30, 8), STEADY)],
+    ['falling', morning(at(30, 8), FALLING)],
+    ['unclear', morning(at(30, 8), UNCLEAR)],
+    ['low', lowMorning(at(30, 8))],
+  ])('最近一次早上的结果是 %s：停用', (reason, test) => {
+    expect(on([A, B, test]).change).toEqual({ kind: 'stop', reason })
+  })
+  it('近 3 次里有在降的先说在降；都不是时看最近的一次', () => {
+    expect(on([morning(at(28, 8), FALLING), B, morning(at(30, 8), STEADY)]).change).toEqual({ kind: 'stop', reason: 'falling' })
+    expect(on([morning(at(28, 8), STEADY), morning(at(29, 8), UNCLEAR), C]).change).toEqual({ kind: 'stop', reason: 'unclear' })
+  })
+  it('在降的已经是第 4 近的一次：不再管它', () => {
+    expect(on([morning(at(26, 8), FALLING), A, B, C]).change?.kind).toBe('reduce')
+  })
+  it('偏低停过以后又做完了一次：不再按偏低停用', () => {
+    expect(on([lowMorning(at(28, 8)), A, B])).toMatchObject({ needs: ['recentLow'], change: undefined })
+  })
+  it('偏低停了的那次是另一种长效习惯、或者过了 14 天：不停用', () => {
+    expect(on([A, B, lowMorning(at(30, 8), { basal: OTHER })]).change).toBeUndefined()
+    expect(on([lowMorning(at(15, 8))]).change).toBeUndefined()
+  })
+  it('取消的、有干扰的不算偏低', () => {
+    expect(on([A, B, lowMorning(at(30, 8), { voidReason: 'interfered' })])).toMatchObject({ needs: [], change: undefined })
+  })
+  it('下午没通过：停用，先于别的原因', () => {
+    expect(on([A, B, lowMorning(at(30, 8))], { afternoon: 'fail' }).change).toEqual({ kind: 'stop', reason: 'afternoon' })
+  })
+  it('合起来刚到 1.1 就改小，不到 1.1 就停用', () => {
+    expect(firstPoint(on([A, B, morning(at(30, 8), [6, 6.3, 6.6, 6.9, 7.15])]).change)).toEqual({ min: 485, left: 1.1 })
+    expect(on([A, B, morning(at(30, 8), [6, 7, 7.1, 7.1, 7.15])]).change).toEqual({ kind: 'stop', reason: 'small' })
+  })
+  it('打多以前的测试也能用来改小', () => {
+    expect(on([A, B, C], { tooMuchAt: at(31, 8) }).change).toMatchObject({ kind: 'reduce' })
+  })
+  it('测出来更多：条件都满足才能改大', () => {
+    const current = scaleDawn(AB, 0.6)
+    expect(on([A, B], { current })).toMatchObject({ larger: true, needs: [], change: { kind: 'raise', dawn: AB } })
+    const blocked = on([A, B], { current, afternoon: 'none' })
+    expect(blocked).toMatchObject({ larger: true, needs: ['afternoon'] })
+    expect(blocked.change).toBeUndefined()
+    // 只测了一次、或者打多以前的，都不能改大
+    expect(on([B], { current })).toMatchObject({ larger: false, change: undefined })
+    expect(on([A, B], { current, tooMuchAt: at(28, 8) })).toMatchObject({ needs: ['tooMuch'], change: undefined })
+  })
+  it('升得一样、但开始得晚：几次都测到的时间短了，跟着改小', () => {
+    const late = morning(at(30, 9), [6.7, 7.1, 9.4, 9.8, 9.8])
+    expect(on([A, B, late]).change).toEqual({
+      kind: 'reduce', dawn: { points: AB_POINTS.filter(p => p.min >= 540), basal: DAWN_HABIT },
+    })
+  })
+  it('新旧都有的时间不到 3 小时，不比', () => {
+    const early: DawnRise = { ...DAWN, points: pts('300:3.7 360:3.1 420:2.7 480:0.4 540:0') }
+    expect(dawnLess({ ...facts([B, C]), current: early })).toBeUndefined()
+  })
+})
+
+describe('dawnLess', () => {
+  it('没启用时没有结果', () => {
+    expect(dawnLess(facts([morning(at(29, 8), FALLING)], { afternoon: 'fail' }))).toBeUndefined()
+  })
+  it('任何改小：数据合格，而且没有一分钟比现在用的多', () => {
+    const shapes = [RISE, [6, 6.4, 6.9, 7.6, 8], [6, 8, 10, 9, 8], [6, 5.5, 7, 8, 9], [6, 6, 6, 6.2, 9], [6, 7, 8.5, 10, 11.2]]
+    const starts: [number, number][] = [[5, 0], [6, 13], [7, 59], [8, 0], [8, 5], [9, 0], [9, 59]]
+    const mornings = (day: number) => starts.flatMap(([h, m]) => shapes.map(v => morning(at(day, h, m), v)))
+    const reduced: DawnChange[] = []
+    for (const old of mornings(27)) {
+      const points = merge([old], { needed: 1 }).points!
+      for (const test of mornings(29)) {
+        const a: DawnFacts = { ...facts([test]), current: { points, basal: DAWN_HABIT } }
+        const change = dawnLess(a)
+        if (change?.kind !== 'reduce') continue
+        reduced.push(change)
+        const over = Array.from({ length: 1440 }, (_, min) => dawnLeft(change.dawn.points, min) - dawnLeft(points, min))
+        expect(Math.max(...over)).toBeLessThan(1e-9)
+        expect(checkDawn(change.dawn)).toBeNull()
+      }
+    }
+    expect(reduced.length).toBeGreaterThan(100)
+  })
+})

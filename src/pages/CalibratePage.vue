@@ -70,7 +70,7 @@ const steps = computed(() => {
       }),
       effort: kind === 'basal' ? `${hours(kind)} 小时，测 1 次` : `每次 ${hours(kind)} 小时，测 ${CALIB.needed} 次`,
       canStart: !profile.profile?.candidate && !calib.running && !locked && !status.done && open.value !== kind,
-      unusable: kind === 'basal' ? 0 : r.unusable[kind],
+      unusable: kind === 'meal' || kind === 'correction' ? r.unusable[kind] : 0,
     }
   })
 })

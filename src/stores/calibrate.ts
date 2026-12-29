@@ -140,7 +140,7 @@ export const useCalibrateStore = defineStore('calibrate', {
         const reading: BgReading = { id: newId(), time: Math.min(i.bgAt, now), value: i.bg, trend: i.trend, source: 'manual' }
         test.bgId = reading.id
         let dose: DoseRecord | undefined, meal: MealRecord | undefined
-        if (i.kind !== 'basal') {
+        if (i.kind === 'meal' || i.kind === 'correction') {
           if (i.kind === 'meal') {
             const carbs = i.carbs ?? NaN
             if (!(carbs >= CALIB.carbsMin && carbs <= CALIB.carbsMax)) throw new Error(`碳水应在 ${CALIB.carbsMin}–${CALIB.carbsMax} 克之间`)

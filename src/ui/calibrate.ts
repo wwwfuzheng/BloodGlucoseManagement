@@ -9,10 +9,13 @@ import type { CalibCause } from '../stores/calibrate'
 const MIN = 60_000
 const LOW_NOW = '当前低血糖：先吃 15 克快糖，15 分钟后复测'
 
-export const KIND_NAME: Record<CalibKind, string> = { basal: '看长效稳不稳', meal: '测碳水系数', correction: '测敏感系数' }
+export const KIND_NAME: Record<CalibKind, string> = {
+  basal: '看长效稳不稳', dawn: '看早上会升多少', meal: '测碳水系数', correction: '测敏感系数',
+}
 /** 为什么要测这一步 */
 export const KIND_PURPOSE: Record<CalibKind, string> = {
   basal: '不吃东西也不打短效时，血糖应该基本不动。先确认这一点，后面两步才测得准。',
+  dawn: '早上不吃不打，血糖自己也可能升。测出升多少，早餐的剂量就能把这部分算进去。',
   meal: '吃一顿碳水克数准确的饭，看血糖最后回到哪里，算出 1 单位短效能抵多少克碳水。',
   correction: '血糖自己偏高时只打一针、不吃东西，看降了多少，算出 1 单位短效能让血糖降多少。',
 }

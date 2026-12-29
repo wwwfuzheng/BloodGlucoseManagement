@@ -49,7 +49,7 @@ watch(() => props.now, now => {
 })
 
 const options = computed<number[] | undefined>(() => {
-  if (props.kind === 'basal' || !bgOk.value || (props.kind === 'meal' && !carbsOk.value)) return undefined
+  if ((props.kind !== 'meal' && props.kind !== 'correction') || !bgOk.value || (props.kind === 'meal' && !carbsOk.value)) return undefined
   return calib.options(props.kind, bg.value!, carbs.value, props.now)
 })
 // 血糖或克数改了，之前选的剂量可能已经不安全
@@ -104,7 +104,7 @@ async function go() {
       </label>
       <p v-if="kind === 'meal' && carbs !== undefined && !carbsOk" class="why">碳水应在 {{ CALIB.carbsMin }}–{{ CALIB.carbsMax }} 克之间</p>
 
-      <template v-if="kind !== 'basal' && options">
+      <template v-if="(kind === 'meal' || kind === 'correction') && options">
         <p v-if="options.length === 0" class="why">{{ noUnitsText(kind, profile.targets.safeLow) }}</p>
         <div v-else class="pick">
           <div class="pick-label">选打几个单位（按偏保守的估计，这几档预计不低于 {{ profile.targets.safeLow.toFixed(1) }}，仍要每小时看血糖）</div>

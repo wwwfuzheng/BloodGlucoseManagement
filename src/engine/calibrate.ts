@@ -1,5 +1,5 @@
 import type {
-  CurveModel, DoseEvent, EpochMs, ExerciseEvent, InsulinCatalog, InsulinId, MealEvent, Params, Targets, Trend,
+  BasalHabit, CurveModel, DoseEvent, EpochMs, ExerciseEvent, InsulinCatalog, InsulinId, MealEvent, Params, Targets, Trend,
 } from './types'
 import { BOUNDS } from './bounds'
 import { durationMin } from './insulinCurve'
@@ -9,9 +9,9 @@ import { predict, type PredictInput } from './predict'
 
 /**
  * 专项校准：分开测，一次只测一个数（docs/superpowers/specs/2026-12-22-quick-calibration-design.md）。
- * 查长效（不吃不打）→ 定量餐（碳水系数）→ 单独纠正（敏感系数）。
+ * 查长效（不吃不打）→ 早上会升多少（不吃不打，见 dawnTest.ts）→ 定量餐（碳水系数）→ 单独纠正（敏感系数）。
  */
-export type CalibKind = 'basal' | 'meal' | 'correction'
+export type CalibKind = 'basal' | 'dawn' | 'meal' | 'correction'
 export type CalibVoidReason = 'low' | 'interfered' | 'cancelled'
 export interface CalibTest {
   kind: CalibKind; insulinId: InsulinId; startedAt: EpochMs; dueAt: EpochMs; startBg: number
@@ -21,6 +21,10 @@ export interface CalibTest {
   endBg?: number
   /** 查长效：期间最低、最高 */
   minBg?: number; maxBg?: number
+  /** 早上：满 1、2、3、4 小时的血糖 */
+  readings?: number[]
+  /** 查长效、早上：测的时候的长效习惯 */
+  basal?: BasalHabit
 }
 
 const MIN = 60_000

@@ -1,0 +1,176 @@
+import type { BasalHabit, DawnPoint, DawnRise, EpochMs } from './types'
+import type { CalibTest } from './calibrate'
+import { sameHabit } from './basal'
+import { DAWN_RULES, dawnLeft, floor1, minuteOfDay } from './dawn'
+
+/**
+ * 早上不吃不打的测试：每次的结果、几次合起来还会升多少、该启用还是该改小
+ * （docs/superpowers/specs/2026-12-27-dawn-rise-design.md 第 3、4 节）。
+ * steady：离开始时不超过这么多算稳。same：和现在用的相差不超过这么多算一样，免得被取整影响。
+ */
+export const DAWN_TEST = { steady: 1.1, needed: 2, used: 3, keepDays: 14, minWindowMin: 180, same: 0.1 } as const
+
+const DAY = 86_400_000
+const EPS = 1e-9
+/** 一次测 4 小时，每小时一个读数 */
+const HOURS = 4
+
+export type DawnVerdict = 'rise' | 'steady' | 'falling' | 'unclear'
+
+/** 一次测试的结果。降过就算在降，先于别的；读数不全的按看不准 */
+export function dawnVerdict(t: Pick<CalibTest, 'startBg' | 'readings'>): DawnVerdict {
+  const diffs = (t.readings ?? []).map(r => r - t.startBg)
+  const above = (d: number) => d > DAWN_TEST.steady + EPS
+  if (diffs.some(d => above(-d))) return 'falling'
+  if (diffs.length !== HOURS || !diffs.every(Number.isFinite)) return 'unclear'
+  if (above(diffs[HOURS - 1]!)) return 'rise'
+  return diffs.some(above) ? 'unclear' : 'steady'
+}
+
+/** 近 14 天的早上测试，按开始时间升序 */
+const recentDawn = (tests: CalibTest[], now: EpochMs): CalibTest[] => tests
+  .filter(t => t.kind === 'dawn' && t.startedAt >= now - DAWN_TEST.keepDays * DAY)
+  .sort((a, b) => a.startedAt - b.startedAt)
+
+const measuredUnder = (t: CalibTest, habit: BasalHabit): boolean => t.basal !== undefined && sameHabit(t.basal, habit)
+const wentLow = (t: CalibTest): boolean => t.status === 'void' && t.voidReason === 'low'
+
+/** 能算的测试：近 14 天做完、长效习惯和现在一样、在 after 之后开始的 */
+const usable = (tests: CalibTest[], a: { now: EpochMs; habit: BasalHabit; after?: EpochMs }): CalibTest[] =>
+  recentDawn(tests, a.now).filter(t => t.status === 'done' && measuredUnder(t, a.habit)
+    && (a.after === undefined || t.startedAt > a.after))
+
+/** 一次测试从几点到几点（从 0 点算的分钟） */
+function span(t: CalibTest): { from: number; to: number } {
+  const from = minuteOfDay(t.startedAt)
+  return { from, to: from + HOURS * 60 }
+}
+const pointsSpan = (points: DawnPoint[]) => ({ from: points[0]!.min, to: points[points.length - 1]!.min })
+
+/** 近 14 天测出会升的，和已经启用的，合起来从几点到几点（从 0 点算的分钟） */
+export function riseWindow(tests: CalibTest[], now: EpochMs, dawn?: DawnRise): { from: number; to: number } | undefined {
+  const spans = recentDawn(tests, now).filter(t => t.status === 'done' && dawnVerdict(t) === 'rise').map(span)
+  if (dawn) spans.push(pointsSpan(dawn.points))
+  if (spans.length === 0) return undefined
+  return { from: Math.min(...spans.map(s => s.from)), to: Math.max(...spans.map(s => s.to)) }
+}
+
+/** 测试里 min 那一刻的血糖，两个读数之间按直线 */
+function bgAt(t: CalibTest, min: number): number {
+  const values = [t.startBg, ...t.readings!]
+  const hours = (min - span(t).from) / 60
+  const i = Math.min(Math.floor(hours), HOURS - 1)
+  return values[i]! + (values[i + 1]! - values[i]!) * (hours - i)
+}
+
+const sortedTimes = (mins: number[]): number[] => [...new Set(mins)].sort((a, b) => a - b)
+
+export interface DawnMerge {
+  /** none = 没有能算的；more = 还要再测；short = 几次都测到的时间不够长；small = 升得不多，不用设 */
+  status: 'none' | 'more' | 'steady' | 'notDaily' | 'falling' | 'short' | 'small' | 'ok'
+  /** 用了几次，最多 3 次 */
+  count: number
+  /** ok、small 时有 */
+  points?: DawnPoint[]
+  /** 用到的几次里，有一次升了超过 4.0 */
+  capped: boolean
+  /** 用到的几次里，有一次中间升过又回来 */
+  unclear: boolean
+  /** 近 14 天做完、但长效习惯不同而不算的次数 */
+  otherHabit: number
+}
+
+/** 取最近 3 次合起来：只算几次都测到的时间，每个时刻取还会升得最少的 */
+export function mergeDawn(
+  tests: CalibTest[], a: { now: EpochMs; habit: BasalHabit; after?: EpochMs; needed?: number },
+): DawnMerge {
+  const used = usable(tests, a).slice(-DAWN_TEST.used)
+  const verdicts = used.map(dawnVerdict)
+  const base = {
+    count: used.length,
+    capped: used.some(t => (t.readings?.[HOURS - 1] ?? NaN) - t.startBg > DAWN_RULES.maxRise + EPS),
+    unclear: verdicts.includes('unclear'),
+    otherHabit: recentDawn(tests, a.now).filter(t => t.status === 'done' && !measuredUnder(t, a.habit)).length,
+  }
+  if (used.length === 0) return { ...base, status: 'none' }
+  if (verdicts.includes('falling')) return { ...base, status: 'falling' }
+  if (used.length < (a.needed ?? DAWN_TEST.needed)) return { ...base, status: 'more' }
+  if (verdicts.every(v => v === 'steady')) return { ...base, status: 'steady' }
+  if (verdicts.some(v => v !== 'rise')) return { ...base, status: 'notDaily' }
+
+  const from = Math.max(...used.map(t => span(t).from)), to = Math.min(...used.map(t => span(t).to))
+  if (to - from < DAWN_TEST.minWindowMin) return { ...base, status: 'short' }
+  const onTheHour = used.flatMap(t => Array.from({ length: HOURS }, (_, i) => span(t).from + i * 60))
+  let left: number = DAWN_RULES.maxRise
+  const points = sortedTimes([from, ...onTheHour.filter(min => min > from && min < to), to]).map(min => {
+    left = Math.max(0, Math.min(left, ...used.map(t => bgAt(t, to) - bgAt(t, min))))
+    return { min, left: floor1(left) }
+  })
+  return { ...base, status: points[0]!.left < DAWN_RULES.minRise - EPS ? 'small' : 'ok', points }
+}
+
+export type DawnStop = 'steady' | 'falling' | 'unclear' | 'small' | 'afternoon' | 'low'
+export type DawnChange = { kind: 'enable' | 'raise' | 'reduce'; dawn: DawnRise } | { kind: 'stop'; reason: DawnStop }
+/** 启用还差什么：下午没测过、下午没通过、有过低血糖、早餐打多过要重新测 */
+export type DawnNeed = 'afternoon' | 'afternoonFail' | 'recentLow' | 'tooMuch'
+export interface DawnFacts {
+  tests: CalibTest[]; now: EpochMs; habit: BasalHabit
+  /** 现在用的，没启用时为 undefined */
+  current: DawnRise | undefined
+  /** 下午的第 1 步，见设计第 4 节 */
+  afternoon: 'none' | 'pass' | 'fail'
+}
+
+/** 有没有哪个时刻 a 比 b 高出超过 0.1。两条都是折线，只看转折的时刻就够 */
+const higher = (a: DawnPoint[], b: DawnPoint[]): boolean =>
+  [...a, ...b].some(({ min }) => dawnLeft(a, min) - dawnLeft(b, min) > DAWN_TEST.same + EPS)
+
+/** 已经启用时该改小还是停用；没启用或不用改时为 undefined。只要一次新的测试就够，早餐打多以前的也算 */
+export function dawnLess(a: DawnFacts): DawnChange | undefined {
+  if (!a.current) return undefined
+  const stop = (reason: DawnStop): DawnChange => ({ kind: 'stop', reason })
+  if (a.afternoon === 'fail') return stop('afternoon')
+  const last = recentDawn(a.tests, a.now).filter(t => measuredUnder(t, a.habit) && (t.status === 'done' || wentLow(t))).pop()
+  if (last && wentLow(last)) return stop('low')
+  const notRise = usable(a.tests, a).slice(-DAWN_TEST.used).map(dawnVerdict).filter(v => v !== 'rise')
+  if (notRise.length > 0) return stop(notRise.includes('falling') ? 'falling' : notRise[notRise.length - 1]!)
+
+  const inUse = a.current.points, measured = mergeDawn(a.tests, { now: a.now, habit: a.habit, needed: 1 }).points
+  if (!measured) return undefined
+  const { from, to } = pointsSpan(measured), old = pointsSpan(inUse)
+  if (Math.min(to, old.to) - Math.max(from, old.from) < DAWN_TEST.minWindowMin) return undefined
+  // 逐点取小：任何时刻都不会比现在用的多
+  const points = sortedTimes([...inUse, ...measured].map(p => p.min).filter(min => min >= from && min <= to))
+    .map(min => ({ min, left: floor1(Math.min(dawnLeft(inUse, min), dawnLeft(measured, min))) }))
+  if (!higher(inUse, points)) return undefined
+  if (points[0]!.left < DAWN_RULES.minRise - EPS) return stop('small')
+  return { kind: 'reduce', dawn: { points, basal: a.habit } }
+}
+
+export interface DawnState {
+  merge: DawnMerge
+  /** 已经启用，而且测出来的比现在用的多；条件没满足、不能改大时也写明 */
+  larger: boolean
+  needs: DawnNeed[]
+  change?: DawnChange
+}
+
+/** 第 2 步现在的情况：合起来的结果、还差什么、该启用还是该改。先看要不要改小或停用 */
+export function dawnState(a: DawnFacts & { recentLow: boolean; tooMuchAt?: EpochMs }): DawnState {
+  const { tests, now, habit, current, tooMuchAt } = a
+  const merge = mergeDawn(tests, { now, habit, after: tooMuchAt })
+  const needs: DawnNeed[] = []
+  if (a.afternoon === 'none') needs.push('afternoon')
+  if (a.afternoon === 'fail') needs.push('afternoonFail')
+  if (a.recentLow || recentDawn(tests, now).some(wentLow)) needs.push('recentLow')
+  if ((merge.status === 'none' || merge.status === 'more')
+    && tooMuchAt !== undefined && usable(tests, a).some(t => t.startedAt <= tooMuchAt)) needs.push('tooMuch')
+
+  const points = merge.status === 'ok' ? merge.points : undefined
+  const larger = current !== undefined && points !== undefined && higher(points, current.points)
+  let change = dawnLess(a)
+  if (!change && points && needs.length === 0 && (!current || larger)) {
+    change = { kind: current ? 'raise' : 'enable', dawn: { points, basal: habit } }
+  }
+  return { merge, larger, needs, change }
+}

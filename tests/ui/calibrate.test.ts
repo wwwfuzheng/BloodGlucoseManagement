@@ -75,7 +75,7 @@ describe('calibrate copy', () => {
     const steps = (k: CalibKind, a: Parameters<typeof guide>[1]) => guide(k, a).steps.join('\n')
 
     it('名字直接说出测什么', () => {
-      expect(KIND_NAME).toEqual({ basal: '看长效稳不稳', meal: '测碳水系数', correction: '测敏感系数' })
+      expect(KIND_NAME).toEqual({ basal: '看长效稳不稳', dawn: '看早上会升多少', meal: '测碳水系数', correction: '测敏感系数' })
       expect(blockText({ code: 'needBasal' }, NOW)).toBe('先做完第 1 步「看长效稳不稳」并通过')
     })
     it('都有带钟点的例子、怎么算结果、什么时候停', () => {
