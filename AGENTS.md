@@ -41,7 +41,7 @@ engine/              纯 TS 计算引擎：无 Vue、无 IO、无 Date.now()，�
 ### 计算引擎（src/engine）
 
 - **`predict()` 是唯一的血糖模型**。BG(t) = 起点 + 趋势动量 + 碳水吸收 − 短效作用 + 长效偏差 + 运动影响 + 早上会升。试算页、建议搜索、曲线页都调用它，不要另写一套模型。
-- **判断会不会低血糖一律用 `lowestPoint(prediction)`**（predict.ts），不要直接用 `prediction.min`：启用「早上会升」后，`prediction.withoutDawn` 是按「今早没升」重算的一条曲线（趋势向上又在会升的时段里时，箭头也去掉），`lowestPoint` 返回的就是它的最低点。剂量建议、碳水建议、运动前补糖、低血糖提示都按它判断；看会不会偏高、终点落在哪，仍用含这一项的曲线。
+- **判断会不会低血糖一律用 `lowestPoint(prediction)`**（predict.ts），不要直接用 `prediction.min`：启用「早上会升」后，`prediction.withoutDawn` 是按「今早没升」重算的一条曲线（趋势向上又在会升的时段里时，箭头也去掉），`lowestPoint` 返回的就是它的最低点。剂量建议、碳水建议、运动前补糖、低血糖提示都按它判断；看会不会偏高、终点落在哪，仍用含这一项的曲线；只有 `adviseCarbs` 判断 `timingMismatch`（这餐是不是吸收太慢）时看没升的终点，早上自己升的不算。
 - **`runTrial()`**（trial.ts）负责编排试算：校验输入 → 区分历史和计划的剂量、餐、运动 → `predict` → `assessSafety` → 建议。返回值有 `needBg` / `invalid` / `blocked`（当前已低血糖）/ `ok` 四种状态。
 - **建议是反复跑 `predict` 搜出来的**（advise.ts）：碳水每步 5 克，剂量每步一个笔刻度。所以 `predict` 的性能很重要：试算页每次输入变化都会重算几十次。运动部分用预先建好的累计表（`exerciseEffectFn`）。
 - **长效是「偏差模型」**（basal.ts）：按时打的长效对预测的影响为 0，只有漏打、晚打、多打才让曲线偏移。没记录的长效默认按习惯时间打过（`withAssumedBasal`）。只有用户当天点了「还没打」（`meta.basalReminderDismissedOn`）才按漏打计算。
@@ -53,7 +53,7 @@ engine/              纯 TS 计算引擎：无 Vue、无 IO、无 Date.now()，�
   - **日常复盘只能改小或停用**（`adviseDawn`），永远不会往上加；要改大只能重新测、重新满足全部启用条件。
   - **改长效习惯（种类、时间、单位）和重新走首次设置会停用它，恢复历史版本不带回它**，否则绕过启用条件。
   - **一个版本里不能同时有 `dawn` 和 `icrBreakfast`**，保存和导入备份都查（`checkDawn`）。启用后早餐和全天用同一个碳水系数。
-  - 启用、改大、改小、停用都走 `calibrate` store 的 `saveDawn`（`stores/dawn.ts` 的 `writeDawn`），在事务里按最新记录重算，和他确认的不一样就不存。
+  - 照第 2 步或复盘的建议启用、改大、改小、停用，走 `calibrate` store 的 `saveDawn`（`stores/dawn.ts` 的 `writeDawn`），在事务里按最新记录重算，和他确认的不一样就不存。设置里点「停用」走 `profile` store 的 `setParams`（只能原样带着或停用，不能改数），改长效习惯走 `updateProfile`，重新设置走 `completeSetup`。
 - **breakfastIcr.ts** 是早餐系数的推荐规则（`adviseBreakfastIcr`，限制都在 `BREAKFAST_RULES`）。从复盘记录里挑样本、写卡片文案在 `src/ui/breakfast.ts`（`breakfastReport`、`breakfastText`）。保存走 `calibrate` store 的 `adoptBreakfast`，在事务里按最新记录重算，不一样就不存。
 - **calibrate.ts** 是专项校准（`/calibrate`）的计算：看长效稳不稳、看早上会升多少（dawnTest.ts）、测碳水系数、测敏感系数四种测试，算出系数的范围和建议值。第 1 步改在下午测（11:00 以后开始，`CALIB.afternoonHour`），上午升高解释不了长效；启用「早上会升」只认下午通过的那次（`afternoonBasal`）。第 3、4 步要避开会升的时段（`riseWindow`）。测试剂量要先在两个系数都放大 1.5 倍的假设下通过 `predict` 的低血糖校验。系数往小改（多打胰岛素）一次最多 25%，幅度以这批测试开始前的版本为准，之后调大过的按调大后的算。测的是全天系数：设了早餐系数时，早餐时间的定量餐不算进去，候选也沿用现在的早餐系数。
 - 胰岛素目录在 insulins.ts，用户在设置里改的曲线参数通过 `resolveCatalog(overrides)` 叠加上去。判断一针是短效还是长效，一律看 `catalog[id].role`。
