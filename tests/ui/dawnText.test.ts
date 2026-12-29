@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { CalibTest } from '../../src/engine/calibrate'
-import { dawnState, type DawnChange, type DawnFacts, type DawnMerge, type DawnNeed, type DawnState } from '../../src/engine/dawnTest'
+import { dawnState, type DawnChange, type DawnFacts, type DawnMerge, type DawnNeed, type DawnState, type DawnWhy } from '../../src/engine/dawnTest'
+import { dawnLeft } from '../../src/engine/dawn'
 import { resolveCatalog } from '../../src/engine/insulinCurve'
 import { APP_DEFAULT_TARGETS, effectiveTargets } from '../../src/engine/params'
 import type { TrialContext } from '../../src/engine/trial'
@@ -75,15 +76,26 @@ describe('changeText', () => {
   it('启用、改大、改小', () => {
     expect(changeText({ kind: 'enable', dawn: AB })).toEqual({ line: '', action: '启用「早上会升」' })
     expect(changeText({ kind: 'raise', dawn: AB })).toEqual({ line: '最近测的比现在用的多。', action: '改成约升 3.0' })
-    expect(changeText({ kind: 'reduce', dawn: LESS }, AB))
+    expect(changeText({ kind: 'reduce', dawn: LESS }))
       .toEqual({ line: '最近测的比现在用的少，建议改成 8:05 到 12:00 约升 1.9。', action: '改成约升 1.9' })
-    expect(changeText({ kind: 'reduce', dawn: LESS })).toEqual(changeText({ kind: 'reduce', dawn: LESS }, AB))
   })
-  it('改小后一共升的一样、只是升得更早：写哪个时刻少了多少，不写「比现在用的少」', () => {
-    const early = rise('485:3 540:2 600:0.9 660:0.2 720:0')
-    expect(changeText({ kind: 'reduce', dawn: early }, AB)).toEqual({
-      line: '一共升的差不多，但最近测的升得更早：10:00 以后只会再升约 0.9，现在用的是约 1.8。建议按最近测的改。', action: '按最近测的改小',
+  it('改小，但测出来一共升的不比现在用的少：写哪个时刻起升得少，不说「比现在用的少」', () => {
+    const reduce = (why: DawnWhy) => changeText({ kind: 'reduce', dawn: LESS, why })
+    expect(reduce({ at: 600, measured: 1.2, inUse: 1.8 })).toEqual({
+      line: '最近测的升得更早：10:00 以后只会再升约 1.2，现在用的是约 1.8。建议按最近测的改。', action: '按最近测的改小',
     })
+    expect(reduce({ at: 560, until: 680, measured: 0.5, inUse: 2.3 }).line)
+      .toBe('最近测的升得更早：9:20 到 11:20 只会再升约 0.5，现在用的是约 2.3。建议按最近测的改。')
+    expect(reduce({ at: 594, measured: 0, inUse: 1.9 }).line)
+      .toBe('最近测的升得更早：9:54 以后没有再升，现在用的还会升约 1.9。建议按最近测的改。')
+    expect(reduce('other')).toEqual({ line: '最近测的和现在用的对不上。建议按最近测的改。', action: '按最近测的改小' })
+  })
+  it('改小后不到 1.1，但测出来的不止 1.1：不说「升得不多了」', () => {
+    const stop = (why: DawnWhy) => changeText({ kind: 'stop', reason: 'small', why })
+    expect(stop({ at: 630, measured: 0.4, inUse: 0.7 })).toEqual({
+      line: '最近测的升得更早：10:30 以后只会再升约 0.4，现在用的是约 0.7。改小后就不到 1.1 了，建议停用。', action: '停用「早上会升」',
+    })
+    expect(stop('other').line).toBe('最近测的和现在用的对不上。改小后就不到 1.1 了，建议停用。')
   })
   it.each([
     ['steady', '最近有一次早上没升，建议停用。'],
@@ -221,46 +233,122 @@ describe('dawnDoseLine 和确认框', () => {
   })
 })
 
+const fasting = (day: number, startMin: number, [startBg, ...readings]: number[], over: Partial<CalibTest> = {}): CalibTest => ({
+  kind: 'dawn', insulinId: 'aspart', startedAt: at(day, 0, startMin), dueAt: at(day, 0, startMin) + 4 * HOUR,
+  finishedAt: at(day, 0, startMin) + 4 * HOUR, startBg: startBg!, readings, basal: DAWN_HABIT, status: 'done', ...over,
+})
+
+describe('又测的升得更多、只是升得更早：不说「比现在用的少」', () => {
+  const EARLY = [6, 7.6, 8.8, 9.5, 9.9]
+  it.each<[string, DawnRise, CalibTest[], string[], string]>([
+    ['8:05 起升 3.9', AB, [fasting(29, 485, EARLY)],
+      ['现在用的：8:05–12:00 约 3.0', '最近测的升得更早：10:00 以后只会再升约 1.2，现在用的是约 1.8。建议按最近测的改。'],
+      '早上会升一共还是约 3.0，但 10:00 以后还会升的从约 1.8 变成约 1.2，之后都这样算进预测。'],
+    ['8:20 起升 3.9', AB, [fasting(29, 500, EARLY)],
+      ['现在用的：8:05–12:00 约 3.0', '最近测的升得更早：10:00 以后只会再升约 1.5，现在用的是约 1.8。建议按最近测的改。'],
+      '早上会升 8:05–12:00 约 3.0 → 8:20–11:20 约 2.9，之后都这样算进预测。'],
+    ['两次都超过 4.0', DAWN, [fasting(28, 495, [6, 8.9, 10.4, 11.2, 11.7]), fasting(29, 490, [6, 7.8, 9.3, 9.9, 10.3])],
+      ['现在用的：8:00–12:00 约 3.7', '最近测的升得更早：10:00 以后只会再升约 1.3，现在用的是约 2.7。建议按最近测的改。',
+        '超过 4.0 的部分没有算。升这么多，请带着曲线找医生。'],
+      '早上会升 8:00–12:00 约 3.7 → 8:15–12:00 约 3.5，之后都这样算进预测。'],
+  ])('%s', (_, inUse, tests, lines, dialog) => {
+    const s = dawnState({ tests, now: NOW, habit: DAWN_HABIT, current: inUse, afternoon: 'pass', recentLow: false })
+    expect(dawnLines(s, inUse)).toEqual(lines)
+    if (s.change?.kind !== 'reduce') throw new Error('应该建议改小')
+    expect(changeText(s.change).action).toBe('按最近测的改小')
+    const from: Params = { icr: 12.5, isf: 2.5, icrBreakfast: undefined, dawn: inUse }, to = dawnAfter(from, s.change)
+    expect(to.dawn).toEqual({ points: s.change.dawn.points, basal: DAWN_HABIT }) // 原因不带进系数
+    const ctx = { catalog: resolveCatalog(undefined), targets: APP_DEFAULT_TARGETS, basalHabit: DAWN_HABIT, penStep: 1, maxBolus: 15 }
+    expect(confirmLines({ from, to, ctx, day: NOW, insulinId: 'aspart', observing: false })[0]).toBe(dialog)
+  })
+})
+
 /** 把各种测试、条件都组合一遍：不管哪种情况，状态字、说明和按钮都不能互相矛盾 */
 describe('所有情况下说法一致', () => {
-  const fasting = (day: number, startMin: number, [startBg, ...readings]: number[], over: Partial<CalibTest> = {}): CalibTest => ({
-    kind: 'dawn', insulinId: 'aspart', startedAt: at(day, 0, startMin), dueAt: at(day, 0, startMin) + 4 * HOUR,
-    finishedAt: at(day, 0, startMin) + 4 * HOUR, startBg: startBg!, readings, basal: DAWN_HABIT, status: 'done', ...over,
-  })
   const KINDS: [name: string, values: number[], over?: Partial<CalibTest>][] = [
     ['升 3.7', [6.1, 6.7, 7.1, 9.4, 9.8]], ['升得早', [6, 7.9, 8.8, 9.1, 9.7]], ['升得晚', [6, 6.1, 6.2, 6.6, 9.6]], ['升 1.4', [6, 6.7, 7, 7.2, 7.4]], ['一小时升完', [6, 7.6, 7.6, 7.6, 7.6]],
     ['升 4.6', [6, 7, 8.5, 10, 10.6]], ['稳', [6, 6.5, 6.2, 5.5, 6.9]], ['降', [8, 7, 6.5, 6.4, 6.3]], ['升过又回来', [6, 7.5, 8, 7, 6.5]],
     ['偏低', [6, 5, 3.6, 6, 6], { status: 'void', voidReason: 'low' }], ['长效不同', [6, 7, 8, 9, 9.5], { basal: { ...DAWN_HABIT, unitsPerDose: 8 } }],
   ]
-  const STARTS = [[480, 485, 480], [480, 570, 450], [480, 540, 540]]
-  const cases: { name: string; s: DawnState; inUse: DawnRise | undefined }[] = []
+  const STARTS = [[480, 485, 480], [480, 570, 450], [480, 540, 540], [500, 440, 495]]
+  const IN_USE = [undefined, AB, rise('485:1.4 600:0.9 720:0'), rise('480:3.7 540:3.1 600:2.7 660:0.4 720:0')]
+  const FACTS: [afternoon: DawnFacts['afternoon'], recentLow: boolean, tooMuchAt?: number][] =
+    [['pass', false], ['none', false], ['fail', false], ['none', true], ['pass', false, at(27, 13)]]
+  const cases: { name: string; tests: CalibTest[]; s: DawnState; inUse: DawnRise | undefined }[] = []
   for (const starts of STARTS) for (let i = -1; i < KINDS.length; i++) for (let j = -1; j < KINDS.length; j++) for (let k = -1; k < KINDS.length; k++) {
     if ((i < 0 && j >= 0) || (j < 0 && k >= 0)) continue
     const picked = [i, j, k].filter(x => x >= 0).map(x => KINDS[x]!)
     const tests = picked.map(([, values, over], n) => fasting(26 + n, starts[n]!, values, over))
-    for (const inUse of [undefined, AB, rise('485:1.4 600:0.9 720:0')]) for (const afternoon of ['none', 'pass', 'fail'] as const) {
-      for (const [recentLow, tooMuchAt] of [[false, undefined], [true, undefined], [false, at(27, 13)]] as const) {
-        const facts: DawnFacts & { recentLow: boolean; tooMuchAt?: number } = { tests, now: NOW, habit: DAWN_HABIT, current: inUse, afternoon, recentLow, tooMuchAt }
-        cases.push({
-          name: [...picked.map(p => p[0]), starts, inUse && dawnSpan(inUse), afternoon, recentLow, tooMuchAt].join(' | '),
-          s: dawnState(facts), inUse,
-        })
-      }
+    for (const inUse of IN_USE) for (const [afternoon, recentLow, tooMuchAt] of FACTS) {
+      cases.push({
+        name: [...picked.map(p => p[0]), starts, inUse && dawnSpan(inUse), afternoon, recentLow, tooMuchAt].join(' | '),
+        tests, s: dawnState({ tests, now: NOW, habit: DAWN_HABIT, current: inUse, afternoon, recentLow, tooMuchAt }), inUse,
+      })
     }
   }
+  /** 改小、停用的几种说法 */
+  const reason = ({ change }: DawnState): string | undefined => {
+    if (change?.kind !== 'reduce' && change?.kind !== 'stop') return undefined
+    const { why } = change
+    return [change.kind, change.kind === 'stop' ? change.reason : '', !why ? '' : why === 'other' ? '对不上' : why.until ? '更早，有结束' : '更早'].filter(Boolean).join(' ')
+  }
   it('组合里每种结果、每种改法、每种差的条件都出现过', () => {
-    const seen = new Set(cases.flatMap(({ s, inUse }) => [s.merge.status, s.change?.kind, s.larger && !s.change ? 'larger' : undefined, ...s.needs,
-      s.change?.kind === 'reduce' && changeText(s.change, inUse).line.includes('升得更早') ? 'reduce sooner' : undefined,
-      s.change?.kind === 'stop' ? 'stop ' + s.change.reason : undefined]))
-    const expected: string[] = ['none', 'more', 'steady', 'notDaily', 'falling', 'short', 'small', 'ok', 'enable', 'raise', 'reduce', 'reduce sooner', 'larger',
+    const seen = new Set(cases.flatMap(({ s }) => [s.merge.status, s.change?.kind, s.larger && !s.change ? 'larger' : undefined, ...s.needs, reason(s)]))
+    const expected: string[] = ['none', 'more', 'steady', 'notDaily', 'falling', 'short', 'small', 'ok', 'enable', 'raise', 'larger',
       ...(['afternoon', 'afternoonFail', 'recentLow', 'tooMuch'] satisfies DawnNeed[]),
-      ...['steady', 'falling', 'unclear', 'small', 'afternoon', 'low'].map(r => 'stop ' + r)]
+      'reduce', 'reduce 更早', 'reduce 更早，有结束', 'reduce 对不上',
+      ...['steady', 'falling', 'unclear', 'small', 'small 更早', 'afternoon', 'low'].map(r => 'stop ' + r)]
     expect(expected.filter(x => !seen.has(x))).toEqual([])
   })
+
+  // 下面按读数另外算一遍，不用引擎合起来的结果
+  const first = (t: CalibTest) => (t.startedAt - at(new Date(t.startedAt).getDate(), 0)) / 60_000
+  const read = (t: CalibTest, min: number): number => {
+    const v = [t.startBg, ...t.readings!], h = (min - first(t)) / 60, i = Math.min(3, Math.floor(h))
+    return v[i]! + (v[i + 1]! - v[i]!) * (h - i)
+  }
+  /** 改小看的那几次：都测到的时间满 3 小时就一起看，不然一次一次看 */
+  function groups(tests: CalibTest[]) {
+    const used = tests.filter(t => t.status === 'done' && t.basal === DAWN_HABIT).slice(-3)
+    const make = (g: CalibTest[]) => {
+      const from = Math.max(...g.map(first)), to = Math.min(...g.map(first)) + 240
+      /** 升得最少的那次，从 min 到测完升了多少 */
+      const after = (min: number) => Math.min(...g.map(t => read(t, to) - read(t, min)))
+      // 开始得早的那次，之前的读数也算
+      const total = Math.min(after(from), ...g.flatMap(t => [0, 1, 2, 3].map(i => first(t) + i * 60).filter(m => m < from).map(m => read(t, to) - read(t, m))))
+      return { from, to, tests: g, after, total }
+    }
+    const all = make(used)
+    return all.to - all.from >= 180 ? [all] : used.map(t => make([t]))
+  }
+  /** 改小、停用的那句话，和读数对得上 */
+  function trueToReadings(line: string, tests: CalibTest[], inUse: DawnRise): boolean {
+    const left = (min: number) => dawnLeft(inUse.points, min)
+    const minute = (clock: string) => { const [h, m] = clock.split(':').map(Number); return h! * 60 + m! }
+    const close = (shown: number, real: number) => Math.abs(shown - real) < 0.051
+    const early = /升得更早：(\S+) (?:以后|到 (\S+) )(?:只会再升约 (\S+)，现在用的是约|没有再升，现在用的还会升约) (\d\.\d)。/.exec(line)
+    return groups(tests).some(g => {
+      const current = left(g.from) - left(g.to)
+      const less = g.total < current - 1e-9
+      if (line.startsWith('最近测的比现在用的少')) return less
+      if (line.startsWith('升得不多了')) return g.total < 1.2
+      // 不说「少」的，真的不少（相差 0.1 以内算一样，往小取又差不到 0.1）
+      if (g.total < current - 0.2) return false
+      if (line.startsWith('最近测的和现在用的对不上')) return true
+      if (!early) return false
+      const from = minute(early[1]!), to = early[2] ? minute(early[2]) : g.to
+      return to === g.to && close(Number(early[3] ?? 0), Math.max(0, g.after(from))) && close(Number(early[4]), left(from) - left(to))
+        && Number(early[3] ?? 0) < Number(early[4])
+        // 没写到几点的，现在用的到那时也升完了
+        && (early[2] !== undefined || left(g.to) < 0.05)
+        // 在那以前升得比现在用的多，才是升得更早
+        && g.tests.some(t => read(t, from) - read(t, g.from) > left(g.from) - left(from))
+    })
+  }
   it('没有矛盾的说法', () => {
     const wrong: string[] = []
     const check = (name: string, rule: string, holds: boolean) => { if (!holds) wrong.push(`${rule}：${name}`) }
-    for (const { name, s, inUse } of cases) {
+    for (const { name, tests, s, inUse } of cases) {
       const { text, done } = dawnStatus(s, inUse), lines = dawnLines(s, inUse), all = [text, ...lines].join('\n')
       check(name, '没有坏掉的数', !/undefined|NaN|约升 0\.0/.test(all))
       check(name, '每句只写一次', new Set(lines).size === lines.length)
@@ -274,8 +362,12 @@ describe('所有情况下说法一致', () => {
       } else check(name, '没启用，不说现在用的、停用', !/现在用的|停用|改大/.test(all))
       // 写出来的数要对得上说法
       const now = inUse?.points[0]!.left ?? NaN
-      const [, less, sooner] = /比现在用的少，建议改成 .+ 约升 (.+)。|只会再升约 (.+)，现在用的是/.exec(all) ?? []
-      if (s.change?.kind === 'reduce') check(name, '说改小就真的变小', less ? Number(less) < now : Number(sooner) < Number(/现在用的是约 (.+)。建议/.exec(all)![1]))
+      const [, less] = /比现在用的少，建议改成 .+ 约升 (.+)。/.exec(all) ?? []
+      if (less) check(name, '说改小就真的变小', Number(less) < now)
+      const { change } = s
+      if (inUse && (change?.kind === 'reduce' || (change?.kind === 'stop' && change.reason === 'small'))) {
+        check(name, '改小的原因和读数对得上', trueToReadings(changeText(change).line, tests, inUse))
+      }
       if (all.includes('比现在用的多')) check(name, '说比现在多就真的多', s.merge.points![0]!.left > now)
     }
     expect(wrong.slice(0, 5)).toEqual([])

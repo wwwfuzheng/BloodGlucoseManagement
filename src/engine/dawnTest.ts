@@ -154,7 +154,16 @@ export function mergeDawn(
 }
 
 export type DawnStop = 'steady' | 'falling' | 'unclear' | 'small' | 'afternoon' | 'low'
-export type DawnChange = { kind: 'enable' | 'raise' | 'reduce'; dawn: DawnRise } | { kind: 'stop'; reason: DawnStop }
+/** 测出来的升得更早：at 起只再升 measured，现在用的是 inUse。有 until 时测完了、现在用的还没升完，两个数都只算到 until */
+export interface DawnEarlier { at: number; until?: number; measured: number; inUse: number }
+/**
+ * 要改小，可是测出来一共升的并不比现在用的少时，写明原因；一共就升得少时没有。
+ * other = 找不出升得更早的时刻，比如开始得晚、有一部分在现在用的升完以后才升。
+ */
+export type DawnWhy = DawnEarlier | 'other'
+/** why 只用来说明，不存进系数 */
+export type DawnChange = { kind: 'enable' | 'raise'; dawn: DawnRise } | { kind: 'reduce'; dawn: DawnRise; why?: DawnWhy }
+  | { kind: 'stop'; reason: DawnStop; why?: DawnWhy }
 /** 启用还差什么：下午没测过、下午没通过、有过低血糖、早餐打多过要重新测 */
 export type DawnNeed = 'afternoon' | 'afternoonFail' | 'recentLow' | 'tooMuch'
 export interface DawnFacts {
@@ -192,18 +201,18 @@ export function dawnLess(a: DawnFacts): DawnChange | undefined {
   if (notRise.length > 0) return stop(notRise.includes('falling') ? 'falling' : notRise[notRise.length - 1]!)
 
   const mergeAny = (tests: CalibTest[]) => mergeDawn(tests, { now: a.now, habit: a.habit, needed: 1 })
-  const merged = mergeAny(recent)
   // 几次凑不满时间，就从最近的起逐次单看：改小只要一次就够，之后又测了别的也不会让它消失
-  const measured = merged.status === 'short' ? recent.reverse().map(t => mergeAny([t])) : [merged]
-  for (const { points } of measured) {
-    const change = points && lower(a.current, points, a.habit)
+  const groups = mergeAny(recent).status === 'short' ? recent.reverse().map(t => [t]) : [recent]
+  for (const tests of groups) {
+    const { points } = mergeAny(tests)
+    const change = points && lower(a.current, points, tests, a.habit)
     if (change) return change
   }
   return undefined
 }
 
-/** 现在用的比测出来的多时，改成逐点取小的那条；不到 1.1 就停用 */
-function lower(current: DawnRise, measured: DawnPoint[], habit: BasalHabit): DawnChange | undefined {
+/** 现在用的比测出来的多时，改成逐点取小的那条；不到 1.1 就停用。measured 是 tests 合起来的 */
+function lower(current: DawnRise, measured: DawnPoint[], tests: CalibTest[], habit: BasalHabit): DawnChange | undefined {
   const inUse = current.points
   if (!risesMore(inUse, measured)) return undefined
   // 逐点取小：任何时刻都不会比现在用的多
@@ -212,8 +221,28 @@ function lower(current: DawnRise, measured: DawnPoint[], habit: BasalHabit): Daw
     .map(min => ({ min, left: floor1(Math.min(dawnLeft(inUse, min), dawnLeft(measured, min))) }))
   // 新的一次结束得晚时，取小以后可能和现在用的一样
   if (![...inUse, ...points].some(({ min }) => differs(dawnLeft(inUse, min) - dawnLeft(points, min)))) return undefined
-  if (points[0]!.left < DAWN_RULES.minRise - EPS) return { kind: 'stop', reason: 'small' }
-  return { kind: 'reduce', dawn: { points, basal: habit } }
+  const small = (p: DawnPoint[]) => p[0]!.left < DAWN_RULES.minRise - EPS
+  // 测出来的本来就不到 1.1 时，「升得不多」就是原因
+  const why = small(measured) ? undefined : whyLower(inUse, measured, tests)
+  return { ...(small(points) ? { kind: 'stop', reason: 'small' } : { kind: 'reduce', dawn: { points, basal: habit } }), ...(why && { why }) }
+}
+
+/** 见 DawnWhy。只比测过的那段时间；第一个时刻以前、升完以后，现在用的都不升 */
+function whyLower(inUse: DawnPoint[], measured: DawnPoint[], tests: CalibTest[]): DawnWhy | undefined {
+  const { from, to } = pointsSpan(measured)
+  const rest = dawnLeft(inUse, to)
+  const used = (min: number) => dawnLeft(inUse, min) - rest
+  if (differs(used(from) - measured[0]!.left)) return undefined
+  // measured 最多 4.0，中间落过的也抹平了，和读数对不上，所以按读数重新算
+  const read = (min: number) => Math.max(0, Math.min(...tests.map(t => bgAt(t, to) - bgAt(t, min))))
+  let most: DawnEarlier | undefined, gap: number = DAWN_TEST.same
+  for (const at of sortedTimes([...inUse, ...measured].map(p => p.min).filter(min => min > from && min < to))) {
+    const now = { at, measured: read(at), inUse: used(at) }
+    // 差得一样多时留最早的
+    if (now.inUse - now.measured > gap + EPS) { most = now; gap = now.inUse - now.measured }
+  }
+  // 现在用的只剩不到 0.05，写出来是 0.0，就当升完了
+  return most ? { ...most, ...(rest >= 0.05 && { until: to }) } : 'other'
 }
 
 export interface DawnState {

@@ -6,11 +6,15 @@ import { wentLow } from '../../engine/dawnTest'
 import { localDateKey, localTimeOn } from '../../engine/time'
 import type { EpochMs } from '../../engine/types'
 import { useCalibrateStore } from '../../stores/calibrate'
+import { useProfileStore } from '../../stores/profile'
 import { clockAt, readingClocks, steadyText } from '../../ui/calibrate'
+import DecimalInput from '../DecimalInput.vue'
 
 /** 补记一个早上：没在应用里开始，事后对照血糖仪的历史曲线填 */
 const props = defineProps<{ now: EpochMs }>()
+const emit = defineEmits<{ reload: [] }>()
 const calib = useCalibrateStore()
+const profile = useProfileStore()
 
 const HOUR = 3_600_000, DAY = 24 * HOUR
 const EMPTY = ['', '', '', '', '']
@@ -46,7 +50,12 @@ async function save() {
     steady.value = open.value = false
     if (wentLow(test)) showToast('已记下，中途偏低，这次不算')
     else showSuccessToast('已保存')
-  } catch (e) { showFailToast(e instanceof Error ? e.message : '保存失败') }
+  } catch (e) {
+    showFailToast(e instanceof Error ? e.message : '保存失败')
+    // 可能是别处改过设置或又记了东西：重新读，填的都留着
+    try { await profile.load() } catch { /* 读不到就先用现在的，保存时还会再核对 */ }
+    emit('reload')
+  }
 }
 </script>
 
@@ -62,7 +71,7 @@ async function save() {
       <p>这几个时刻的血糖</p>
       <div class="grid">
         <label v-for="(label, i) in labels" :key="i">{{ label }}
-          <input v-model="readings[i]" :name="`b${i}`" inputmode="decimal" autocomplete="off">
+          <DecimalInput v-model="readings[i]!" :name="`b${i}`" />
         </label>
       </div>
       <van-checkbox v-model="steady" class="steady" shape="square">{{ steadyText('那天') }}</van-checkbox>

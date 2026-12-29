@@ -61,12 +61,15 @@ export function guide(kind: CalibKind, a: { hours: number; bolusHours: number; m
   const breakfastBy = midday - bolusHours >= 7 ? clock(midday - bolusHours) : undefined
   const fasting = `接下来 ${hours} 小时不吃东西、不打短效、不运动。可以喝白水，不要喝带糖或带奶的饮料。每小时看一次血糖。`
   const basalAsUsual = '长效照平时的时间和剂量打。'
+  // 测出来几点升完，每个人不一样，例子里的钟点不一定能开始
+  const afterRise = '早上血糖会自己升的，要等那段时间过了再开始，可能比例子里的时间晚一点。'
   if (kind === 'basal') {
     const drift = CALIB.basalDriftMax, from = 8
     const breakfast = breakfastBy ? `早饭打过短效的，要等它起完作用：${clock(midday)} 开始的话，那一针要在 ${breakfastBy} 以前打。` : ''
     return {
       steps: [
-        `选一个下午，午饭先不吃，${CALIB.afternoonHour}:00 以后开始。${basalAsUsual}${fasted}${breakfast}`,
+        `选一个下午，午饭先不吃，${CALIB.afternoonHour}:00 以后开始。${afterRise}当天早上做完了第 2 步的，换一天再测。`,
+        `${basalAsUsual}${fasted}${breakfast}`,
         `看血糖仪，血糖在 ${range} 之间、走势平稳，就填进来，点「开始计时」。`,
         fasting,
         `${example(midday)}，在血糖仪的历史曲线里找出这段时间的最低和最高血糖，填进来。`,
@@ -82,7 +85,7 @@ export function guide(kind: CalibKind, a: { hours: number; bolusHours: number; m
         `选一个早上，早饭先不吃，从平时吃早饭的时间测起，要在 ${CALIB.dayStartHour}:00–${CALIB.dawnUntilHour - 1}:59 之间开始。${basalAsUsual}${fasted}`,
         `看血糖仪，血糖在 ${range} 之间，走势平稳或上升都可以（快升不行），就填进来，点「开始计时」。`,
         fasting,
-        `${example(start)}，在血糖仪的历史曲线里找 ${[1, 2, 3, 4].map(h => clock(start + h)).join('、')} 的血糖，填进来。`,
+        `${example(start)}，在血糖仪的历史曲线里找 ${[1, 2, 3, 4].map(h => clock(start + h)).join('、')} 的血糖，填进来。做完的当天不能再测第 1 步，下午那次换一天。`,
       ],
       result: `最后比开始高超过 ${line}，就算早上会升。要测 ${DAWN_TEST.needed} 个早上，每次都升才能启用，按升得少的算。一直没离开始超过 ${line} 就是稳的，不用设。比开始低过 ${line} 以上是在降，先不要改系数，带着结果找医生。`,
       stop,
@@ -94,7 +97,7 @@ export function guide(kind: CalibKind, a: { hours: number; bolusHours: number; m
     const breakfast = breakfastBy ? `比如 ${clock(start)} 测，早饭那一针要在 ${breakfastBy} 以前打。` : ''
     return {
       steps: [
-        `挑一顿午饭来测。${fasted}${breakfast}`,
+        `挑一顿午饭来测。${afterRise}${fasted}${breakfast}`,
         '准备包装上写着碳水克数的食物，比如白面包，吃 40–50 克碳水。看包装上的碳水，不是食物的重量。不配菜、肉和油多的东西。',
         `看血糖仪，血糖在 ${range} 之间、走势平稳，就填进来，再填这顿的碳水克数。`,
         `从页面列出的剂量里选一档，打针，点「针打好了，开始计时」，${a.mealDelay > 0 ? `等 ${a.mealDelay} 分钟再吃` : '然后马上吃'}。`,

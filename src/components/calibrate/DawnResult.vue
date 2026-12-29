@@ -16,7 +16,7 @@ const profile = useProfileStore()
 const inUse = computed(() => profile.params?.dawn)
 const lines = computed(() => dawnLines(props.state, inUse.value))
 const change = computed(() => props.state.change)
-const action = computed(() => change.value && changeText(change.value, inUse.value).action)
+const action = computed(() => change.value && changeText(change.value).action)
 const CONFIRM = { enable: '已核对，启用', stop: '已核对，停用', raise: '已核对，保存', reduce: '已核对，保存' } as const
 /** 从点按钮到存完：连点两下只弹一次窗 */
 const asking = ref(false)

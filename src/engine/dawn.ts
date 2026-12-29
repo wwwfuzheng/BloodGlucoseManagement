@@ -50,9 +50,12 @@ export function dawnActive(dawn: DawnRise, t: EpochMs): boolean {
   return min >= dawn.points[0]!.min - DAWN_RULES.arrowMin && dawnLeft(dawn.points, min) > 0
 }
 
+/** 几点起就没得升了（从 0 点算的分钟） */
+export const dawnEndMin = (points: DawnPoint[]): number => points.find(p => p.left === 0)!.min
+
 /** 从 t 起，接下来到什么时候就没得升了（今天的已经过了就是明天的） */
-export function dawnEnd(dawn: Pick<DawnRise, 'points'>, t: EpochMs): EpochMs {
-  const min = dawn.points.find(p => p.left === 0)!.min
+export function dawnEnd(dawn: DawnRise, t: EpochMs): EpochMs {
+  const min = dawnEndMin(dawn.points)
   const d = new Date(t)
   const on = (days: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + days, 0, min).getTime()
   return on(0) > t ? on(0) : on(1)

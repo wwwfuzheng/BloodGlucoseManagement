@@ -10,6 +10,7 @@ import { useRecordsStore } from '../../stores/records'
 import { useCalibrateStore } from '../../stores/calibrate'
 import { useProfileStore } from '../../stores/profile'
 import { causeText, durationText, KIND_NAME, LOW_VOID_TEXT, readingClocks, untilText } from '../../ui/calibrate'
+import DecimalInput from '../DecimalInput.vue'
 
 const props = defineProps<{ test: CalibRecord; now: EpochMs }>()
 const calib = useCalibrateStore()
@@ -85,7 +86,7 @@ async function finish() {
         <p class="sub">对照动态血糖仪的历史曲线，填这几个时刻的血糖</p>
         <div class="grid">
           <label v-for="(at, i) in clocks" :key="at" class="line">{{ at }}
-            <input v-model="readings[i]" :name="`r${i + 1}`" inputmode="decimal" autocomplete="off">
+            <DecimalInput v-model="readings[i]!" :name="`r${i + 1}`" />
           </label>
         </div>
       </template>

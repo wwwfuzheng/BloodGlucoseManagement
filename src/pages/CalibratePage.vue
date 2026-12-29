@@ -180,7 +180,7 @@ async function restart() {
           <van-button v-if="s.canStart" class="start-btn" block plain type="primary" @click="start(s.kind)">
             {{ s.tests.length > 0 || s.status.done ? '再测一次' : '开始测' }}
           </van-button>
-          <DawnBackfill v-if="s.kind === 'dawn' && s.canStart" :now="now" />
+          <DawnBackfill v-if="s.kind === 'dawn' && s.canStart" :now="now" @reload="reload" />
         </template>
       </section>
 

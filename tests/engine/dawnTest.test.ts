@@ -442,6 +442,65 @@ describe('dawnState：已启用', () => {
   it('总共一样，但升得早：后面剩的少，也要改小', () => {
     expect(on([morning(at(29, 8), [6.1, 8, 9, 9.6, 9.8])], { current: DAWN }).change).toEqual({
       kind: 'reduce', dawn: { points: pts('480:3.7 540:1.8 600:0.8 660:0.2 720:0'), basal: DAWN_HABIT },
+      why: { at: 600, measured: expect.closeTo(0.8, 5), inUse: 2.7 },
+    })
+  })
+  describe('为什么改小：从读数里算，不看取小以后的', () => {
+    const why = (tests: CalibTest[], current: DawnRise = AB) => {
+      const { change } = on(tests, { current })
+      return change?.kind === 'reduce' || change?.kind === 'stop' ? change.why : 'no change'
+    }
+    /** 一小时升 1.6，后来慢慢停 */
+    const EARLY = [6, 7.6, 8.8, 9.5, 9.9]
+    /** 数取到 0.01，免得浮点误差 */
+    const near = (o: { at: number; until?: number; measured: number; inUse: number }) =>
+      ({ ...o, measured: expect.closeTo(o.measured, 2), inUse: expect.closeTo(o.inUse, 2) })
+
+    it('一共升的比现在用的少：不用另外说', () => {
+      expect(why([A, B, C])).toBeUndefined()
+      expect(on([A, B, C]).change).not.toHaveProperty('why')
+    })
+    it('升了 3.9、现在用的是 3.0：升得更早，写差得最多的时刻；差得一样多时写最早的', () => {
+      expect(why([morning(at(29, 8, 5), EARLY)])).toEqual(near({ at: 600, measured: 1.2, inUse: 1.8 }))
+      expect(why([morning(at(29, 8, 20), EARLY)])).toEqual(near({ at: 600, measured: 1.5, inUse: 1.8 }))
+    })
+    it('超过 4.0 的按读数算，不按取到 4.0 以后的', () => {
+      const tests = [morning(at(28, 8, 15), [6, 8.9, 10.4, 11.2, 11.7]), morning(at(29, 8, 10), [6, 7.9, 9.4, 10, 10.3])]
+      // 8:10 开始的那次，10:00 是 9.15，到 12:10 还升 1.15
+      expect(why(tests, DAWN)).toEqual(near({ at: 600, measured: 1.15, inUse: 2.7 }))
+      // 每一刻往后都不比现在用的少；从 4.0 连到 9:20 的 3.2，会以为 9:00 少 0.4
+      const high = morning(at(29, 8, 20), [6, 8, 9, 9.6, 11.2])
+      expect(why([high], { ...AB, points: pts('480:4 540:3.9 560:3 720:0') })).toBe('other')
+    })
+    it('中间落过一点：写那个时刻真的还升了多少', () => {
+      // 9:00 是 7.6，10:00 落到 7.0；10:30 是 7.75，之后又升 2.15。取小以后 10:30 只算 1.85
+      const dip = morning(at(29, 8), [6, 7.6, 7, 8.5, 9.9])
+      expect(why([dip], { ...AB, points: pts('480:3.9 540:2.4 630:2.3 660:1.4 720:0') })).toEqual(near({ at: 630, measured: 2.15, inUse: 2.3 }))
+    })
+    it('测得早、结束得早：只比到测完为止', () => {
+      const current: DawnRise = { ...AB, points: pts('485:3 600:2 660:1.2 720:0') }
+      expect(why([morning(at(29, 7), [6, 8, 9, 9.3, 9.5])], current)).toEqual({ ...near({ at: 540, measured: 0.5, inUse: 1.32 }), until: 660 })
+    })
+    it('之后又落了一点：还会升的写 0，不写负数', () => {
+      // 9:54 就到了 9.4
+      expect(why([morning(at(29, 8), [6, 7.6, 9.6, 9.5, 9.4])])).toEqual(near({ at: 594, measured: 0, inUse: 1.89 }))
+    })
+    it('找不出升得更早的时刻：只说对不上', () => {
+      // 9:00 开始测，每一刻往后都不比现在用的少，只是 12:00 以后才升一部分
+      const late = morning(at(29, 9), [6, 6.8, 7.6, 8.2, 9.2])
+      expect(on([late]).change).toMatchObject({ kind: 'reduce', why: 'other' })
+    })
+    it('测出来的本来就不到 1.1：停用不用另外说', () => {
+      const current: DawnRise = { ...AB, points: pts('480:1.1 510:0.7 600:0.7 720:0') }
+      const tests = [morning(at(28, 8), [6, 7, 7.1, 7.1, 7.15]), morning(at(29, 8, 30), [6, 7.2, 7.5, 7.6, 7.7])]
+      const { change } = on(tests, { current })
+      expect(change).toEqual({ kind: 'stop', reason: 'small' })
+      expect(change).not.toHaveProperty('why')
+    })
+    it('停用也一样：测出来升了 3.9，只是改小后不到 1.1', () => {
+      const current: DawnRise = { ...AB, points: pts('485:1.4 600:0.9 720:0') }
+      expect(on([morning(at(29, 9, 30), [6, 9.5, 9.9, 9.9, 9.9])], { current }).change)
+        .toEqual({ kind: 'stop', reason: 'small', why: near({ at: 630, measured: 0.4, inUse: 0.675 }) })
     })
   })
   it('新旧都有的时间满 2 小时才比', () => {

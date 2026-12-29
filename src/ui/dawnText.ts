@@ -1,6 +1,6 @@
 import { calibMealDelayMin } from '../engine/calibrate'
-import { dawnEnd, dawnLeft, minuteOfDay } from '../engine/dawn'
-import { DAWN_TEST, type DawnChange, type DawnNeed, type DawnState, type DawnStop } from '../engine/dawnTest'
+import { DAWN_RULES, dawnEndMin, dawnLeft } from '../engine/dawn'
+import { DAWN_TEST, type DawnChange, type DawnNeed, type DawnState, type DawnStop, type DawnWhy } from '../engine/dawnTest'
 import type { DawnAdvice } from '../engine/dawnReview'
 import { localTimeOn } from '../engine/time'
 import { runTrial, type TrialContext, type TrialForm } from '../engine/trial'
@@ -14,7 +14,7 @@ import { range } from './planSummary'
 const fmt = (left: number): string => left.toFixed(1)
 /** 从几点升到几点、一共升多少；升完就不再往后写 */
 function parts(points: DawnPoint[]): { from: string; to: string; total: string } {
-  return { from: clock(points[0]!.min / 60), to: clock(minuteOfDay(dawnEnd({ points }, 0)) / 60), total: fmt(points[0]!.left) }
+  return { from: clock(points[0]!.min / 60), to: clock(dawnEndMin(points) / 60), total: fmt(points[0]!.left) }
 }
 export function dawnSpan(d: DawnRise): string {
   const { from, to, total } = parts(d.points)
@@ -70,33 +70,25 @@ const STOP: Record<DawnStop, string> = {
 }
 const MORE = '最近测的比现在用的多。'
 
-/**
- * 改小以后一共升的可能一样，只是升得更早，后面剩得少：这时写「比现在用的少」对不上数。
- * 返回差得最多的那个时刻，和改之前、改之后还会升多少；一共升的不一样时没有
- */
-function sooner(before: DawnRise, after: DawnRise): { at: string; before: string; after: string } | undefined {
-  if (parts(before.points).total !== parts(after.points).total) return undefined
-  const left = (d: DawnRise, min: number) => dawnLeft(d.points, min)
-  const [most] = [...before.points, ...after.points].map(({ min }) => ({ min, gap: left(before, min) - left(after, min) }))
-    .sort((a, b) => b.gap - a.gap || a.min - b.min)
-  return { at: clock(most!.min / 60), before: fmt(left(before, most!.min)), after: fmt(left(after, most!.min)) }
+/** 测出来一共升的并不比现在用的少时，为什么要改小 */
+function whyText(why: DawnWhy): string {
+  if (why === 'other') return '最近测的和现在用的对不上'
+  const from = clock(why.at / 60), when = why.until === undefined ? `${from} 以后` : `${from} 到 ${clock(why.until / 60)} `
+  const measured = fmt(why.measured), inUse = fmt(why.inUse)
+  return '最近测的升得更早：' + (measured === '0.0'
+    ? `${when}没有再升，现在用的还会升约 ${inUse}`
+    : `${when}只会再升约 ${measured}，现在用的是约 ${inUse}`)
 }
 
-/** 该改什么、按钮上写什么。inUse 是现在用的；启用没有另外的说明，看 mergeText */
-export function changeText(c: DawnChange, inUse?: DawnRise): { line: string; action: string } {
+/** 该改什么、按钮上写什么。启用没有另外的说明，看 mergeText */
+export function changeText(c: DawnChange): { line: string; action: string } {
   switch (c.kind) {
     case 'enable': return { line: '', action: '启用「早上会升」' }
-    case 'stop': return { line: STOP[c.reason], action: '停用「早上会升」' }
+    case 'stop': return { line: c.why ? `${whyText(c.why)}。改小后就不到 ${DAWN_RULES.minRise} 了，建议停用。` : STOP[c.reason], action: '停用「早上会升」' }
     case 'raise': return { line: MORE, action: `改成约升 ${parts(c.dawn.points).total}` }
-    case 'reduce': {
-      const early = inUse && sooner(inUse, c.dawn)
-      return early
-        ? {
-            line: `一共升的差不多，但最近测的升得更早：${early.at} 以后只会再升约 ${early.after}，现在用的是约 ${early.before}。建议按最近测的改。`,
-            action: '按最近测的改小',
-          }
-        : { line: `最近测的比现在用的少，建议改成 ${riseText(c.dawn.points)}。`, action: `改成约升 ${parts(c.dawn.points).total}` }
-    }
+    case 'reduce': return c.why
+      ? { line: `${whyText(c.why)}。建议按最近测的改。`, action: '按最近测的改小' }
+      : { line: `最近测的比现在用的少，建议改成 ${riseText(c.dawn.points)}。`, action: `改成约升 ${parts(c.dawn.points).total}` }
   }
 }
 
@@ -127,7 +119,7 @@ export function dawnLines(s: DawnState, inUse: DawnRise | undefined): string[] {
   const lines = [`现在用的：${dawnSpan(inUse)}`]
   // 改小、停用时只写那一件事：合起来的数和要改成的可能不一样，「不用设」也不对，已经在用了
   if (merge.status === 'ok' && change?.kind !== 'reduce' && change?.kind !== 'stop') lines.push(verdictText(merge))
-  if (change) lines.push(changeText(change, inUse).line)
+  if (change) lines.push(changeText(change).line)
   else if (larger) lines.push(MORE, ...needs.map(n => needText(n, true)))
   return [...lines, ...mergeFacts(merge)].filter(Boolean)
 }
@@ -171,6 +163,17 @@ export function confirmLines(a: {
     '保存后马上生效。请先和医生核对。',
     a.observing ? '保存后会结束候选观察。' : '',
   ].filter(Boolean)
+}
+/**
+ * 改小以后一共升的可能一样，只是后面剩得少：返回差得最多的那个时刻，和改之前、改之后还会升多少。
+ * 一共升的不一样时没有
+ */
+function sooner(before: DawnRise, after: DawnRise): { at: string; before: string; after: string } | undefined {
+  if (parts(before.points).total !== parts(after.points).total) return undefined
+  const left = (d: DawnRise, min: number) => dawnLeft(d.points, min)
+  const [most] = [...before.points, ...after.points].map(({ min }) => ({ min, gap: left(before, min) - left(after, min) }))
+    .sort((a, b) => b.gap - a.gap || a.min - b.min)
+  return { at: clock(most!.min / 60), before: fmt(left(before, most!.min)), after: fmt(left(after, most!.min)) }
 }
 function whatChanges(from: Params, to: Params): string[] {
   if (!to.dawn) return ['停用后，预测不再算早上会升的部分。', `早餐和全天用同一个碳水系数 ${to.icr}。`]

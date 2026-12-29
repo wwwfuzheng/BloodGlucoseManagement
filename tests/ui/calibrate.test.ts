@@ -210,6 +210,13 @@ describe('calibrate copy', () => {
       expect(long).toContain('19:00 开始，23:00 回来')
       expect(long).not.toContain('那一针要在')
     })
+    it('早上会升的人：第 1、3 步要等那段时间过了；同一天做了第 2 步，第 1 步换一天', () => {
+      const wait = '早上血糖会自己升的，要等那段时间过了再开始，可能比例子里的时间晚一点。'
+      for (const a of [rapid, regular]) for (const k of ['basal', 'meal'] as const) expect(steps(k, a), k).toContain(wait)
+      expect(steps('dawn', rapid)).not.toContain(wait)
+      expect(steps('basal', rapid)).toContain('当天早上做完了第 2 步的，换一天再测。')
+      expect(steps('dawn', rapid)).toContain('做完的当天不能再测第 1 步，下午那次换一天。')
+    })
     it('看早上会升多少：起点、趋势、4 个钟点、两个早上怎么算', () => {
       const text = steps('dawn', { ...rapid, hours: 4 }), { result } = guide('dawn', { ...rapid, hours: 4 })
       for (const part of ['5.5–10.0', '比如 8:00 开始，12:00 回来', '9:00、10:00、11:00、12:00', '5:00–9:59', '长效照平时的时间和剂量打']) expect(text).toContain(part)

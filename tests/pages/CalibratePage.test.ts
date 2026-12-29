@@ -422,7 +422,7 @@ describe('第 2 步：看早上会升多少', () => {
       const inputs = [1, 2, 3, 4].map(i => w.get(`input[name="r${i}"]`))
       expect(w.findAll('.running .grid label').map(l => l.text())).toEqual(['8:30', '9:30', '10:30', '11:30'])
       expect(w.get('.running .interfered').text()).toBe('期间吃了东西、打了短效、运动了或不舒服') // 期间打长效不算
-      for (const [i, v] of ['6.7', '7.1', '9.4'].entries()) await inputs[i]!.setValue(v)
+      for (const [i, v] of ['6。7', '7,1', '9.4'].entries()) await inputs[i]!.setValue(v) // 中文键盘的逗号、句号当作小数点
       await w.get('.running .finish').trigger('click')
       await until(() => expect(ui.fail).toHaveBeenCalledWith('血糖应在 1.1–33.3 之间'))
       expect((inputs[0]!.element as HTMLInputElement).value).toBe('6.7')
@@ -491,6 +491,8 @@ describe('第 2 步：看早上会升多少', () => {
       expect((w.get('input[name="b4"]').element as HTMLInputElement).value).toBe('9.8')
 
       await w.get('input[name="time"]').setValue('08:05')
+      await w.get('input[name="b0"]').setValue('6,1')
+      expect((w.get('input[name="b0"]').element as HTMLInputElement).value).toBe('6.1')
       await save(w)
       await until(() => expect(ui.success).toHaveBeenCalledWith('已保存'))
       expect(await repo.listCalibTests()).toMatchObject([{ kind: 'dawn', status: 'done', startedAt: clock(-1, 8, 5), startBg: 6.1, readings: [6.7, 7.1, 9.4, 9.8] }])
@@ -503,6 +505,22 @@ describe('第 2 步：看早上会升多少', () => {
       const early = await setup([], undefined, clock(5, 9, 59))
       await early.w.get('.step-dawn .toggle').trigger('click')
       expect(early.w.get('input[name="date"]').attributes('min')).toBe('2025-12-29')
+    })
+    it('不合格时重新读设置和记录：别处改的马上看得到，填的都还在', async () => {
+      const { w, repo, profile } = await setup()
+      await w.get('.step-dawn .toggle').trigger('click')
+      await fill(w, '2025-12-30', '08:05', values)
+      await w.get('.backfill .van-checkbox').trigger('click')
+      // 另一个页面改了设置，又存了一次测试
+      await repo.saveProfile({ ...(await repo.getProfile())!, maxBolus: 9 })
+      await repo.saveCalibTest(A)
+      await save(w)
+      await until(() => expect(ui.fail).toHaveBeenCalledWith('设置已改变，请重新打开'))
+      await until(() => expect(step(w).find('.tests').text()).toContain('6.1 → 6.7、7.1、9.4、9.8'))
+      expect(profile.profile!.maxBolus).toBe(9)
+      expect(w.findAll('.backfill input:not([type="checkbox"])').map(i => (i.element as HTMLInputElement).value)).toEqual(['2025-12-30', '08:05', ...values])
+      await save(w)
+      await until(() => expect(ui.success).toHaveBeenCalledWith('已保存'))
     })
     it('以前的早上中途偏低：写已记下但不算，不叫人现在补糖', async () => {
       const { w, repo } = await setup()
@@ -625,6 +643,19 @@ describe('第 2 步：看早上会升多少', () => {
       const { w } = await setup([pm(2), A, B, { ...C, startedAt: clock(5, 8), dueAt: NOW, finishedAt: NOW }], useDawn)
       expect(lines(w)[1]).toBe('最近测的比现在用的少，建议改成 8:05 到 12:00 约升 1.9。')
       expect(w.get('.save-dawn').text()).toBe('改成约升 1.9')
+    })
+    it('又测一次升了 3.9、只是升得更早：不说比现在用的少，按最近测的改小，原因不存进系数', async () => {
+      const early = fasting(clock(5, 7, 50), [6, 7.6, 8.8, 9.5, 9.9])
+      const { w, profile, repo } = await setup([pm(2), A, B, early], useDawn)
+      expect(step(w).get('.tests').text()).toContain('6.0 → 7.6、8.8、9.5、9.9')
+      expect(lines(w)[1]).toMatch(/^最近测的升得更早：\S+ (以后|到 \S+ )只会再升约 \d\.\d，现在用的是约 \d\.\d。建议按最近测的改。$/)
+      expect(w.get('.save-dawn').text()).toBe('按最近测的改小')
+      await w.get('.save-dawn').trigger('click')
+      await until(() => expect(ui.success).toHaveBeenCalledWith('已保存'))
+      expect(lastConfirm()).toMatchObject({ title: '按最近测的改小', confirmButtonText: '已核对，保存' })
+      const stored = (await repo.getParamVersion(profile.profile!.currentParamVersionId))!
+      expect(Object.keys(stored.dawn!).sort()).toEqual(['basal', 'points'])
+      expect(stored).not.toHaveProperty('why')
     })
     it('启用后有一次早上没升：停用', async () => {
       const { w, profile } = await setup([pm(2), A, B, fasting(clock(5, 7, 30), STEADY)], useDawn)
