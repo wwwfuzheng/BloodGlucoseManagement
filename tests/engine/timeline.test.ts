@@ -5,6 +5,7 @@ import { predict } from '../../src/engine/predict'
 import { withAssumedBasal } from '../../src/engine/basal'
 import { INSULINS } from '../../src/engine/insulins'
 import type { InsulinId } from '../../src/engine/types'
+import { DAWN } from '../helpers'
 
 const NOW = new Date(2026, 11, 10, 12).getTime()
 const MIN = 60000
@@ -146,5 +147,16 @@ describe('buildTimeline with CGM', () => {
       cgm: pts([90, 6.6], [70, 6.3]),
     }))
     expect(t.cgmStats).toEqual([{ horizonMin: 60, count: 1, meanError: expect.closeTo(-0.4, 9), mae: expect.closeTo(0.4, 9) }])
+  })
+})
+
+describe('buildTimeline 早上会升', () => {
+  it('每一段推算都算上', () => {
+    const at = (h: number) => new Date(2026, 11, 10, h).getTime()
+    const t = buildTimeline(input({
+      readings: [{ time: at(8), value: 6 }, { time: at(11), value: 9.3 }],
+      params: { ...P, icrBreakfast: undefined, dawn: DAWN },
+    }))
+    expect(t.segments[0]!.next!.error).toBeCloseTo(0, 9)
   })
 })

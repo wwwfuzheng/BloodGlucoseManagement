@@ -320,8 +320,8 @@ export const useTrialStore = defineStore('trial', {
             const c = stored.candidate
             if (c && c.id === p.candidate.id && c.createdAt < now && c.insulinId === form.insulinId
                 && c.baseVersionId === trial.paramVersionId && c.contextKey === contextKey && await validSource(stored, c)) {
-              // 候选不含早餐系数，沿用原试算用的那个
-              const params = { icr: c.icr, isf: c.isf, icrBreakfast: ctx.params.icrBreakfast }
+              // 候选不含早餐系数和早上会升，沿用原试算用的
+              const params = { icr: c.icr, isf: c.isf, icrBreakfast: ctx.params.icrBreakfast, dawn: ctx.params.dawn }
               const shadow = runTrial(eff, { ...ctx, params })
               if (shadow.status === 'ok') trial.shadow = { candidateId: c.id, prediction: shadow.prediction.points }
             }

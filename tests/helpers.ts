@@ -1,6 +1,7 @@
 import { AppDB } from '../src/data/db'
 import { DexieRepository, type Repository } from '../src/data/repo'
 import type { BackupData, DoseRecord, Profile } from '../src/data/schema'
+import type { BasalHabit, DawnRise } from '../src/engine/types'
 import { candidateKey } from '../src/ui/candidate'
 
 export function freshRepo(): DexieRepository {
@@ -34,3 +35,9 @@ export async function saveReviewedMeal(repo: Repository, profile: Profile, start
     },
   })
 }
+
+export const DAWN_HABIT: BasalHabit = { insulinId: 'glargineU300', times: ['08:00'], unitsPerDose: 7 }
+/** 设计第 1 节的例子 */
+export const DAWN: DawnRise = { basal: DAWN_HABIT, points: [
+  { min: 480, left: 3.7 }, { min: 540, left: 3.1 }, { min: 600, left: 2.7 }, { min: 660, left: 0.4 }, { min: 720, left: 0 },
+] }

@@ -1,4 +1,4 @@
-import type { BasalHabit, BolusHabit, EpochMs, MealEvent, Params, Targets } from './types'
+import type { BasalHabit, BolusHabit, DawnRise, EpochMs, MealEvent, Params, Targets } from './types'
 import { ABSORPTION } from './carbs'
 
 /** 估算结果：TDD、胰岛素敏感系数 ISF、碳水系数 ICR，以及 CSF = ISF / ICR */
@@ -78,8 +78,8 @@ export function mealIcr(meal: MealTiming, p: Params): number {
 }
 
 /** 只取出系数（版本记录等对象上还有别的字段） */
-export function paramsOf(v: { icr: number; isf: number; icrBreakfast?: number }): Params {
-  return { icr: v.icr, isf: v.isf, icrBreakfast: v.icrBreakfast }
+export function paramsOf(v: { icr: number; isf: number; icrBreakfast?: number; dawn?: DawnRise }): Params {
+  return { icr: v.icr, isf: v.isf, icrBreakfast: v.icrBreakfast, dawn: v.dawn }
 }
 
 /** 按设备本地时间返回该时段的习惯剂量：04–10 点早餐，11–15 点午餐，16–21 点晚餐，其他 0 */

@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { predict } from '../../src/engine/predict'
+import { lowestPoint, predict } from '../../src/engine/predict'
+import type { PredictInput } from '../../src/engine/predict'
+import { DAWN } from '../helpers'
 import { INSULINS } from '../../src/engine/insulins'
 import { iobFraction } from '../../src/engine/insulinCurve'
 import { absorbedFraction } from '../../src/engine/carbs'
@@ -100,5 +102,71 @@ describe('predict breakfast carb ratio', () => {
   it('the rest of a breakfast still counts with the breakfast ratio after 11', () => {
     const risen = eventual({ now: at(11, 30), mealAt: at(10, 30) }) - 8
     expect(risen).toBeCloseTo(2.5 / 9 * 45 * (1 - absorbedFraction(60, 180)), 3)
+  })
+})
+
+describe('predict 早上会升', () => {
+  const at = (h: number, m = 0, day = 28) => new Date(2026, 11, day, h, m).getTime()
+  const params = { icr: 12.5, isf: 2.5, icrBreakfast: undefined, dawn: DAWN }
+  const run = (now: number, over: Partial<PredictInput> = {}) => predict({ ...base, now, bg: 6, params, ...over })
+  const pick = (points: { t: number; bg: number }[], t: number) => points.find(x => x.t === t)!.bg
+  const bg = (now: number, t: number, over: Partial<PredictInput> = {}) => pick(run(now, over).points, t)
+
+  it('窗口开头开始，两个时刻之间按直线算', () => {
+    expect(bg(at(8), at(8, 30))).toBeCloseTo(6.3, 2)
+    expect(bg(at(8), at(9))).toBeCloseTo(6.6, 2)
+    expect(bg(at(8), at(10, 30))).toBeCloseTo(8.15, 2)
+    expect(bg(at(8), at(12))).toBeCloseTo(9.7, 2)
+    expect(bg(at(8), at(13))).toBeCloseTo(9.7, 2)
+  })
+  it('窗口前开始', () => {
+    expect(bg(at(6), at(8))).toBeCloseTo(6, 2)
+    expect(bg(at(6), at(9))).toBeCloseTo(6.6, 2)
+  })
+  it('窗口中开始', () => {
+    expect(bg(at(10, 30), at(11))).toBeCloseTo(7.15, 2)
+    expect(bg(at(10, 30), at(12))).toBeCloseTo(7.55, 2)
+    expect(bg(at(10, 30), at(14))).toBeCloseTo(7.55, 2)
+  })
+  it('窗口后开始', () => {
+    expect(bg(at(12), at(13))).toBeCloseTo(6, 2)
+  })
+  it('跨午夜', () => {
+    expect(bg(at(22), at(9, 0, 29), { untilMin: 900 })).toBeCloseTo(6.6, 2)
+    expect(bg(at(22), at(12, 0, 29), { untilMin: 900 })).toBeCloseTo(9.7, 2)
+  })
+  it('箭头向上时前 30 分钟不加', () => {
+    expect(bg(at(8), at(8, 30), { trend: 'up' })).toBeCloseTo(7.2, 2)
+    expect(bg(at(8), at(9), { trend: 'up' })).toBeCloseTo(7.5, 2)
+    expect(bg(at(8), at(12), { trend: 'up' })).toBeCloseTo(10.6, 2)
+  })
+  it('箭头向下时照常加', () => {
+    expect(bg(at(8), at(9), { trend: 'down' })).toBeCloseTo(5.4, 2)
+    expect(bg(at(8), at(12), { trend: 'down' })).toBeCloseTo(8.5, 2)
+  })
+  it('最低点按「今早没升」算', () => {
+    expect(lowestPoint(run(at(8))).bg).toBeCloseTo(6, 2)
+    expect(lowestPoint(run(at(8), { trend: 'down' })).bg).toBeCloseTo(4.8, 2)
+    expect(run(at(12)).withoutDawn).toBeUndefined()
+    const p = run(at(8))
+    expect(p.withoutDawn!.eventual).toBeCloseTo(6, 2)
+    expect(lowestPoint(run(at(12)))).toEqual(run(at(12)).min)
+  })
+  it('会升的时段里，没升那条线也去掉向上的箭头', () => {
+    const flat = (now: number, t: number) => pick(run(now, { trend: 'up' }).withoutDawn!.points, t)
+    expect(flat(at(7, 20), at(8, 30))).toBeCloseTo(7.2, 2)   // 还没到时段，箭头照留
+    expect(flat(at(7, 40), at(8, 30))).toBeCloseTo(6, 2)
+    expect(flat(at(11, 40), at(13))).toBeCloseTo(6, 2)
+    expect(run(at(11, 40), { trend: 'up' }).withoutDawn!.eventual).toBeCloseTo(6, 2)
+  })
+  it('dawnDelta 是到 eventual 时累计升多少', () => {
+    expect(run(at(10)).dawnDelta).toBeCloseTo(2.7, 2)
+  })
+  it('没启用时结果和以前一样', () => {
+    const now = at(8)
+    const p = run(now, { trend: 'up', params: { ...params, dawn: undefined } })
+    expect(p).toEqual(run(now, { trend: 'up', params: { icr: 12.5, isf: 2.5 } as PredictInput['params'] }))
+    expect(p).not.toHaveProperty('dawnDelta')
+    expect(p).not.toHaveProperty('withoutDawn')
   })
 })

@@ -84,7 +84,7 @@ async function saveParams() {
   const err = checkParams(icr, isf, icrBreakfast)
   if (err) { showFailToast(err); return }
   if (!(await confirmNearEstimate(icr, isf, estimate.value))) return
-  const next: Params = { icr, isf, icrBreakfast }
+  const next: Params = { icr, isf, icrBreakfast, dawn: paramsOf(current).dawn }
   if (!(await confirmBreakfast(paramsOf(current), next))) return
   if (store.params?.id !== current.id) return
   try {

@@ -3,10 +3,11 @@ import type {
 } from './types'
 import { durationMin, iobFraction } from './insulinCurve'
 import { absorbedFraction } from './carbs'
-import { momentumEffect } from './momentum'
+import { TREND_RATE, momentumEffect } from './momentum'
 import { basalDeviationEffect } from './basal'
 import { exerciseEffectFn } from './exercise'
 import { mealIcr } from './params'
+import { dawnActive, dawnRiseFn } from './dawn'
 
 const MIN = 60000
 
@@ -18,6 +19,21 @@ export interface PredictInput {
   exercise?: { events: ExerciseEvent[]; scale: number }  // 运动让胰岛素更有效；缺省时无运动项
   /** 曲线页：点至少延伸到 now + untilMin（向上取整到 5 分钟）；不改变 horizonMin / eventual */
   untilMin?: number
+}
+
+function extremes(points: PredictionPoint[]): { min: PredictionPoint; max: PredictionPoint } {
+  let min = points[0]!
+  let max = points[0]!
+  for (const p of points) {
+    if (p.bg < min.bg) min = p
+    if (p.bg > max.bg) max = p
+  }
+  return { min, max }
+}
+
+/** 判断会不会低血糖要看的最低点：按「今早没升」算 */
+export function lowestPoint(p: Prediction): PredictionPoint {
+  return (p.withoutDawn ?? p).min
 }
 
 export function predict(input: PredictInput): Prediction {
@@ -51,6 +67,8 @@ export function predict(input: PredictInput): Prediction {
   // 每餐让血糖升多少（每克），按这一餐的吃饭时间取系数；bgAt 调用很多次，先算好
   const rises = meals.map(m => ({ m, csf: params.isf / mealIcr(m, params) }))
 
+  const dawnAt = dawnRiseFn(params.dawn, now, trend)
+
   const bgAt = (t: EpochMs): number => {
     let v = bg
     for (const d of boluses) {
@@ -65,6 +83,7 @@ export function predict(input: PredictInput): Prediction {
     v += momentumEffect(trend, (t - now) / MIN)
     if (basal) v += basalDeviationEffect(basal.doses, basal.habit, catalog, params.isf, now, t)
     if (exFn) v += exFn(t)
+    v += dawnAt(t)
     return v
   }
 
@@ -74,12 +93,20 @@ export function predict(input: PredictInput): Prediction {
     const t = now + k * 5 * MIN
     points.push({ t, bg: bgAt(t) })
   }
-  let min = points[0]
-  let max = points[0]
-  for (const p of points) {
-    if (p.bg < min.bg) min = p
-    if (p.bg > max.bg) max = p
+  const { min, max } = extremes(points)
+  const end = now + horizonMin * MIN
+  const eventual = bgAt(end)
+
+  // 「今早没升」：减掉这一项。在会升的时段里，向上的箭头多半就是同一段升高，一起减掉
+  const dropArrow = params.dawn !== undefined && TREND_RATE[trend] > 0 && dawnActive(params.dawn, now)
+  const extra = (t: EpochMs) => dawnAt(t) + (dropArrow ? momentumEffect(trend, (t - now) / MIN) : 0)
+  let withoutDawn: Prediction['withoutDawn']
+  if (dropArrow || points.some(p => dawnAt(p.t) !== 0)) {
+    const flat = points.map(p => ({ t: p.t, bg: p.bg - extra(p.t) }))
+    withoutDawn = { points: flat, min: extremes(flat).min, eventual: eventual - extra(end) }
   }
-  return { points, min, max, eventual: bgAt(now + horizonMin * MIN), horizonMin,
-    ...(exFn ? { exerciseDelta: exFn(now + horizonMin * MIN) } : {}) }
+  return { points, min, max, eventual, horizonMin,
+    ...(exFn ? { exerciseDelta: exFn(end) } : {}),
+    ...(params.dawn ? { dawnDelta: dawnAt(end) } : {}),
+    ...(withoutDawn ? { withoutDawn } : {}) }
 }

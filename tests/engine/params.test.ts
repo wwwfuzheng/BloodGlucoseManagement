@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import type { BasalHabit } from '../../src/engine/types'
 import { estimateParams, DEFAULT_TARGETS, effectiveTargets, habitDoseFor,
   isBreakfastTime, mealIcr, usesBreakfastIcr, paramsOf } from '../../src/engine/params'
+import { DAWN } from '../helpers'
 
 const basal: BasalHabit = { insulinId: 'glargineU300', times: ['08:00'], unitsPerDose: 20 }
 
@@ -69,8 +70,9 @@ describe('breakfast carb ratio', () => {
   it('porridge (120 min) without the flag is still a breakfast', () => {
     expect(mealIcr({ time: at(8), absorptionMin: 120 }, p)).toBe(9)
   })
-  it('paramsOf keeps only the coefficients and always has the breakfast key', () => {
-    expect(paramsOf({ ...p, id: 'x' } as typeof p)).toStrictEqual(p)
-    expect(paramsOf({ icr: 12, isf: 2.5 })).toStrictEqual({ icr: 12, isf: 2.5, icrBreakfast: undefined })
+  it('paramsOf keeps only the coefficients and always has the breakfast and dawn keys', () => {
+    expect(paramsOf({ ...p, id: 'x' } as typeof p)).toStrictEqual({ ...p, dawn: undefined })
+    expect(paramsOf({ icr: 12, isf: 2.5 })).toStrictEqual({ icr: 12, isf: 2.5, icrBreakfast: undefined, dawn: undefined })
+    expect(paramsOf({ icr: 12, isf: 2.5, dawn: DAWN }).dawn).toBe(DAWN)
   })
 })
