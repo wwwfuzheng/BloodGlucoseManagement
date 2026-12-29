@@ -13,8 +13,10 @@ import { EXERCISE_LABEL } from '../ui/exerciseLabel'
 import { newId, useRepository } from '../data/repo'
 import type { BgReading, CalibRecord, DoseRecord, ExerciseRecord, MealRecord, TrialRecord } from '../data/schema'
 import { candidateKey } from '../ui/candidate'
+import { givesLess } from '../ui/dawn'
 import { useProfileStore, validSource } from './profile'
 import { useRecordsStore } from './records'
+import { dawnReportFrom, readReviews } from './reviews'
 
 export class OutdatedTrialError extends Error {}
 
@@ -45,6 +47,9 @@ function bolusPrefill(now: EpochMs): number {
   return habitDoseFor(now, p.bolusHabit)
 }
 
+/** 第几次读复盘的记录，和现在显示的是哪一次读的 */
+let reviewSeq = 0, reviewShown = 0
+
 export const useTrialStore = defineStore('trial', {
   state: () => ({
     now: Date.now() as EpochMs,
@@ -55,6 +60,8 @@ export const useTrialStore = defineStore('trial', {
     basalDismissedOn: undefined as string | undefined,
     /** 专项校准的测试，看现在用的「早上会升」还对不对；从没读到过时为空 */
     calibTests: [] as CalibRecord[],
+    /** 上次读到时，复盘里「早上会升」那张卡片是不是说要改小或停用；用的时候看 dawnTooMuch */
+    reviewSaysLess: false,
     /** 当前血糖是什么时候填的（过时检查用） */
     bgEnteredAt: undefined as EpochMs | undefined,
     /** resetForm 预填的短效剂量；用户没改过时，历史加载后可重新预填 */
@@ -145,6 +152,10 @@ export const useTrialStore = defineStore('trial', {
       const habit = profile.basalHabit
       return dawnLess({ tests, now, habit, current: params.dawn, afternoon: afternoonBasal(tests, now, habit) }) !== undefined
     },
+    /** 启用了「早上会升」，而复盘里那张卡片说该改小或停用 */
+    dawnTooMuch(s): boolean {
+      return !!useProfileStore().params?.dawn && s.reviewSaysLess
+    },
     /** 当前短效剩余量（与是否填了血糖无关） */
     iobNow(s): number | undefined {
       const profile = useProfileStore()
@@ -190,6 +201,21 @@ export const useTrialStore = defineStore('trial', {
         repo.getMeta().then(meta => { this.basalDismissedOn = meta.basalReminderDismissedOn }, () => {}),
         repo.listCalibTests().then(tests => { this.calibTests = tests }, () => {}),
       ])
+    },
+    /**
+     * 看复盘里「早上会升」那张卡片是不是说要改小或停用，和它用同一个判断。没启用时不读。
+     * 要读全部试算，比较慢：不要等它，计划卡片先出来，提醒后到。读取失败时留着上次的；先开始的后读完，不盖掉更新的。
+     */
+    async loadReviews(now: EpochMs) {
+      if (!useProfileStore().params?.dawn) return
+      const seq = ++reviewSeq
+      try {
+        const [data, versions] = await Promise.all([readReviews(now), useRepository().listParamVersions()])
+        if (seq < reviewShown) return
+        const report = dawnReportFrom(data, versions, now)
+        this.reviewSaysLess = !!report && givesLess(report.advice)
+        reviewShown = seq
+      } catch { /* 留着上次的 */ }
     },
     resetForm(now: EpochMs) {
       const profile = useProfileStore()

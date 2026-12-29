@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { setRepository, useRepository } from '../../src/data/repo'
+import { dawnReportFrom, readReviews } from '../../src/stores/reviews'
 import { useProfileStore } from '../../src/stores/profile'
 import { useRecordsStore } from '../../src/stores/records'
 import { useTrialStore } from '../../src/stores/trial'
@@ -8,7 +9,7 @@ import { BUILTIN_FOODS, byGrams } from '../../src/data/foods'
 import { bolusIob } from '../../src/engine/insulinCurve'
 import { INSULINS } from '../../src/engine/insulins'
 import { formatHHmm } from '../../src/engine/time'
-import { freshRepo, saveDawnVersion, DAWN } from '../helpers'
+import { freshRepo, saveDawnVersion, saveReviewedMeal, DAWN } from '../helpers'
 import { scaleDawn } from '../../src/engine/dawn'
 import type { CalibRecord } from '../../src/data/schema'
 import type { BasalHabit, DawnRise } from '../../src/engine/types'
@@ -395,6 +396,103 @@ describe('trial store', () => {
       expect(trial.dawnOutdated).toBe(true)
       trial.tick(day(18, 9))
       expect(trial.dawnOutdated).toBe(false)
+    })
+  })
+
+  describe('复盘里说「早上会升」该改小或停用时提醒', () => {
+    const HABIT: BasalHabit = { insulinId: 'glargineU300', times: ['08:00'], unitsPerDose: 20 }
+    const IN_USE: DawnRise = { basal: HABIT, points: DAWN.points }
+    const day = (d: number, h: number, m = 0) => new Date(2026, 0, d, h, m).getTime()
+    const enable = async () => {
+      await saveDawnVersion(useRepository(), IN_USE, NOW - 20 * 24 * HOUR)
+      await useProfileStore().load()
+    }
+    /** 01-04 8:00 按试算打了早餐，10:30 手记 3.4 */
+    async function lowBreakfast() {
+      await enable()
+      trial.resetForm(day(4, 8))
+      trial.form = { ...trial.form, bg: 8, units: 4, carbs: 45 }
+      expect(await trial.confirm(day(4, 8))).toBeDefined()
+      await records.addBg({ time: day(4, 10, 30), value: 3.4, source: 'manual' }, day(4, 10, 30))
+    }
+    /** 复盘卡片上写的 */
+    const card = async (now: number) =>
+      dawnReportFrom(await readReviews(now), await useRepository().listParamVersions(), now)?.advice.kind
+    const NEXT = day(5, 7)
+
+    it('早餐后低过：第二天早上提醒，专项校准那边没说；停用以后就没有了', async () => {
+      await lowBreakfast()
+      expect(trial.dawnTooMuch).toBe(false)
+      await trial.loadMeta()
+      await trial.loadReviews(NEXT)
+      expect(await card(NEXT)).toBe('stop')
+      expect([trial.dawnTooMuch, trial.dawnOutdated]).toEqual([true, false])
+      await useProfileStore().setParams({ icr: 12.5, isf: 2.5, icrBreakfast: undefined, dawn: undefined }, NEXT)
+      expect(trial.dawnTooMuch).toBe(false)
+      await trial.loadReviews(NEXT)
+      expect(trial.dawnTooMuch).toBe(false)
+    })
+    it.each<[string, number[], string, boolean]>([
+      ['3 天早餐都比预计低，要改小', [-1, -1, -1], 'reduce', true],
+      ['差不多，不用改', [0, 0, 0], 'keep', false],
+      ['比预计高，不提醒', [1.5, 1.5, 1.5], 'keep', false],
+      ['才 2 天，还不够', [-1, -1], 'wait', false],
+    ])('%s', async (_, errors, kind, expected) => {
+      await enable()
+      for (const [i, error] of errors.entries()) await saveReviewedMeal(useRepository(), useProfileStore().profile!, day(2 + i, 8), error)
+      await trial.loadReviews(NEXT)
+      expect(await card(NEXT)).toBe(kind)
+      expect(trial.dawnTooMuch).toBe(expected)
+      trial.$reset() // 导入和清空数据时
+      expect(trial.dawnTooMuch).toBe(false)
+    })
+    it('改小以后按新的重新看；这时读不到就先留着', async () => {
+      await enable()
+      for (const d of [2, 3, 4]) await saveReviewedMeal(useRepository(), useProfileStore().profile!, day(d, 8), -1)
+      await trial.loadReviews(NEXT)
+      expect(trial.dawnTooMuch).toBe(true)
+      await saveDawnVersion(useRepository(), scaleDawn(IN_USE, 0.5), NEXT)
+      await useProfileStore().load()
+      vi.spyOn(useRepository(), 'listTrials').mockRejectedValueOnce(new Error('read failed'))
+      await trial.loadReviews(NEXT)
+      expect(trial.dawnTooMuch).toBe(true)
+      await trial.loadReviews(NEXT)
+      expect(await card(NEXT)).toBe('wait')
+      expect(trial.dawnTooMuch).toBe(false)
+    })
+    it('没启用时不读', async () => {
+      const repo = useRepository()
+      const spies = (['listTrials', 'listParamVersions', 'listBg', 'listDoses', 'listMeals', 'listExercises', 'listCalibTests'] as const)
+        .map(name => vi.spyOn(repo, name))
+      await trial.loadReviews(NEXT)
+      for (const spy of spies) expect(spy).not.toHaveBeenCalled()
+      expect(trial.dawnTooMuch).toBe(false)
+    })
+    it.each(['listTrials', 'listParamVersions'] as const)('%s 读不到：留着上次的，也不报错；再读到就更新', async name => {
+      await lowBreakfast()
+      const repo = useRepository()
+      vi.spyOn(repo, name).mockRejectedValueOnce(new Error('read failed'))
+      await trial.loadReviews(NEXT)
+      expect(trial.dawnTooMuch).toBe(false)
+      await trial.loadReviews(NEXT)
+      expect(trial.dawnTooMuch).toBe(true)
+      await repo.deleteBg(records.bg.find(b => b.value === 3.4)!.id)
+      vi.spyOn(repo, name).mockRejectedValueOnce(new Error('read failed'))
+      await trial.loadReviews(NEXT)
+      expect(trial.dawnTooMuch).toBe(true)
+      await trial.loadReviews(NEXT)
+      expect(trial.dawnTooMuch).toBe(false)
+    })
+    it('先开始的后读完：不盖掉更新的', async () => {
+      await lowBreakfast()
+      let finish!: () => void
+      vi.spyOn(useRepository(), 'listTrials').mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve([]) }))
+      const first = trial.loadReviews(NEXT)
+      await trial.loadReviews(NEXT)
+      expect(trial.dawnTooMuch).toBe(true)
+      finish()
+      await first
+      expect(trial.dawnTooMuch).toBe(true)
     })
   })
 

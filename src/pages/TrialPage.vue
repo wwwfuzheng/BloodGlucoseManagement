@@ -60,7 +60,10 @@ function onVisible() {
   if (document.visibilityState !== 'visible') return
   tickNow()
   void trial.loadMeta() // 离开期间可能在别处测过，或点过「还没打」
+  checkReviews()
 }
+/** 复盘有没有说「早上会升」要改小或停用：打开、切回来、在这里记下或删掉什么以后都重新看，不用等它 */
+function checkReviews() { void trial.loadReviews(Date.now()) }
 
 onMounted(() => {
   timer = setInterval(tickNow, 60_000)
@@ -76,6 +79,7 @@ async function loadHistory() {
     tickNow() // 重试期间血糖可能已经过时
     trial.refreshPrefill(trial.now) // 历史到了才知道刚打过短效没有
     historyReady.value = true
+    checkReviews()
   } catch {
     loadFailed.value = true
   }
@@ -166,7 +170,7 @@ const summary = computed(() => {
   return summarizePlan({
     result: r, form: trial.effectiveForm, role: profile.catalog[trial.form.insulinId].role, targets: profile.targets,
     penStep: penStep.value, staples: profile.staples, maxBolus: profile.profile?.maxBolus,
-    exercise: trial.planExercise, snackApplied: trial.snackApplied, dawnOutdated: trial.dawnOutdated,
+    exercise: trial.planExercise, snackApplied: trial.snackApplied, dawnOutdated: trial.dawnOutdated, dawnTooMuch: trial.dawnTooMuch,
   })
 })
 /** 按建议的克数填进表单：运动前补糖按"现在吃快糖"算的，用同样的吸收时间、现在吃，重算的卡片才与建议一致 */
@@ -255,7 +259,7 @@ function setOffset(v: 0 | 30 | 60) {
 }
 async function removeExercise(id: string) {
   try { await showConfirmDialog({ message: '删掉这条运动记录？' }) } catch { return }
-  try { await trial.deleteExercise(id) } catch { showFailToast('删除失败，请重试') }
+  try { await trial.deleteExercise(id); checkReviews() } catch { showFailToast('删除失败，请重试') }
 }
 
 async function onConfirm() {
@@ -296,6 +300,7 @@ async function onConfirm() {
       if (tickNow()) return
       const id = await trial.confirm(Date.now())
       if (id) {
+        checkReviews()
         showSuccessToast('已记录')
         window.scrollTo(0, 0)
       }
@@ -330,6 +335,7 @@ async function saveLow() {
     // 吃的和当前血糖一起保存：要么都存下、要么都不存，失败后重试不会多记一餐
     await records.logTreatment({ time, ...v }, { time: bgAt, value: bg, trend: trial.form.trend, source: 'manual' }, now)
     low.show = false
+    checkReviews()
     showSuccessToast('已记录，15 分钟后复测')
   } catch (err) {
     showFailToast(err instanceof Error ? err.message : '保存失败，请重试')
@@ -360,7 +366,7 @@ const deviation = computed(() => {
     <section class="card">
       <div class="section-row">
         <h2 class="step-heading"><span class="step-no">1</span><label for="bg-field">填当前血糖</label></h2>
-        <LogBg @measured="onMeasured" />
+        <LogBg @measured="onMeasured" @saved="checkReviews" />
       </div>
       <p v-if="stale" class="error" role="alert">血糖已过时，原计划已清空。请重新测量再填。</p>
       <p v-else-if="changedReading" class="error" role="alert">

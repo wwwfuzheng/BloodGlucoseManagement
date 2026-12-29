@@ -325,12 +325,20 @@ describe('早上会升', () => {
   })
 
   it('最近测的和现在用的对不上时提醒，什么时候试算都写，排在更急的提醒后面', () => {
-    const remind = '最近测的和现在用的对不上，可能会打多，请先核对「早上会升」'
+    const remind = '最近测的和现在用的对不上，可能会打多，请先到「专项校准」核对「早上会升」'
     expect(summarizePlan({ ...mk({}), dawnOutdated: true }).alerts).toEqual([remind])
     expect(summarizePlan({ ...mk({ role: 'basal' }), dawnOutdated: true }).alerts).toEqual([remind])
     const none: DoseAdvice = { kind: 'none', reason: 'hypoEvenAtZero' }
     expect(summarizePlan({ ...mk({ units: 6, carbs: 60, doseAdvice: none }), dawnOutdated: true }).alerts)
       .toEqual(['血糖可能会偏低，先不要打短效，按低血糖处理', remind])
     expect(summarizePlan({ ...mk({}), dawnOutdated: false }).alerts).toEqual([])
+  })
+  it('复盘里说要改小或停用时提醒；两处都说就写两行', () => {
+    const review = '早餐可能打多了，请先到「复盘 → 我的系数」核对「早上会升」'
+    expect(summarizePlan({ ...mk({}), dawnTooMuch: true }).alerts).toEqual([review])
+    expect(summarizePlan({ ...mk({ role: 'basal' }), dawnTooMuch: true }).alerts).toEqual([review])
+    expect(summarizePlan({ ...mk({}), dawnOutdated: true, dawnTooMuch: true }).alerts)
+      .toEqual(['最近测的和现在用的对不上，可能会打多，请先到「专项校准」核对「早上会升」', review])
+    expect(summarizePlan({ ...mk({}), dawnTooMuch: false }).alerts).toEqual([])
   })
 })

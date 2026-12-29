@@ -48,7 +48,9 @@ export const ADVICE_COPY: {
 /** 只运动时，吃到上限也避免不了低血糖 */
 export const EXERCISE_HYPO_ALERT = '运动可能让血糖降到低血糖：先吃 15 克快糖、复测后再决定，或这次缩短时间、改成走路'
 /** 最近的测试说明现在用的「早上会升」该改小或停用：处理之前一直提醒 */
-export const DAWN_OUTDATED_ALERT = '最近测的和现在用的对不上，可能会打多，请先核对「早上会升」'
+export const DAWN_OUTDATED_ALERT = '最近测的和现在用的对不上，可能会打多，请先到「专项校准」核对「早上会升」'
+/** 复盘里「早上会升」那张卡片说要改小或停用 */
+export const DAWN_TOO_MUCH_ALERT = '早餐可能打多了，请先到「复盘 → 我的系数」核对「早上会升」'
 /** 只运动、血糖低于 5.0 时（取代黄色的运动前补糖提示） */
 export const EXERCISE_LOW_START_NOTE = '血糖升到 5.0 以上再去运动'
 
@@ -66,10 +68,11 @@ export function summarizePlan(a: {
   exercise?: { names: string[]; recent: boolean }
   /** 刚按建议填了运动前补糖（只运动、不打短效）：不再给"改打 X 单位"的按钮，运动前不劝人打针 */
   snackApplied?: boolean
-  /** 「早上会升」该改小或停用了（trial store 的 dawnOutdated） */
+  /** 「早上会升」该改小或停用了：最近的测试说的，和复盘说的（trial store 的两个同名 getter） */
   dawnOutdated?: boolean
+  dawnTooMuch?: boolean
 }): PlanSummary {
-  const { result, form, role, targets, penStep, staples, maxBolus, exercise, snackApplied, dawnOutdated } = a
+  const { result, form, role, targets, penStep, staples, maxBolus, exercise, snackApplied, dawnOutdated, dawnTooMuch } = a
   const { points, min } = result.prediction
   const lowest = lowestPoint(result.prediction).bg
   const after = points.length > 1 ? points.slice(1) : points
@@ -146,6 +149,7 @@ export function summarizePlan(a: {
     else alerts.push(ADVICE_COPY.doseNone)
   }
   if (dawnOutdated) alerts.push(DAWN_OUTDATED_ALERT)
+  if (dawnTooMuch) alerts.push(DAWN_TOO_MUCH_ALERT)
 
   // 卡片已经说了吃多少（或先吃快糖、复测），不再出黄色补糖提示；血糖低于 5.0 时补上"升到 5.0 以上再去"
   if ((snackAdvice || exerciseHypo) && form.bg !== undefined && form.bg < 5.0) notes.push(EXERCISE_LOW_START_NOTE)

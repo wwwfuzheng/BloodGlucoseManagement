@@ -59,6 +59,7 @@ async function logBasal() {
       time: localTimeOn(props.now, hhmm), insulinId: p.basalHabit.insulinId,
       units: p.basalHabit.unitsPerDose, role: 'basal', source: 'manual',
     }, props.now)
+    void trial.loadReviews(Date.now())
     await trial.loadMeta()
   } catch (e) {
     showFailToast(e instanceof Error ? e.message : '补记失败')
@@ -72,6 +73,7 @@ async function dismissBasal() {
     const next: Meta = { ...(await repo.getMeta()), basalReminderDismissedOn: localDateKey(props.now) }
     await repo.saveMeta(next)
     meta.value = next
+    void trial.loadReviews(Date.now())
     await trial.loadMeta() // 预测从现在起按漏打计算
   } catch (e) {
     showFailToast(e instanceof Error ? e.message : '保存失败')

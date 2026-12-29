@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import Vant from 'vant'
 import { setRepository, useRepository } from '../../src/data/repo'
@@ -56,6 +56,8 @@ async function fillCarbs(w: Awaited<ReturnType<typeof setup>>['wrapper'], v: str
   await flushPromises()
 }
 
+// 留着的旧页面也会听到「切回来」，跟着读一遍
+enableAutoUnmount(afterEach)
 beforeEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
@@ -1173,7 +1175,8 @@ describe('启用了「早上会升」', () => {
   const day = (d: number, h: number) => new Date(2026, 0, d, h).getTime()
   const HABIT = { insulinId: 'glargineU300' as const, times: ['08:00'], unitsPerDose: 20 }
   const AB: DawnRise = { basal: HABIT, points: [{ min: 485, left: 3 }, { min: 600, left: 1.8 }, { min: 720, left: 0 }] }
-  const REMIND = '最近测的和现在用的对不上，可能会打多，请先核对「早上会升」'
+  const REMIND = '最近测的和现在用的对不上，可能会打多，请先到「专项校准」核对「早上会升」'
+  const REVIEW = '早餐可能打多了，请先到「复盘 → 我的系数」核对「早上会升」'
   const until = (check: () => void) => vi.waitFor(check, { timeout: 5000 })
   /** 那天 8:00 测的，升得比现在用的少 */
   const less = (d: number): CalibRecord => ({
@@ -1247,5 +1250,119 @@ describe('启用了「早上会升」', () => {
     // 停用以后就不提醒了
     await useProfileStore().setParams({ icr: 12.5, isf: 2.5, icrBreakfast: undefined, dawn: undefined }, NOW)
     await until(() => expect(third.get('.plan-card').text()).not.toContain(REMIND))
+  })
+
+  describe('复盘里说要改小或停用', () => {
+    type W = Awaited<ReturnType<typeof setup>>['wrapper']
+    const alerts = (w: W) => w.findAll('.plan-card .alert-line').map(a => a.text())
+    const low = { time: day(4, 10) + 30 * 60_000, value: 3.4, source: 'manual' as const }
+    /** 01-04 8:00 按试算打了早餐 */
+    async function breakfast() {
+      await enable()
+      const trial = useTrialStore()
+      trial.resetForm(day(4, 8))
+      trial.form = { ...trial.form, bg: 8, units: 4, carbs: 45 }
+      expect(await trial.confirm(day(4, 8))).toBeDefined()
+    }
+    const lowBreakfast = async () => { await breakfast(); await useRecordsStore().addBg(low, low.time) }
+    /** 记一条血糖，等它存好 */
+    async function logBg(w: W, value: string, time?: string) {
+      const count = (await useRepository().listBg(0, Date.now())).length
+      await btn(w, '记血糖')!.trigger('click')
+      await w.get('.c-bg').setValue(value)
+      if (time) await w.get('.c-time').setValue(time)
+      await w.get('.c-save').trigger('click')
+      await vi.waitFor(async () => expect(await useRepository().listBg(0, Date.now())).toHaveLength(count + 1))
+    }
+
+    it('昨天早餐后低过：今天早上计划卡片提醒；两处都说就写两行；停用以后就没有了', async () => {
+      const { wrapper: w } = await setup({ now: day(5, 8), beforeMount: lowBreakfast })
+      await plan(w, '8', 4, 45)
+      await until(() => expect(alerts(w)).toEqual([REVIEW]))
+      const back = () => document.dispatchEvent(new Event('visibilitychange'))
+      const reading = (await useRepository().listBg(low.time, low.time))[0]!
+      await useRepository().deleteBg(reading.id) // 在别处删掉，切回来
+      back()
+      await until(() => expect(alerts(w)).toEqual([]))
+      await useRepository().saveBg(reading)
+      await useRepository().saveCalibTest(less(3))
+      back()
+      await until(() => expect(alerts(w)).toEqual([REMIND, REVIEW]))
+      await useProfileStore().setParams({ icr: 12.5, isf: 2.5, icrBreakfast: undefined, dawn: undefined }, NOW)
+      await until(() => expect(alerts(w)).toEqual([]))
+    })
+    it('复盘的记录读得慢：计划卡片照常先出来，提醒后到', async () => {
+      let finish!: () => void
+      const wait = new Promise<void>(resolve => { finish = resolve })
+      const { wrapper: w } = await setup({ now: day(5, 8), beforeMount: async () => {
+        await lowBreakfast()
+        const trials = await useRepository().listTrials()
+        vi.spyOn(useRepository(), 'listTrials').mockImplementationOnce(() => wait.then(() => trials))
+      } })
+      await plan(w, '8', 4, 45)
+      expect(alerts(w)).toEqual([])
+      expect(btn(w, '确认并记录')!.attributes('disabled')).toBeUndefined()
+      finish()
+      await until(() => expect(alerts(w)).toEqual([REVIEW]))
+    })
+    it('刚在这里补记了早餐后的低血糖：马上提醒', async () => {
+      const { wrapper: w } = await setup({ now: day(5, 8), beforeMount: breakfast })
+      await plan(w, '8', 4, 45)
+      expect(alerts(w)).toEqual([])
+      await logBg(w, '3.4', '2026-01-04T10:30')
+      await until(() => expect(alerts(w)).toEqual([REVIEW]))
+    })
+    it('在这里记下或删掉什么，都重新读一次；没存成的不读', async () => {
+      const { wrapper: w } = await setup({ now: day(5, 11), beforeMount: async () => {
+        await enable()
+        await useRepository().saveExercise({ id: 'walk', time: day(5, 11) + 30 * 60_000, kind: 'walk', durationMin: 30, source: 'trial' })
+      } })
+      const read = vi.spyOn(useRepository(), 'listParamVersions')
+      const readsOnce = async (act: () => Promise<unknown>) => {
+        await flushPromises()
+        read.mockClear()
+        await act()
+        await until(() => expect(read).toHaveBeenCalledTimes(1))
+      }
+      await readsOnce(() => btn(w, '打了，按习惯补记')!.trigger('click'))
+      await readsOnce(() => btn(w, '没去，删掉')!.trigger('click'))
+      await readsOnce(async () => {
+        await plan(w, '8', 4, 45)
+        vi.spyOn(useTrialStore(), 'confirm').mockRejectedValueOnce(new Error('存不下'))
+        await btn(w, '确认并记录')!.trigger('click')
+        await until(() => expect(dialog.fail).toHaveBeenCalledWith('保存失败，请重试'))
+        expect(read).not.toHaveBeenCalled()
+        await btn(w, '确认并记录')!.trigger('click')
+        await until(() => expect(dialog.success).toHaveBeenCalledWith('已记录'))
+      })
+      await readsOnce(async () => {
+        await fillBg(w, '3.4')
+        await btn(w, '记一下吃了什么')!.trigger('click')
+        await flushPromises()
+        await w.findAll('button.match').find(b => b.text().includes('可乐'))!.trigger('click')
+        await w.get('.low-save').trigger('click')
+        await until(() => expect(dialog.success).toHaveBeenCalledWith('已记录，15 分钟后复测'))
+      })
+    })
+    it('点「还没打」以后也重新读', async () => {
+      const { wrapper: w } = await setup({ now: day(5, 11), beforeMount: enable })
+      await flushPromises()
+      const read = vi.spyOn(useRepository(), 'listParamVersions')
+      await btn(w, '还没打')!.trigger('click')
+      await until(() => expect(read).toHaveBeenCalledTimes(1))
+    })
+    it('没启用：打开、切回来、记录以后都不读复盘的记录', async () => {
+      const { wrapper: w } = await setup({ now: day(5, 8), beforeMount: () => {
+        vi.spyOn(useRepository(), 'listTrials'); vi.spyOn(useRepository(), 'listParamVersions')
+      } })
+      document.dispatchEvent(new Event('visibilitychange'))
+      await plan(w, '8', 4, 45)
+      await btn(w, '确认并记录')!.trigger('click')
+      await until(() => expect(dialog.success).toHaveBeenCalledWith('已记录'))
+      await flushPromises()
+      expect(useRepository().listTrials).not.toHaveBeenCalled()
+      expect(useRepository().listParamVersions).not.toHaveBeenCalled()
+      expect(alerts(w)).toEqual([])
+    })
   })
 })
