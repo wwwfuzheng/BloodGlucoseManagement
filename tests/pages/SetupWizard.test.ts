@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { mount } from '@vue/test-utils'
 import { createPinia, getActivePinia, setActivePinia } from 'pinia'
 import Vant from 'vant'
 import { setRepository, useRepository } from '../../src/data/repo'
@@ -10,6 +10,7 @@ import { buildBackup } from '../../src/data/backup'
 import { DISCLAIMER } from '../../src/copy'
 import { useProfileStore } from '../../src/stores/profile'
 import { freshRepo, saveDawnVersion, DAWN } from '../helpers'
+import { settle } from './settle'
 
 const ui = vi.hoisted(() => ({ confirm: vi.fn(), fail: vi.fn() }))
 vi.mock('vant', async (orig) => ({
@@ -32,7 +33,6 @@ beforeEach(() => {
   ui.confirm.mockReset(); ui.fail.mockReset()
   ui.confirm.mockResolvedValue('confirm')
 })
-const settle = () => new Promise(r => setTimeout(r, 20)).then(() => flushPromises())
 
 describe('SetupWizard', () => {
   it('next is disabled until the disclaimer is accepted', async () => {
@@ -107,7 +107,7 @@ describe('SetupWizard FR-I5 coefficient bounds', () => {
     const inputs = ctx.wrapper.findAll('input')
     await inputs[1]!.setValue('20'); await inputs[2]!.setValue('6'); await inputs[3]!.setValue('6'); await inputs[4]!.setValue('8')
     await btn(ctx.wrapper, '下一步')!.trigger('click') // estimate ICR 12.5 / ISF 2.5
-    await settle()
+    await settle(ctx.wrapper)
     const [icr, isf] = ctx.wrapper.findAll('input').slice(-2)
     return { ...ctx, icr: icr!, isf: isf! }
   }
@@ -116,11 +116,11 @@ describe('SetupWizard FR-I5 coefficient bounds', () => {
   it('out-of-range ICR/ISF is refused with the field and range', async () => {
     const { wrapper, icr, isf } = await toCoefficients()
     await icr.setValue('60')
-    await btn(wrapper, '下一步')!.trigger('click'); await settle()
+    await btn(wrapper, '下一步')!.trigger('click'); await settle(wrapper)
     expect(ui.fail).toHaveBeenLastCalledWith('ICR 应在 2–50 之间')
     expect(onStep4(wrapper)).toBe(true)
     await icr.setValue('12.5'); await isf.setValue('0.3')
-    await btn(wrapper, '下一步')!.trigger('click'); await settle()
+    await btn(wrapper, '下一步')!.trigger('click'); await settle(wrapper)
     expect(ui.fail).toHaveBeenLastCalledWith('ISF 应在 0.5–10 之间')
     expect(onStep4(wrapper)).toBe(true)
   })
@@ -129,18 +129,18 @@ describe('SetupWizard FR-I5 coefficient bounds', () => {
     const { wrapper, isf } = await toCoefficients()
     await isf.setValue('1')
     ui.confirm.mockRejectedValueOnce('cancel')
-    await btn(wrapper, '下一步')!.trigger('click'); await settle()
+    await btn(wrapper, '下一步')!.trigger('click'); await settle(wrapper)
     expect(ui.confirm).toHaveBeenLastCalledWith({ message: '敏感系数 与按习惯估算的 2.5 相差较大，确定吗？' })
     expect(JSON.stringify(ui.confirm.mock.calls)).not.toMatch(/ICR|ISF/)
     expect(onStep4(wrapper)).toBe(true)
-    await btn(wrapper, '下一步')!.trigger('click'); await settle()
+    await btn(wrapper, '下一步')!.trigger('click'); await settle(wrapper)
     expect(onStep4(wrapper)).toBe(false)
     expect(wrapper.text()).toContain('目标值')
   })
 
   it('the unchanged estimate continues without questions', async () => {
     const { wrapper } = await toCoefficients()
-    await btn(wrapper, '下一步')!.trigger('click'); await settle()
+    await btn(wrapper, '下一步')!.trigger('click'); await settle(wrapper)
     expect(ui.confirm).not.toHaveBeenCalled()
     expect(onStep4(wrapper)).toBe(false)
   })
@@ -278,12 +278,12 @@ describe('重新设置时的早餐系数和早上会升', () => {
     if (dawn) { await saveDawnVersion(useRepository(), DAWN, 2000); await store.load() }
     const pinia = getActivePinia()!
     const w = mount(SetupWizard, { global: { plugins: [pinia, createAppRouter(), Vant] } })
-    await settle()
+    await settle(w)
     await w.find('.van-checkbox').trigger('click')
     for (let i = 0; i < 2; i++) await btn(w, '下一步')!.trigger('click')
     const inputs = w.findAll('input')
     await inputs[1]!.setValue('20'); await inputs[2]!.setValue('6'); await inputs[3]!.setValue('6'); await inputs[4]!.setValue('8')
-    for (let i = 0; i < 2; i++) { await btn(w, '下一步')!.trigger('click'); await settle() }
+    for (let i = 0; i < 2; i++) { await btn(w, '下一步')!.trigger('click'); await settle(w) }
     expect(w.text()).toContain('最后核对一次')
     return w
   }
@@ -322,7 +322,7 @@ describe('换手机和全部清空后恢复', () => {
     const file = w.get('input[type=file]')
     Object.defineProperty(file.element, 'files', { value: [new File([JSON.stringify(content)], '备份.json')], configurable: true })
     await file.trigger('change')
-    await settle()
+    await settle(w)
   }
   it('勾选声明后才可选文件，确认前不写入，确认后可直接试算', async () => {
     const file = await sourceFile()

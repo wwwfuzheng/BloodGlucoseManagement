@@ -12,6 +12,7 @@ import { useRecordsStore } from '../../src/stores/records'
 import App from '../../src/App.vue'
 import ReviewPage from '../../src/pages/ReviewPage.vue'
 import { DAWN, freshRepo, saveDawnVersion, saveReviewedMeal } from '../helpers'
+import { settle } from './settle'
 
 const dialog = vi.hoisted(() => ({ show: vi.fn(), fail: vi.fn(), success: vi.fn() }))
 vi.mock('vant', async (orig) => ({
@@ -46,10 +47,9 @@ async function setup(trials: TrialRecord[]) {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/review', component: ReviewPage }] })
   await router.push('/review')
   const w = mount(App, { global: { plugins: [pinia, router, Vant], stubs: { ReviewChart: true } } })
-  await settle()
+  await settle(w)
   return { w, profile }
 }
-const settle = () => new Promise(r => setTimeout(r, 40)).then(() => flushPromises())
 const btn = (w: ReturnType<typeof mount>, text: string) => w.findAll('button').find(b => b.text().trim() === text)
 const filled = (id: string, actualBg: number, interfered = false): TrialRecord =>
   trial(id, { review: { dueAt: DUE, actualBg, interfered, filledAt: NOW - 1000 } })
@@ -66,7 +66,7 @@ describe('ReviewPage', () => {
     const button = btn(w, text)
     expect(button, text).toBeDefined()
     await button!.trigger('click')
-    await settle()
+    await settle(w)
   }
 
   it('按到期时间倒序分批展示，可展开较早的待办且保留输入', async () => {
@@ -126,7 +126,7 @@ describe('ReviewPage', () => {
     window.dispatchEvent(new PopStateEvent('popstate'))
     await vi.waitFor(() => expect(btn(w, '清理全部待复盘')!.attributes('disabled')).toBeUndefined())
     confirm()
-    await settle()
+    await settle(w)
     expect(w.get(badge).text()).toBe('2')
     expect(await useRepository().listDueReviews(NOW)).toHaveLength(2)
     await click(w, '清理全部待复盘')
@@ -140,7 +140,7 @@ describe('ReviewPage', () => {
     expect(w.get(badge).text()).toBe('1')
     vi.setSystemTime(tomorrow + 60000)
     document.dispatchEvent(new Event('visibilitychange'))
-    await settle()
+    await settle(w)
     expect(w.get(badge).text()).toBe('2')
     expect((w.findAll('.f-actual')[1]!.element as HTMLInputElement).value).toBe('7.1')
     await click(w, '清理今天以前')
@@ -157,7 +157,7 @@ describe('ReviewPage', () => {
     expect(w.find('.review-card').exists()).toBe(false)
     await useRepository().saveTrial(trial('t'))
     document.dispatchEvent(new Event('visibilitychange'))
-    await settle()
+    await settle(w)
     expect((w.get('.f-actual').element as HTMLInputElement).value).toBe('')
     expect((w.get('.f-interfered').element as HTMLInputElement).checked).toBe(false)
   })
@@ -200,7 +200,7 @@ describe('ReviewPage', () => {
     const repo = useRepository()
     await repo.saveBg(value)
     document.dispatchEvent(new Event('visibilitychange'))
-    await settle()
+    await settle(w)
     expect(w.text()).toContain('11:58')
     expect(w.text()).toContain('8.8')
     expect(await repo.listDueReviews(NOW)).toHaveLength(1)
@@ -274,7 +274,7 @@ describe('ReviewPage', () => {
     expect(w.findAll('.param-meaning')).toHaveLength(1)
     await useRepository().saveBg({ id: 'low', time: DUE, value: 3.3, source: 'manual' })
     document.dispatchEvent(new Event('visibilitychange'))
-    await settle()
+    await settle(w)
     ascending(order('近 14 天出现过低血糖', '现在用的系数', '原来的预测准吗？'))
   })
 
@@ -297,7 +297,7 @@ describe('ReviewPage', () => {
     await click(w, '每日复盘')
     vi.setSystemTime(NOW + 3600000)
     document.dispatchEvent(new Event('visibilitychange'))
-    await settle()
+    await settle(w)
     expect(w.get('.review-card').text()).toContain('16:00')
     expect(w.get('.next-review').text()).toContain('17:00')
   })
@@ -306,7 +306,7 @@ describe('ReviewPage', () => {
     const { w } = await setup([trial('t'), at('later', NOW)])
     await useRepository().saveBg({ id:'ready', time:DUE - 60000, value:7, source:'manual' })
     document.dispatchEvent(new Event('visibilitychange'))
-    await settle()
+    await settle(w)
     expect(w.get('.queue').text()).toContain('1 条已有实测')
     expect(w.get('.review-card').text()).toContain('用这条完成复盘')
     await click(w, '我的系数')
@@ -318,7 +318,7 @@ describe('ReviewPage', () => {
     const { w } = await setup([trial('a'), trial('b')])
     await useRepository().saveBg({id:'reading', time:DUE-60000, source:'manual', value:7.3})
     document.dispatchEvent(new Event('visibilitychange'))
-    await settle()
+    await settle(w)
     await click(w, '用这条完成复盘')
     const remaining = w.get('.review-card')
     expect(remaining.text()).toContain('已用于另一条复盘')
@@ -334,7 +334,7 @@ describe('ReviewPage', () => {
     await repo.saveTrial(trial('t', {review:{ dueAt:DUE, interfered:true, change:'dose' }}))
     await repo.saveBg({ id:'r',time:DUE,value:4.2,source:'manual' })
     document.dispatchEvent(new Event('visibilitychange'))
-    await settle()
+    await settle(w)
     expect(w.get('.daily-risk').text()).toContain('低血糖')
     expect((w.get('.f-interfered').element as HTMLInputElement).checked).toBe(true)
     expect((w.get('.change-kind').element as HTMLSelectElement).value).toBe('dose')
@@ -348,7 +348,7 @@ describe('ReviewPage', () => {
     await useRepository().saveTrial(trial('gone', { paramVersionId, review: undefined }))
     await useRepository().saveBg({ id:'low', time:DUE, value:3.3, source:'manual' })
     document.dispatchEvent(new Event('visibilitychange'))
-    await settle()
+    await settle(w)
     expect(w.get('.daily-risk').text()).toContain('低血糖')
     expect(w.get('.daily-risk').text()).toContain('12:00')
     expect(w.find('.review-card').exists()).toBe(false)
@@ -364,7 +364,7 @@ describe('ReviewPage', () => {
     await useRepository().saveCalibTest({ id:'test', kind:'basal', insulinId:'aspart', startedAt:NOW - 60_000,
       status:'running', startBg:8, dueAt:NOW + 3600000 })
     document.dispatchEvent(new Event('visibilitychange'))
-    await settle()
+    await settle(w)
     expect(w.get('.running-test').text()).toContain('16:00')
     expect(w.get('.running-test').attributes('href')).toBe('#/calibrate')
   })
@@ -385,7 +385,7 @@ describe('ReviewPage', () => {
     expect(w.get(badge).text()).toBe('1')
     await w.find('.f-actual').setValue('7.4')
     await btn(w, '保存')!.trigger('click')
-    await settle()
+    await settle(w)
     const repo = useRepository()
     const t = await repo.getTrial('t1')
     expect(t!.review).toMatchObject({ dueAt: DUE, actualBg: 7.4, interfered: false, filledAt: NOW, measuredAt: DUE, bgId: expect.any(String) })
@@ -405,7 +405,7 @@ describe('ReviewPage', () => {
     await w.find('.f-actual').setValue('12')
     await w.find('.f-interfered').setValue(true)
     await btn(w, '保存')!.trigger('click')
-    await settle()
+    await settle(w)
     expect((await useRepository().getTrial('t1'))!.review!.interfered).toBe(true)
     expect(w.text()).toContain('已复盘 1 次，有效 0 次')
     expect(w.text()).toContain('还没有有效复盘')
@@ -416,7 +416,7 @@ describe('ReviewPage', () => {
     for (const v of ['', '0.5', '40', 'abc']) {
       await w.find('.f-actual').setValue(v)
       await btn(w, '保存')!.trigger('click')
-      await settle()
+      await settle(w)
     }
     expect(dialog.fail).toHaveBeenCalledTimes(4)
     expect(dialog.fail).toHaveBeenCalledWith('血糖应在 1.1–33.3 之间')
@@ -435,7 +435,7 @@ describe('ReviewPage', () => {
     const { w, profile } = await setup([])
     for (let i = 0; i < 10; i++) await useRepository().saveTrial({ ...filled('f' + i, 7), paramVersionId: profile.params!.id })
     document.dispatchEvent(new Event('visibilitychange'))
-    await settle()
+    await settle(w)
     expect(w.text()).toContain('已积累 10 次有效复盘')
     expect(w.text()).toContain('和医生核对')
     expect(profile.profile!.calibrationMode).toBe(true)
@@ -448,7 +448,7 @@ describe('ReviewPage', () => {
     expect(w.text()).not.toContain('3.0')
     const { w: w2, profile } = await setup([])
     await profile.updateProfile({ reviewDelayMin: 150 })
-    await settle()
+    await settle(w)
     expect(w2.text()).toContain('约 2.5 小时会出现在这里')
   })
 

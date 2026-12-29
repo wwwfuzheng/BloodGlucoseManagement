@@ -19,6 +19,7 @@ import { readFileSync } from 'node:fs'
 import type { DawnRise } from '../../src/engine/types'
 import { candidateKey } from '../../src/ui/candidate'
 import { dose, freshRepo, saveDawnVersion } from '../helpers'
+import { settle } from './settle'
 
 const ui = vi.hoisted(() => ({ confirm: vi.fn(), fail: vi.fn(), success: vi.fn(), dialog: vi.fn() }))
 vi.mock('vant', async (orig) => ({
@@ -56,25 +57,24 @@ async function setup(withHistory = false) {
     await router.push('/settings')
   }
   const w = mount(withHistory ? App : SettingsPage, { global: { plugins: [pinia, router, Vant] } })
-  await settle()
+  await settle(w)
   return { w, profile, router }
 }
 type W = Awaited<ReturnType<typeof setup>>['w']
-const settle = () => new Promise(r => setTimeout(r, 40)).then(() => flushPromises())
 const field = (w: W, name: string) => w.find(`input[name="${name}"]`)
 const btn = (w: W, text: string) => w.findAll('button').find(b => b.text().trim() === text)!
-const click = async (w: W, text: string) => { await btn(w, text).trigger('click'); await settle() }
+const click = async (w: W, text: string) => { await btn(w, text).trigger('click'); await settle(w) }
 const open = async (w: W, title: string) => {
   const heading = w.findAll('.van-collapse-item__title').find(t => t.text().startsWith(title))
   expect(heading, title).toBeDefined()
   await heading!.trigger('click')
-  await settle()
+  await settle(w)
 }
 async function feedFile(w: W, text: string) {
   const input = w.find('input[type="file"]')
   Object.defineProperty(input.element, 'files', { value: [new File([text], 'b.json')], configurable: true })
   await input.trigger('change')
-  await settle()
+  await settle(w)
 }
 
 beforeEach(() => {
@@ -203,11 +203,11 @@ describe('本机数据管理', () => {
     expect(local.busy).toBe(true)
     if (event === 'popstate') window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }))
     else w.unmount()
-    await settle()
+    await settle(w)
     expect(local.busy).toBe(false)
     if (operation === '导入' && step === 1) pending.reject('cancel')
     else pending.resolve('confirm')
-    await settle()
+    await settle(w)
     expect(ui.confirm).toHaveBeenCalledTimes(step)
     expect(ui.success).not.toHaveBeenCalled()
     expect((await repo.listDoses(0, Infinity)).map(d => d.id)).toEqual(['d'])
@@ -265,7 +265,7 @@ describe('SettingsPage', () => {
     expect(w.text()).toContain('按习惯估算：碳水系数 12.5 · 敏感系数 2.5')
     await field(w, 'icr').setValue('11')
     await click(w, '保存系数')
-    await settle()
+    await settle(w)
     const list = await useRepository().listParamVersions()
     expect(list[0]).toMatchObject({ icr: 11, source: 'manual' })
     expect(ui.confirm).not.toHaveBeenCalled() // 前后都没有早餐系数，不多弹窗
@@ -281,7 +281,7 @@ describe('SettingsPage', () => {
     await field(w, 'icr').setValue('11')
     expect(w.get('.param-meaning').text()).toContain('12.5') // 没保存就还是现在用的
     await click(w, '保存系数')
-    await settle()
+    await settle(w)
     expect(w.get('.param-meaning').text()).toContain('1 单位短效大约能抵 11 克碳水')
   })
 
@@ -319,7 +319,7 @@ describe('SettingsPage', () => {
       const list = await useRepository().listParamVersions() // 新→旧，和页面上的顺序一致
       const row = w.findAll('.history li')[list.findIndex(v => v.id === id)]!
       await row.get('button').trigger('click')
-      await settle()
+      await settle(w)
     }
     const first = (await useRepository().listParamVersions()).at(-1)!
     await restore(first.id)
@@ -430,7 +430,7 @@ describe('SettingsPage', () => {
       await field(w, 'icr').setValue('10')
       await click(w, '保存系数')
       await w.findAll('.history li')[1]!.get('button').trigger('click')
-      await settle()
+      await settle(w)
       expect(lines()).toContain('早餐碳水系数不变，仍是 9')
     })
 
@@ -662,7 +662,7 @@ describe('SettingsPage', () => {
     await open(w, '高级：胰岛素曲线')
     await field(w, 'curve-aspart-tp').setValue('160')
     await w.find('[name="save-curve-aspart"]').trigger('click')
-    await settle()
+    await settle(w)
     expect(w.find('[data-test="curve-err-aspart"]').text()).toContain('峰值时间必须大于 0 且小于作用总时长的一半')
     expect(profile.profile!.curveOverrides).toEqual({})
     expect((await useRepository().getProfile())!.curveOverrides).toEqual({})
@@ -673,16 +673,16 @@ describe('SettingsPage', () => {
     await open(w, '高级：胰岛素曲线')
     await field(w, 'curve-aspart-tp').setValue('70')
     await w.find('[name="save-curve-aspart"]').trigger('click')
-    await settle()
+    await settle(w)
     await field(w, 'curve-glargineU300-r').setValue('400')
     await w.find('[name="save-curve-glargineU300"]').trigger('click')
-    await settle()
+    await settle(w)
     expect(profile.profile!.curveOverrides).toEqual({
       aspart: { type: 'exponential', tp: 70, td: 300 },
       glargineU300: { type: 'trapezoid', r: 400, p: 1440, e: 1840 },
     })
     await w.find('[name="reset-curve-aspart"]').trigger('click')
-    await settle()
+    await settle(w)
     expect(Object.keys(profile.profile!.curveOverrides)).toEqual(['glargineU300'])
   })
 
@@ -776,10 +776,10 @@ describe('SettingsPage', () => {
     expect(w.text()).toContain('校准期已开启')
     ui.confirm.mockRejectedValueOnce('cancel')
     await w.find('.van-switch').trigger('click')
-    await settle()
+    await settle(w)
     expect(profile.profile!.calibrationMode).toBe(true)
     await w.find('.van-switch').trigger('click')
-    await settle()
+    await settle(w)
     expect(ui.confirm).toHaveBeenCalledTimes(2)
     expect(profile.profile!.calibrationMode).toBe(false)
     expect(w.text()).toContain('校准期已关闭')
@@ -891,7 +891,7 @@ describe('SettingsPage', () => {
     await click(w, '保存提醒间隔')
     expect(profile.profile!.backupIntervalDays).toBe(3)
     await w.findAll('.van-radio').find(r => r.text() === '210 分钟')!.trigger('click')
-    await settle()
+    await settle(w)
     expect(profile.profile!.reviewDelayMin).toBe(210)
   })
 
@@ -967,9 +967,9 @@ describe('SettingsPage', () => {
     expect(ui.dialog.mock.calls[0]![0].message).toBe(DISCLAIMER)
     ui.confirm.mockRejectedValueOnce('cancel')
     const rerun = () => w.findAll('.van-cell').find(c => c.text().includes('重新运行设置向导'))!.trigger('click')
-    await rerun(); await settle()
+    await rerun(); await settle(w)
     expect(router.currentRoute.value.path).not.toBe('/setup')
-    await rerun(); await settle()
+    await rerun(); await settle(w)
     expect(router.currentRoute.value.path).toBe('/setup')
   })
 
@@ -1011,7 +1011,7 @@ describe('SettingsPage', () => {
     await open(w, '食物')
     await click(w, '修改')
     await w.findAll('.van-checkbox').find(c => c.text().startsWith('面条'))!.trigger('click')
-    await settle()
+    await settle(w)
     await click(w, '完成')
     expect(profile.profile!.stapleFoodIds).toContain('noodles')
     expect(w.findAll('.van-tag').some(t => t.text().startsWith('面条'))).toBe(true)
@@ -1025,7 +1025,7 @@ describe('SettingsPage', () => {
     await click(w, '修改')
     // an alias no builtin food carries, so only the custom food can match, and only through its alias
     await w.find('.popup input[type="search"]').setValue('测试别名甲')
-    await settle()
+    await settle(w)
     expect(w.findAll('.van-checkbox').map(c => c.text())).toEqual(['某主食'])
   })
 
@@ -1053,7 +1053,7 @@ describe('SettingsPage', () => {
     expect(boxes()).toContain('旧主食'); expect(boxes()).toContain('怪水果'); expect(boxes()).not.toContain('没选的水果')
     for (const n of ['旧主食', '怪水果'])
       await w.findAll('.van-checkbox').find(c => c.text() === n)!.trigger('click')
-    await settle()
+    await settle(w)
     await click(w, '完成')
     expect(profile.profile!.stapleFoodIds).toEqual([])
   })
@@ -1115,7 +1115,7 @@ describe('SettingsPage', () => {
     expect(profile.exerciseScale).toBe(1.5)
     expect(ui.success).toHaveBeenCalled()
     const w2 = mount(SettingsPage, { global: { plugins: [getActivePinia()!, createAppRouter(), Vant] } })
-    await settle()
+    await settle(w2)
     await open(w2, '用药与习惯')
     expect(btn(w2, '偏大').classes()).toContain('on')
     expect(btn(w2, '一般').classes()).not.toContain('on')
