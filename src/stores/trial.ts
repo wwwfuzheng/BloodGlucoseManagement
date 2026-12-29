@@ -53,7 +53,7 @@ export const useTrialStore = defineStore('trial', {
     confirming: false,
     /** meta.basalReminderDismissedOn：今天点了「还没打」时，预测按漏打计算 */
     basalDismissedOn: undefined as string | undefined,
-    /** 专项校准的测试，看现在用的「早上会升」还对不对；读不到时为空 */
+    /** 专项校准的测试，看现在用的「早上会升」还对不对；从没读到过时为空 */
     calibTests: [] as CalibRecord[],
     /** 当前血糖是什么时候填的（过时检查用） */
     bgEnteredAt: undefined as EpochMs | undefined,
@@ -181,16 +181,15 @@ export const useTrialStore = defineStore('trial', {
       this.bgEnteredAt = bg === undefined ? undefined : now
     },
     /**
-     * 读取「还没打」标记和专项校准的测试，各读各的，一个失败不影响另一个。标记读取失败时按未标记处理
-     * （未记录的长效视为已打，偏向少打胰岛素）；测试读取失败时不提醒「早上会升」要核对。
+     * 读取「还没打」标记和专项校准的测试，各读各的，一个失败不影响另一个。读取失败时留着上次读到的。
+     * 从没读到过时，标记按没点过算（没记录的长效视为已打，偏向少打胰岛素），也不提醒「早上会升」要核对。
      */
     async loadMeta() {
       const repo = useRepository()
-      const [meta, tests] = await Promise.all([
-        repo.getMeta().catch(() => undefined), repo.listCalibTests().catch(() => []),
+      await Promise.all([
+        repo.getMeta().then(meta => { this.basalDismissedOn = meta.basalReminderDismissedOn }, () => {}),
+        repo.listCalibTests().then(tests => { this.calibTests = tests }, () => {}),
       ])
-      this.basalDismissedOn = meta?.basalReminderDismissedOn
-      this.calibTests = tests
     },
     resetForm(now: EpochMs) {
       const profile = useProfileStore()

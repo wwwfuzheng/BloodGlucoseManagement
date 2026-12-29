@@ -1,25 +1,17 @@
 import { calibMealDelayMin } from '../engine/calibrate'
-import { DAWN_RULES, dawnEndMin, dawnLeft } from '../engine/dawn'
+import { DAWN_RULES, dawnLeft } from '../engine/dawn'
 import { DAWN_TEST, type DawnChange, type DawnNeed, type DawnState, type DawnStop, type DawnWhy } from '../engine/dawnTest'
 import type { DawnAdvice } from '../engine/dawnReview'
 import { localTimeOn } from '../engine/time'
 import { runTrial, type TrialContext, type TrialForm } from '../engine/trial'
 import type { DawnPoint, DawnRise, EpochMs, InsulinId, Params } from '../engine/types'
 import { clock, type StepStatus } from './calibrate'
-import { breakfastLine } from './paramText'
+import { breakfastLine, dawnParts, dawnSpan } from './paramText'
 import { range } from './planSummary'
 
 /** 「早上会升」在页面上怎么写。数据怎么算在 engine/dawnTest.ts 和 ui/dawn.ts */
 
 const fmt = (left: number): string => left.toFixed(1)
-/** 从几点升到几点、一共升多少；升完就不再往后写 */
-export function dawnParts(points: DawnPoint[]): { from: string; to: string; total: string } {
-  return { from: clock(points[0]!.min / 60), to: clock(dawnEndMin(points) / 60), total: fmt(points[0]!.left) }
-}
-export function dawnSpan(d: DawnRise): string {
-  const { from, to, total } = dawnParts(d.points)
-  return `${from}–${to} 约 ${total}`
-}
 function riseText(points: DawnPoint[]): string {
   const { from, to, total } = dawnParts(points)
   return `${from} 到 ${to} 约升 ${total}`

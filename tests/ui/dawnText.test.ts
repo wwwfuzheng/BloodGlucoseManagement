@@ -7,8 +7,9 @@ import { APP_DEFAULT_TARGETS, effectiveTargets } from '../../src/engine/params'
 import type { TrialContext } from '../../src/engine/trial'
 import type { DawnPoint, DawnRise, Params } from '../../src/engine/types'
 import {
-  changeText, confirmLines, dawnAfter, dawnDoseLine, dawnLines, dawnSpan, dawnStatus, mergeText, needText,
+  changeText, confirmLines, dawnAfter, dawnDoseLine, dawnLines, dawnStatus, mergeText, needText,
 } from '../../src/ui/dawnText'
+import { dawnSpan } from '../../src/ui/paramText'
 import { DAWN, DAWN_HABIT } from '../helpers'
 
 const HOUR = 3_600_000

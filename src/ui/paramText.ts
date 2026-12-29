@@ -1,5 +1,15 @@
-import type { Params } from '../engine/types'
-import { dawnSpan } from './dawnText'
+import { dawnEndMin } from '../engine/dawn'
+import type { DawnPoint, DawnRise, Params } from '../engine/types'
+import { clock } from './calibrate'
+
+/** 早上会升：从几点升到几点、一共升多少；升完就不再往后写 */
+export function dawnParts(points: DawnPoint[]): { from: string; to: string; total: string } {
+  return { from: clock(points[0]!.min / 60), to: clock(dawnEndMin(points) / 60), total: points[0]!.left.toFixed(1) }
+}
+export function dawnSpan(d: DawnRise): string {
+  const { from, to, total } = dawnParts(d.points)
+  return `${from}–${to} 约 ${total}`
+}
 
 export function paramSummary(p: Params): string {
   const breakfast = p.icrBreakfast === undefined ? '' : ` · 早餐 ${p.icrBreakfast}`

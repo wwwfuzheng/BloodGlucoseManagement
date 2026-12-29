@@ -1,6 +1,6 @@
 import { floor1 } from '../engine/dawn'
 import type { DawnRise } from '../engine/types'
-import { dawnParts } from './dawnText'
+import { dawnParts } from './paramText'
 
 export interface ParamMeaningItem { name: string; value: string; unit: string; means: string; example: string; direction: string }
 
