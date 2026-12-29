@@ -43,7 +43,8 @@ const PAGE_SIZE = 5
 const limit = ref(PAGE_SIZE)
 const due = shallowRef<TrialRecord[]>([])
 const trials = shallowRef<TrialRecord[]>([])
-const runningTest = shallowRef<CalibRecord>()
+const tests = shallowRef<CalibRecord[]>([])
+const runningTest = computed(() => tests.value.find(t => t.status === 'running'))
 const now = ref(Date.now())
 const history = shallowRef<ReviewHistory>({ bg: [], doses: [], meals: [], exercises: [] })
 const rows = shallowRef<ReviewRow[]>([])
@@ -83,7 +84,8 @@ const currentCount = computed(() => rows.value.filter(r => r.quality !== 'exclud
   && r.trial.paramVersionId === profile.params?.id && r.trial.form.insulinId === profile.profile?.bolusInsulinId).length)
 const remind = computed(() => shouldOfferExitCalibration(!!profile.profile?.calibrationMode, currentCount.value)
   && !rows.value.some(r => r.low && r.trial.paramVersionId === profile.params?.id))
-const breakfast = computed(() => breakfastFrom({ trials: trials.value, history: history.value, rows: rows.value }, versions.value, now.value))
+const breakfast = computed(() => breakfastFrom(
+  { trials: trials.value, history: history.value, rows: rows.value, tests: tests.value }, versions.value, now.value))
 /** 照早餐建议改完以后的系数，没有可改的就没有 */
 const breakfastNext = computed(() => breakfast.value && profile.params && breakfastChange(breakfast.value.advice, paramsOf(profile.params)))
 // 只是推荐起点时不提，免得天天提醒。近 14 天有低血糖时不会建议多打（tighten），不会和页面上方的低血糖提醒矛盾
@@ -96,16 +98,15 @@ async function refresh() {
   const time = Date.now()
   if (state.value === 'error') state.value = 'loading'
   try {
-    const [pending, data, tests, stored, savedVersions] = await Promise.all([
-      reviews.loadDue(time), readReviews(time), useRepository().listCalibTests().catch(() => []), useRepository().getProfile(),
-      useRepository().listParamVersions(),
+    const [pending, data, stored, savedVersions] = await Promise.all([
+      reviews.loadDue(time), readReviews(time), useRepository().getProfile(), useRepository().listParamVersions(),
     ])
     if (!pending) { state.value = 'error'; return }
     if (JSON.stringify(stored) !== JSON.stringify(profile.profile)) await profile.load()
     if (!profile.isSetup) { await router.replace('/setup'); return }
     now.value = time
     trials.value = data.trials
-    runningTest.value = tests.find(t => t.status === 'running')
+    tests.value = data.tests
     history.value = data.history
     due.value = pending
     rows.value = data.rows

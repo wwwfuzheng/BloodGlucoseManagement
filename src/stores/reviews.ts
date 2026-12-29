@@ -1,7 +1,11 @@
-import type { BgReading, ParamVersion, TrialRecord } from '../data/schema'
+import type { BgReading, CalibRecord, ParamVersion, TrialRecord } from '../data/schema'
 import { newId, useRepository } from '../data/repo'
+import { afternoonBasal } from '../engine/calibrate'
+import { dawnState, type DawnState } from '../engine/dawnTest'
 import { paramsOf } from '../engine/params'
 import { breakfastReport, type BreakfastReport } from '../ui/breakfast'
+import type { ReportInput } from '../ui/breakfastSamples'
+import { dawnEvidence, dawnReport, type DawnReport } from '../ui/dawn'
 import { usedReadings } from '../ui/reviewQueue'
 import { buildReviewRow, firstLow, MATCH_MS, reviewTimes, type ReviewHistory, type ReviewRow } from '../ui/reviewEvidence'
 import { useProfileStore } from './profile'
@@ -15,8 +19,9 @@ export async function readReviews(now: number) {
   const firstDay = new Date(now)
   firstDay.setDate(firstDay.getDate() - 59)
   firstDay.setHours(0, 0, 0, 0)
-  const [bg, doses, meals, exercises] = await Promise.all([
+  const [bg, doses, meals, exercises, tests] = await Promise.all([
     repo.listBg(Math.min(from, firstDay.getTime()), now), repo.listDoses(from, now), repo.listMeals(from, now), repo.listExercises(from, now),
+    repo.listCalibTests(),
   ])
   const history: ReviewHistory = { bg, doses, meals, exercises }
   const rows: ReviewRow[] = [], comparison: ReviewRow[] = []
@@ -32,21 +37,41 @@ export async function readReviews(now: number) {
       })
     }
   }
-  return { trials, history, rows, comparison }
+  return { trials, history, rows, comparison, tests }
 }
 
 export async function readReviewRows(now: number) {
   return (await readReviews(now)).comparison
 }
 
-/** 复盘页显示和确认保存时重算都走这里，两边用的数据才一样。还没设置好时没有 */
-export function breakfastFrom(
-  { trials, history, rows }: { trials: TrialRecord[]; history: ReviewHistory; rows: ReviewRow[] },
-  versions: ParamVersion[], now: number,
-): BreakfastReport | undefined {
+/** readReviews 读出来的，推荐要用的几样 */
+export interface ReviewData { trials: TrialRecord[]; history: ReviewHistory; rows: ReviewRow[]; tests: CalibRecord[] }
+
+// 下面几个，页面显示和确认保存时重算都走这里，两边用的数据才一样。还没设置好时都没有
+
+function reportInput({ trials, history, rows, tests }: ReviewData, versions: ParamVersion[], now: number): ReportInput | undefined {
   const { profile, params, targets } = useProfileStore()
-  if (!profile || !params) return
-  return breakfastReport({ trials, history, rows, versions, profile, params: paramsOf(params), targets, now })
+  return profile && params && { trials, history, rows, tests, versions, profile, params: paramsOf(params), targets, now }
+}
+
+/** 启用了「早上会升」时没有：早餐和全天用同一个碳水系数 */
+export function breakfastFrom(data: ReviewData, versions: ParamVersion[], now: number): BreakfastReport | undefined {
+  const input = reportInput(data, versions, now)
+  return input && !input.params.dawn ? breakfastReport(input) : undefined
+}
+
+/** 从日常早餐看「早上会升」该不该改小；没启用时没有 */
+export function dawnReportFrom(data: ReviewData, versions: ParamVersion[], now: number): DawnReport | undefined {
+  const input = reportInput(data, versions, now)
+  return input?.params.dawn ? dawnReport(input) : undefined
+}
+
+/** 早上测试的结果，和现在能不能启用、该不该改 */
+export function dawnStateFrom(data: ReviewData, versions: ParamVersion[], now: number): DawnState | undefined {
+  const input = reportInput(data, versions, now)
+  if (!input) return
+  const { tests, params, profile: { basalHabit: habit } } = input
+  return dawnState({ tests, now, habit, current: params.dawn, afternoon: afternoonBasal(tests, now, habit), ...dawnEvidence(input) })
 }
 
 export interface ReviewInput {

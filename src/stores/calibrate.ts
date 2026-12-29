@@ -1,10 +1,12 @@
+import { markRaw } from 'vue'
 import { defineStore } from 'pinia'
 import type { DoseEvent, EpochMs, ExerciseEvent, InsulinCatalog, MealEvent, Targets, Trend } from '../engine/types'
 import {
   afternoonBasal, bgBlock, CALIB, calibMealDelayMin, calibrate, cautiousParams, dawnBasalIssue, forRatio, inDawnHours, interference,
   startBlocks, testDurationMin, unitOptions, type CalibBlock, type CalibKind, type CalibResult,
 } from '../engine/calibrate'
-import { dawnLess, dawnOutcome, wentLow } from '../engine/dawnTest'
+import type { DawnAdvice } from '../engine/dawnReview'
+import { dawnLess, dawnOutcome, wentLow, type DawnChange, type DawnState } from '../engine/dawnTest'
 import { basalDeviationEffect, basalMissed, withAssumedBasal } from '../engine/basal'
 import { checkParams } from '../engine/bounds'
 import type { BreakfastAdvice } from '../engine/breakfastIcr'
@@ -17,7 +19,8 @@ import { breakfastChange } from '../ui/breakfast'
 import { BACKFILL_INTERFERED, BACKFILL_WHY, backfillRangeText } from '../ui/calibrate'
 import { adoptionBlock, candidateKey, sourceTests, type Comparison } from '../ui/candidate'
 import { compareCandidate } from '../ui/reviewInsights'
-import { breakfastFrom, readReviewRows, readReviews } from './reviews'
+import { writeDawn } from './dawn'
+import { breakfastFrom, dawnStateFrom, readReviewRows, readReviews, type ReviewData } from './reviews'
 import { useProfileStore, validSource, writeVersion } from './profile'
 import { LOAD_AHEAD, RECENT_MS, useRecordsStore } from './records'
 import { BG_STALE_MS } from './trial'
@@ -156,6 +159,8 @@ export const useCalibrateStore = defineStore('calibrate', {
     /** load 时读的近 13 天记录 */
     past: { doses: [], meals: [], exercises: [], bg: [] } as CalibHistory,
     basalDismissedOn: undefined as string | undefined,
+    /** load 时读的试算、复盘和血糖，看能不能启用「早上会升」用 */
+    reviews: undefined as ReviewData | undefined,
     busy: false,
   }),
   getters: {
@@ -213,15 +218,20 @@ export const useCalibrateStore = defineStore('calibrate', {
         })
       }
     },
+    /** 第 2 步现在的情况；还没读过记录时没有 */
+    dawn(s): (now: EpochMs) => DawnState | undefined {
+      return now => s.reviews && dawnStateFrom({ ...s.reviews, tests: s.tests }, s.versions, now)
+    },
   },
   actions: {
     async load(now: EpochMs) {
       const repo = useRepository()
-      const [tests, versions, meta, past] = await Promise.all([
-        repo.listCalibTests(), repo.listParamVersions(), repo.getMeta(), readHistory(now),
+      const [reviews, versions, meta, past] = await Promise.all([
+        readReviews(now), repo.listParamVersions(), repo.getMeta(), readHistory(now),
         useRecordsStore().loadRecent(now),
       ])
-      this.tests = tests
+      this.tests = reviews.tests
+      this.reviews = markRaw(reviews) // 试算很多，不用逐条变成响应式的
       this.versions = versions
       this.past = past
       this.basalDismissedOn = meta.basalReminderDismissedOn
@@ -498,6 +508,19 @@ export const useCalibrateStore = defineStore('calibrate', {
         })
         profile.profile = saved.profile
         profile.params = saved.params
+      })
+    },
+    /**
+     * 启用、改大、改小或停用「早上会升」。shown 是他看着确认的那条，from 是从专项校准还是复盘来的；
+     * 在同一事务里按最新记录重算，不一样就不保存。
+     */
+    async saveDawn(shown: DawnChange | DawnAdvice, from: 'tests' | 'review', now: EpochMs) {
+      await this.exclusive(async () => {
+        const profile = useProfileStore()
+        const saved = await useRepository().transaction(() => writeDawn(shown, from, now))
+        profile.profile = saved.profile
+        profile.params = saved.params
+        await this.refresh(now)
       })
     },
   },

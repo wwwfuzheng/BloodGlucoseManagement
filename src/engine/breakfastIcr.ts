@@ -27,6 +27,8 @@ export interface BreakfastInput {
   /** 回头核对用：窗口内的每次早餐，icr 是那次真正用的系数；acted：那条实测时短效已起作用的比例 */
   replays: { icr: number; carbs: number; readings: { value: number; acted: number }[] }[]
   recentLow: boolean
+  /** 近 14 天测出过早上不吃不打也会升 */
+  dawnRising: boolean
   /** 早餐后出现过低血糖的次数 */
   breakfastLows: number
   /** 近 60 天里早餐后出现过低血糖的那几次，当时真正用的系数（没单独设早餐系数时就是全天系数） */
@@ -40,7 +42,7 @@ export type BreakfastAdvice =
   | { kind: 'tighten'; value: number; low: number; high: number; limited?: 'step' | 'total' | 'safety' }
   | { kind: 'reset'; value: number; lows: number }
   | { kind: 'keep'; reason: 'notHigh' | 'close' | 'shared' | 'unclear' | 'atLimit' }
-  | { kind: 'wait'; reason: 'recentLow' | 'few' | 'peers' | 'risk' }
+  | { kind: 'wait'; reason: 'recentLow' | 'dawn' | 'few' | 'peers' | 'risk' }
 
 /** 只用来抵消浮点误差 */
 const EPS = 1e-9
@@ -63,7 +65,7 @@ export interface PastBreakfast extends BreakfastSample {
   icr: number; time: EpochMs; setup: string; recent: boolean; current: boolean
 }
 
-function groupBy<T, K>(rows: T[], keyOf: (row: T) => K): Map<K, T[]> {
+export function groupBy<T, K>(rows: T[], keyOf: (row: T) => K): Map<K, T[]> {
   const groups = new Map<K, T[]>()
   for (const row of rows) {
     const key = keyOf(row), group = groups.get(key)
@@ -234,7 +236,8 @@ function tighten(a: BreakfastInput, cur: number, est: Estimates): BreakfastAdvic
 
 /**
  * 按近期早餐的「实测 − 预测」推算早餐系数。多打要的证据多、每次改得少；少打要的证据少、一次改到位。
- * 判断顺序就是优先级：早餐后低血糖 → 偏低 → 近期低血糖 → 天数不够 → 偏高。
+ * 判断顺序就是优先级：早餐后低血糖 → 偏低 → 近期低血糖 → 早上自己会升 → 天数不够 → 偏高。
+ * 早上自己会升时，偏高不是碳水的问题，不推荐多打，起点也不给。
  */
 export function adviseBreakfastIcr(a: BreakfastInput): BreakfastAdvice {
   const { icr, icrBreakfast } = a.params
@@ -243,6 +246,7 @@ export function adviseBreakfastIcr(a: BreakfastInput): BreakfastAdvice {
 
   if (gaveTooMuch(a.breakfasts)) return loosen(cur, icr, estimate(a, cur, 0))
   if (a.recentLow) return { kind: 'wait', reason: 'recentLow' }
+  if (a.dawnRising) return { kind: 'wait', reason: 'dawn' }
 
   const days = distinctDays(a.breakfasts)
   const est: Estimates | undefined = days >= BREAKFAST_RULES.minDaysLoosen

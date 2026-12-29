@@ -1,9 +1,9 @@
-import type { ParamVersion, Profile, TrialRecord } from '../data/schema'
+import type { CalibRecord, ParamVersion, Profile, TrialRecord } from '../data/schema'
 import { BREAKFAST_RULES, type BreakfastSample, type PastBreakfast } from '../engine/breakfastIcr'
 import { ABSORPTION, absorbedFraction } from '../engine/carbs'
 import { INSULINS } from '../engine/insulins'
 import { isBreakfastTime } from '../engine/params'
-import type { Params, Targets } from '../engine/types'
+import type { EpochMs, Params, Targets } from '../engine/types'
 import { reviewedMeal, type MealSample } from './dailyTrends'
 import { firstLow, type ReviewHistory, type ReviewRow } from './reviewEvidence'
 import { reviewDates } from './reviewPeriod'
@@ -12,7 +12,7 @@ import { reviewDates } from './reviewPeriod'
 const MIN = 60_000
 
 export interface ReportInput {
-  rows: ReviewRow[]; trials: TrialRecord[]; history: ReviewHistory; versions: ParamVersion[]
+  rows: ReviewRow[]; trials: TrialRecord[]; history: ReviewHistory; tests: CalibRecord[]; versions: ParamVersion[]
   profile: Profile; params: Params; targets: Targets; now: number
 }
 
@@ -67,29 +67,33 @@ export function breakfastSample({ trial, sample }: Compared): BreakfastSample | 
 }
 
 /** 试算当时的系数版本、针型、设置和核对时间，都用存下的值。mealSample 按这几样挑记录，要一致 */
-const setupOf = ({ paramVersionId, form, context, review, createdAt }: TrialRecord): string =>
+export const setupOf = ({ paramVersionId, form, context, review, createdAt }: TrialRecord): string =>
   JSON.stringify([paramVersionId, form.insulinId, context?.contextKey, review!.dueAt - createdAt])
 
-/**
- * 近 60 天能比较的早餐。每次只和自己当时的预测比，不看现在的版本和设置，免得换个版本就忘了打多过。
- * compared 是现在的版本和设置下能比较的，用来标出推算用的那几次。
- */
-export function pastBreakfasts(a: ReportInput, compared: Map<string, Compared>, usedIcr: (t: TrialRecord) => number): PastBreakfast[] {
-  const inWindow = inLastDays(a.now, BREAKFAST_RULES.days)
+/** 近 60 天能比较、也吸收完了的早餐。每次只和自己当时的预测比，不看现在的版本和设置，免得换个版本就忘了打多过 */
+export function allBreakfasts(a: ReportInput): (Compared & { breakfast: BreakfastSample })[] {
   const rows = reviewedIn(a, BREAKFAST_RULES.pastDays).filter(r => isBreakfast(r.trial))
   return [...comparable(rows, row => reviewedMeal(row, a.now)).values()].flatMap(found => {
     const breakfast = breakfastSample(found)
-    if (!breakfast) return []
-    const { trial } = found
-    return [{
-      ...breakfast, icr: usedIcr(trial), time: trial.createdAt, setup: setupOf(trial),
-      recent: trial.paramVersionId === a.profile.currentParamVersionId && inWindow(trial), current: compared.has(trial.id),
-    }]
+    return breakfast ? [{ ...found, breakfast }] : []
   })
 }
 
-/** 这次早餐后，药效期间有没有低血糖。低血糖线取当时和现在较高的一条 */
-export function wentLow(t: TrialRecord, { history, targets, now }: ReportInput): boolean {
-  const hypo = Math.max(t.targets.hypo, targets.hypo)
-  return firstLow({ ...t, targets: { ...t.targets, hypo } }, history, now) !== undefined
+/** 用过的早餐系数。compared 是现在的版本和设置下能比较的，用来标出推算用的那几次 */
+export function pastBreakfasts(a: ReportInput, compared: Map<string, Compared>, usedIcr: (t: TrialRecord) => number): PastBreakfast[] {
+  const inWindow = inLastDays(a.now, BREAKFAST_RULES.days)
+  return allBreakfasts(a).map(({ trial, breakfast }) => ({
+    ...breakfast, icr: usedIcr(trial), time: trial.createdAt, setup: setupOf(trial),
+    recent: trial.paramVersionId === a.profile.currentParamVersionId && inWindow(trial), current: compared.has(trial.id),
+  }))
 }
+
+/** 这次试算后，药效期间第一次低血糖的时间；没有为 undefined。低血糖线取当时和现在较高的一条 */
+export function lowAfter(t: TrialRecord, { history, targets, now }: ReportInput): EpochMs | undefined {
+  const hypo = Math.max(t.targets.hypo, targets.hypo)
+  return firstLow({ ...t, targets: { ...t.targets, hypo } }, history, now)
+}
+
+/** 近几天打了短效、之后有过低血糖的早餐 */
+export const lowBreakfasts = (a: ReportInput, days: number): TrialRecord[] =>
+  dosedBreakfasts(a, days).filter(t => lowAfter(t, a) !== undefined)

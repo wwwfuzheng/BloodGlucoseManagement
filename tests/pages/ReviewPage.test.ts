@@ -520,6 +520,23 @@ describe('早餐系数卡片', () => {
     await vi.waitFor(() => expect(w.find('.breakfast-panel').exists()).toBe(true))
   })
 
+  it('专项测试读不出来：写读取失败，不能当成没测过；测出过会升就不推荐多打', async () => {
+    const { w } = await withBreakfasts(HIGH)
+    await openParams(w)
+    expect(card(w).text()).toContain('建议改成 10.1')
+    const startedAt = daysAgo(1, 8)
+    await useRepository().saveCalibTest({
+      id: 'am', kind: 'dawn', insulinId: 'aspart', startedAt, dueAt: startedAt + 4 * 3600000, startBg: 6.1, readings: [6.7, 7.1, 9.4, 9.8], status: 'done',
+    })
+    vi.spyOn(useRepository(), 'listCalibTests').mockRejectedValueOnce(new Error('读取失败'))
+    await refreshed(() => expect(w.text()).toContain('复盘读取失败'))
+    expect(w.find('.breakfast-panel').exists()).toBe(false)
+    await btn(w, '重试')!.trigger('click')
+    await vi.waitFor(() => expect(w.find('.breakfast-panel').exists()).toBe(true))
+    expect(card(w).text()).toContain('先测早上会升多少')
+    expect(card(w).text()).not.toContain('改成 10.1')
+  })
+
   it('确认框写清新旧系数和剂量，取消不保存，确认后存成新版本，卡片跟着更新', async () => {
     const { w, profile } = await withBreakfasts(HIGH)
     await openParams(w)

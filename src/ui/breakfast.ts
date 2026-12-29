@@ -5,10 +5,11 @@ import {
   type BreakfastAdvice, type BreakfastInput, type BreakfastSample,
 } from '../engine/breakfastIcr'
 import { ABSORPTION, absorbedFraction } from '../engine/carbs'
+import { riseWindow } from '../engine/dawnTest'
 import { iobFraction, resolveCatalog } from '../engine/insulinCurve'
 import type { Params } from '../engine/types'
 import {
-  absorbedAt, breakfastSample, comparable, dosedBreakfasts, isBolus, isBreakfast, pastBreakfasts, reviewedIn, wentLow,
+  absorbedAt, breakfastSample, comparable, dosedBreakfasts, isBolus, isBreakfast, lowBreakfasts, pastBreakfasts, reviewedIn,
   type Compared, type ReportInput,
 } from './breakfastSamples'
 import { candidateKey } from './candidate'
@@ -99,18 +100,18 @@ export function breakfastReport(a: ReportInput): BreakfastReport {
     const p = versions.get(t.paramVersionId) ?? a.params
     return p.icrBreakfast ?? p.icr
   }
-  const dosed = dosedBreakfasts(a, BREAKFAST_RULES.days)
-  const breakfastLows = dosed.filter(t => wentLow(t, a)).length
+  const breakfastLows = lowBreakfasts(a, BREAKFAST_RULES.days).length
   const past = pastBreakfasts(a, compared, usedIcr)
   const facts = periodFacts(a.trials, a.history.bg, profile, a.targets.hypo, now, BREAKFAST_RULES.days)
   return {
     advice: adviseBreakfastIcr({
       params: a.params, safeLow: a.targets.safeLow, breakfasts: usable, recordedDays: distinctDays(past),
       peers: [...compared.values()].map(c => c.sample).filter(s => s.label !== '早餐'),
-      replays: dosed.map(t => lookBack(t, usedIcr(t), a)),
+      replays: dosedBreakfasts(a, BREAKFAST_RULES.days).map(t => lookBack(t, usedIcr(t), a)),
       recentLow: breakfastLows > 0 || facts.lowCount > 0 || rows.some(r => r.low),
+      dawnRising: riseWindow(a.tests, now) !== undefined,
       breakfastLows,
-      lowRatios: dosedBreakfasts(a, BREAKFAST_RULES.pastDays).filter(t => wentLow(t, a)).map(usedIcr),
+      lowRatios: lowBreakfasts(a, BREAKFAST_RULES.pastDays).map(usedIcr),
       tooStrong: ratiosToAvoid(past, a.params.icrBreakfast ?? a.params.icr),
     }),
     total, usable: usable.length, days: distinctDays(usable),
@@ -148,6 +149,7 @@ const KEEP = {
 
 const WAIT = {
   recentLow: ['先不推荐多打', () => `${DAYS}出现过低血糖，请先和医生核对。`],
+  dawn: ['先测早上会升多少', () => '早上不吃也会升，先把「早上会升」测完。'],
   few: ['记录还不够', days => `要有 ${BREAKFAST_RULES.minDays} 天能比较的早餐，现在有 ${days} 天。`],
   peers: ['还缺午餐或晚餐', () => `要有 ${BREAKFAST_RULES.minPeerDays} 天能比较的午餐或晚餐，才看得出是不是只有早餐偏高。`],
   risk: ['先不推荐多打', () => '看过去的早餐记录，再加量可能就打多了。请先和医生核对。'],

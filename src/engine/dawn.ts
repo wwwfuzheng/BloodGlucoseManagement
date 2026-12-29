@@ -28,7 +28,7 @@ export function dawnLeft(points: DawnPoint[], min: number): number {
 }
 
 /** 本地日期的序号，用来数两个时刻隔了几天 */
-function localDay(t: EpochMs): number {
+export function localDay(t: EpochMs): number {
   const d = new Date(t)
   return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY
 }

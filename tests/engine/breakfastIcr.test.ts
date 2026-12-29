@@ -24,7 +24,7 @@ function advise(icrBreakfast: number | undefined, errs: number[], more: Partial<
   const rows = more.breakfasts ?? breakfasts(errs)
   return adviseBreakfastIcr({
     params: { icr: ICR, isf: ISF, icrBreakfast }, safeLow: SAFE_LOW, breakfasts: rows, recordedDays: daysOf(rows),
-    peers: peers(3), replays: [], recentLow: false, breakfastLows: 0, lowRatios: [], tooStrong: [], ...more,
+    peers: peers(3), replays: [], recentLow: false, dawnRising: false, breakfastLows: 0, lowRatios: [], tooStrong: [], ...more,
   })
 }
 
@@ -64,6 +64,24 @@ describe('没设早餐系数', () => {
   })
   it('记录够了就按自己的记录算，不再用研究的起点', () => {
     expect(advise(undefined, [0.6, 1, 1.4, 1, 1])).toEqual({ kind: 'tighten', value: 11.4, low: 11.1, high: 11.4 })
+  })
+})
+
+describe('测出过早上会升', () => {
+  const DAWN = { kind: 'wait', reason: 'dawn' }
+  it('不再推荐多打，研究的起点也不给', () => {
+    expect(advise(10.9, HIGH, { dawnRising: true })).toEqual(DAWN)
+    expect(advise(undefined, HIGH, { dawnRising: true })).toEqual(DAWN)
+    expect(advise(undefined, [], { peers: [], dawnRising: true })).toEqual(DAWN)
+    expect(advise(undefined, [3, 3, 3], { dawnRising: true })).toEqual(DAWN)
+  })
+  it('少打和改回全天的建议照给，近期低血糖仍然先说', () => {
+    for (const more of [{ breakfastLows: 1, recentLow: true }, { recentLow: true }]) {
+      expect(advise(10.9, HIGH, { ...more, dawnRising: true })).toEqual(advise(10.9, HIGH, more))
+    }
+    expect(advise(10.9, LOW, { dawnRising: true })).toEqual(advise(10.9, LOW))
+    expect(advise(10.9, LOW, { dawnRising: true }).kind).toBe('loosen')
+    expect(advise(undefined, LOW, { dawnRising: true })).toEqual({ kind: 'keep', reason: 'notHigh' })
   })
 })
 
@@ -402,7 +420,7 @@ describe('早餐偏低时改大', () => {
     // 12 × 1.05 在浮点里比 12.6 略大
     expect(adviseBreakfastIcr({
       params: { icr: 12.6, isf: ISF, icrBreakfast: 12 }, safeLow: SAFE_LOW, breakfasts: breakfasts([-4, -4, -4]),
-      recordedDays: 3, peers: [], replays: [], recentLow: false, breakfastLows: 0, lowRatios: [], tooStrong: [],
+      recordedDays: 3, peers: [], replays: [], recentLow: false, dawnRising: false, breakfastLows: 0, lowRatios: [], tooStrong: [],
     })).toMatchObject({ kind: 'loosen', value: 12.6 })
   })
 })
@@ -450,7 +468,7 @@ describe('随机记录', () => {
           icr: next() < 0.6 ? cur : icr, carbs: between(10, 90),
           readings: Array.from({ length: upTo(3) }, () => ({ value: between(5, 14), acted: next() })),
         })),
-        recentLow: next() < 0.1, breakfastLows: next() < 0.1 ? 1 : 0,
+        recentLow: next() < 0.1, dawnRising: false, breakfastLows: next() < 0.1 ? 1 : 0,
         lowRatios: next() < 0.8 ? [] : [Math.round(icr * between(0.7, 1) * 10) / 10],
         tooStrong: next() < 0.8 ? [] : [Math.round(icr * between(0.7, next() < 0.8 ? 0.9 : 1.1) * 10) / 10],
       }

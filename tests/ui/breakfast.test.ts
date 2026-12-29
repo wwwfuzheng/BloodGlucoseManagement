@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { ParamVersion, Profile, TrialRecord } from '../../src/data/schema'
+import type { CalibRecord, ParamVersion, Profile, TrialRecord } from '../../src/data/schema'
 import { APP_DEFAULT_TARGETS, effectiveTargets } from '../../src/engine/params'
 import type { BreakfastAdvice } from '../../src/engine/breakfastIcr'
 import type { InsulinId, Params } from '../../src/engine/types'
@@ -59,7 +59,7 @@ function rowsOf(log: Log, until = now): ReviewRow[] {
   return log.trials.filter(t => t.review?.actualBg !== undefined).map(t => buildReviewRow(t, log.history, until))
 }
 const report = (log: Log, more: Partial<Parameters<typeof breakfastReport>[0]> = {}) => breakfastReport({
-  rows: rowsOf(log, more.now), trials: log.trials, history: log.history, profile, params, targets: APP_DEFAULT_TARGETS, now,
+  rows: rowsOf(log, more.now), trials: log.trials, history: log.history, tests: [], profile, params, targets: APP_DEFAULT_TARGETS, now,
   versions: [version('v', { icrBreakfast: 10.9 })], ...more,
 })
 
@@ -305,6 +305,33 @@ describe('近期低血糖', () => {
       eat(log, at(25), { reviewed: false, ...options })
       measure(log, lowAt, 3.5)
       expect(report(log).advice).toEqual({ kind: 'wait', reason: 'recentLow' })
+    }
+  })
+})
+
+describe('测出过早上会升', () => {
+  const fasting = (startedAt: number, readings: number[]): CalibRecord => ({
+    id: 't' + startedAt, kind: 'dawn', insulinId: 'aspart', startedAt, dueAt: startedAt + 240 * MIN, startBg: 6.1, readings, status: 'done',
+  })
+  const RISE = [6.7, 7.1, 9.4, 9.8], DAWN = { kind: 'wait', reason: 'dawn' }
+  const all = { params: unset, versions: [version('v')] }
+
+  it('近 14 天测出会升：偏高 5 天也不推荐多打，没有记录也不给研究的起点', () => {
+    const tests = [fasting(at(25), RISE)]
+    expect(report(fiveHighBreakfasts(), { tests }).advice).toEqual(DAWN)
+    expect(report(empty(), { ...all, tests }).advice).toEqual(DAWN)
+  })
+  it('早餐后低过仍然改回全天，早餐偏低仍然改大', () => {
+    const tests = [fasting(at(25), RISE)], log = fiveHighBreakfasts()
+    eat(log, at(25), { reviewed: false })
+    measure(log, at(25, 10), 3.5)
+    expect(report(log, { tests }).advice).toEqual({ kind: 'reset', value: 12.5, lows: 1 })
+    expect(report(fiveHighBreakfasts([-1, -0.6, -0.8]), { tests }).advice.kind).toBe('loosen')
+  })
+  it('只测出稳、或者会升的那次过了 14 天，和没测过一样', () => {
+    for (const tests of [[fasting(at(25), [6.5, 6.2, 5.5, 6.9])], [fasting(at(12), RISE)]]) {
+      expect(report(fiveHighBreakfasts(), { tests })).toEqual(report(fiveHighBreakfasts()))
+      expect(report(empty(), { ...all, tests })).toEqual(report(empty(), all))
     }
   })
 })
@@ -875,6 +902,7 @@ describe('卡片上的文案', () => {
     [{ kind: 'keep', reason: 'unclear' }, '先不用改', '早餐平均偏高，但还看不准。先不改，再记几天。'],
     [{ kind: 'keep', reason: 'shared' }, '先不用改', '午餐或晚餐平均也比预计高一些。去掉这部分，早餐多出来的不多，先不用单独改早餐。'],
     [{ kind: 'wait', reason: 'recentLow' }, '先不推荐多打', '近 14 天出现过低血糖，请先和医生核对。'],
+    [{ kind: 'wait', reason: 'dawn' }, '先测早上会升多少', '早上不吃也会升，先把「早上会升」测完。'],
     [{ kind: 'wait', reason: 'few' }, '记录还不够', '要有 5 天能比较的早餐，现在有 2 天。'],
     [{ kind: 'wait', reason: 'peers' }, '还缺午餐或晚餐', '要有 3 天能比较的午餐或晚餐，才看得出是不是只有早餐偏高。'],
     [{ kind: 'wait', reason: 'risk' }, '先不推荐多打', '看过去的早餐记录，再加量可能就打多了。请先和医生核对。'],

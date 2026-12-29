@@ -7,8 +7,8 @@ import { useTrialStore } from '../../src/stores/trial'
 import { runTrial } from '../../src/engine/trial'
 import { useProfileStore, validSource } from '../../src/stores/profile'
 import { useRecordsStore } from '../../src/stores/records'
-import { breakfastFrom, readReviewRows, readReviews } from '../../src/stores/reviews'
-import type { BasalHabit, InsulinId } from '../../src/engine/types'
+import { breakfastFrom, dawnReportFrom, readReviewRows, readReviews } from '../../src/stores/reviews'
+import type { BasalHabit, DawnRise, InsulinId } from '../../src/engine/types'
 import { freshRepo, saveReviewedMeal, DAWN } from '../helpers'
 import { compareCandidate } from '../../src/ui/reviewInsights'
 import { predictedAt } from '../../src/engine/review'
@@ -1072,6 +1072,18 @@ describe('按建议改早餐系数', () => {
     expect(await repo.listParamVersions()).toHaveLength(2)
   })
 
+  it('启用了「早上会升」：没有早餐系数的建议，之前看着的那条也存不了', async () => {
+    const { calib, profile, repo, advice } = await withBreakfasts(undefined, [])
+    const shown = await advice()
+    const v = await repo.addParamVersion({ createdAt: NOW - HOUR, icr: 12.5, isf: 2.5, dawn: { ...DAWN, basal: HABIT }, source: 'calibrated' })
+    await repo.saveProfile({ ...(await repo.getProfile())!, currentParamVersionId: v.id })
+    await profile.load()
+    expect(breakfastFrom(await readReviews(NOW), await repo.listParamVersions(), NOW)).toBeUndefined()
+    await expect(calib.adoptBreakfast(shown, NOW)).rejects.toThrow(CHANGED)
+    expect(profile.params!.id).toBe(v.id)
+    expect(await repo.listParamVersions()).toHaveLength(2)
+  })
+
   it('动态血糖仪的读数不影响建议，同样的数手记下来才影响', async () => {
     const { calib, profile, repo, advice } = await withBreakfasts(10.9, HIGH)
     const shown = await advice(), low = { time: daysAgo(4, 10), value: 4 }
@@ -1082,5 +1094,240 @@ describe('按建议改早餐系数', () => {
     await repo.deleteBg('manual')
     await calib.adoptBreakfast(shown, NOW)
     expect(profile.params!.icrBreakfast).toBe(10.1)
+  })
+})
+
+describe('启用、改小、停用「早上会升」', () => {
+  const CHANGED = '记录已变化，请重新核对'
+  const fasting = (startedAt: number, [startBg, ...readings]: number[], over: Partial<CalibRecord> = {}): CalibRecord => ({
+    id: 'am' + startedAt, kind: 'dawn', insulinId: 'aspart', startedAt, dueAt: startedAt + 4 * HOUR, finishedAt: startedAt + 4 * HOUR,
+    startBg: startBg!, readings, basal: HABIT, status: 'done', ...over,
+  })
+  const STEADY = [6, 6.5, 6.2, 5.5, 6.9]
+  const A = fasting(clock(3, 8), [6.1, 6.7, 7.1, 9.4, 9.8]), B = fasting(clock(4, 8, 5), [5.9, 6.3, 7.2, 8.8, 9])
+  /** 下午的第 1 步 */
+  const pm = (day: number, ok = true) => done({
+    id: 'pm' + day, startedAt: clock(day, 12), dueAt: clock(day, 16), finishedAt: clock(day, 16), maxBg: ok ? 8.5 : 9.5, basal: HABIT,
+  })
+  /** A、B 合起来，逐个时刻取升得少的 */
+  const AB: DawnRise = { basal: HABIT, points: [[485, 3], [540, 2.7], [545, 2.6], [600, 1.8], [605, 1.7], [660, 0.3], [665, 0.1], [720, 0]]
+    .map(([min, left]) => ({ min: min!, left: left! })) }
+
+  async function withTests(tests: CalibRecord[], before: (s: Setup) => unknown = () => {}) {
+    const s = await setup()
+    await before(s)
+    for (const t of tests) await s.repo.saveCalibTest(t)
+    await s.calib.load(NOW)
+    const change = () => s.calib.dawn(NOW)?.change
+    /** 存不了，而且什么都没变 */
+    const refused = async (...a: Parameters<typeof s.calib.saveDawn>) => {
+      const memory = JSON.stringify([s.profile.profile, s.profile.params]), stored = JSON.stringify(await s.repo.exportAll())
+      await expect(s.calib.saveDawn(...a)).rejects.toThrow(CHANGED)
+      expect(JSON.stringify([s.profile.profile, s.profile.params])).toBe(memory)
+      expect(JSON.stringify(await s.repo.exportAll())).toBe(stored)
+      expect(s.calib.busy).toBe(false)
+    }
+    return { ...s, change, refused }
+  }
+  /** 直接换成一个启用了的版本 */
+  async function useDawn({ repo, profile }: Setup, dawn: DawnRise, createdAt = NOW - 10 * DAY) {
+    const v = await repo.addParamVersion({ createdAt, icr: 12.5, isf: 2.5, dawn, source: 'calibrated' })
+    await repo.saveProfile({ ...(await repo.getProfile())!, currentParamVersionId: v.id })
+    await profile.load()
+  }
+
+  it('启用：存成新版本，早餐系数和候选都清掉，内存和数据库一致', async () => {
+    const { calib, profile, repo, change } = await withTests([pm(2), A, B], async s => {
+      await s.profile.setParams({ icr: 12.5, isf: 2.5, icrBreakfast: 9, dawn: undefined }, NOW - 20 * DAY)
+      const p = (await s.repo.getProfile())!
+      await s.repo.saveProfile({ ...p, candidate: {
+        id: 'c', createdAt: NOW - DAY, baseVersionId: p.currentParamVersionId, icr: 11, isf: 2.5, insulinId: 'aspart', contextKey: 'k', testIds: [],
+      } })
+      await s.profile.load()
+    })
+    expect(change()).toEqual({ kind: 'enable', dawn: AB })
+    await calib.saveDawn(change()!, 'tests', NOW)
+    expect(profile.params).toMatchObject({ icr: 12.5, isf: 2.5, dawn: AB, source: 'calibrated', createdAt: NOW })
+    expect(profile.params!.icrBreakfast).toBeUndefined()
+    expect(profile.profile!.candidate).toBeUndefined()
+    const stored = (await repo.getProfile())!
+    expect(stored).toEqual(profile.profile)
+    expect(await repo.getParamVersion(stored.currentParamVersionId)).toEqual(profile.params)
+    // 不用重新打开页面，就知道已经启用了
+    expect(calib.versions).toHaveLength(3)
+    expect(calib.dawn(NOW)).toMatchObject({ needs: [], larger: false, change: undefined })
+  })
+
+  it('点按钮前记录或设置变了：不保存', async () => {
+    const writes: ((s: Setup) => Promise<unknown>)[] = [
+      s => s.repo.saveBg({ id: 'low', time: NOW - HOUR, value: 3.4, source: 'manual' }),
+      s => s.repo.saveCalibTest(fasting(clock(2, 7), STEADY)),
+      s => s.repo.deleteCalibTests([A.id]),
+      async s => s.repo.saveProfile({ ...(await s.repo.getProfile())!, maxBolus: 5 }),
+      async s => {
+        const v = await s.repo.addParamVersion({ createdAt: NOW - HOUR, icr: 12, isf: 2.5, source: 'manual' })
+        await s.repo.saveProfile({ ...(await s.repo.getProfile())!, currentParamVersionId: v.id })
+      },
+    ]
+    for (const write of writes) {
+      const s = await withTests([pm(2), A, B]), shown = s.change()!
+      await write(s)
+      await s.refused(shown, 'tests', NOW)
+    }
+  })
+  it('事务开始前一刻别的页面才写的，也看得到', async () => {
+    const { calib, profile, repo, change } = await withTests([pm(2), A, B]), before = profile.params!.id
+    justBefore(repo, () => repo.saveBg({ id: 'low', time: NOW - HOUR, value: 3.4, source: 'manual' }))
+    await expect(calib.saveDawn(change()!, 'tests', NOW)).rejects.toThrow(CHANGED)
+    expect((await repo.getProfile())!.currentParamVersionId).toBe(before)
+  })
+  it('不是现在算出来的、从错的地方来的，都不保存', async () => {
+    const { change, refused } = await withTests([pm(2), A, B]), shown = change()!
+    await refused({ kind: 'enable', dawn: { ...AB, points: DAWN.points } }, 'tests', NOW)
+    await refused({ kind: 'stop', reason: 'steady' }, 'tests', NOW)
+    await refused(shown, 'review', NOW)
+  })
+  it('连点两下只存一个版本；写入失败时什么都不变，可以再试', async () => {
+    const { calib, profile, repo, change } = await withTests([pm(2), A, B]), shown = change()!, before = profile.params!.id
+    vi.spyOn(repo, 'saveProfile').mockRejectedValueOnce(new Error('disk'))
+    await expect(calib.saveDawn(shown, 'tests', NOW)).rejects.toThrow('disk')
+    expect(profile.params!.id).toBe(before)
+    expect(await repo.listParamVersions()).toHaveLength(1)
+    const r = await Promise.allSettled([calib.saveDawn(shown, 'tests', NOW), calib.saveDawn(shown, 'tests', NOW)])
+    expect(r.map(x => x.status)).toEqual(['fulfilled', 'rejected'])
+    expect(await repo.listParamVersions()).toHaveLength(2)
+  })
+
+  it('下午没通过，之后早上测出稳或会升，都不能启用', async () => {
+    for (const mornings of [[A, B], [fasting(clock(3, 8), STEADY), fasting(clock(4, 8), STEADY)]]) {
+      const { calib } = await withTests([pm(2, false), ...mornings])
+      expect(calib.dawn(NOW)).toMatchObject({ needs: ['afternoonFail'], change: undefined })
+    }
+    expect((await withTests([A, B])).calib.dawn(NOW)).toMatchObject({ needs: ['afternoon'], change: undefined })
+  })
+  it('近 14 天有过低血糖：手记的、别的测试偏低停过的，都不能启用；血糖仪导入的不看', async () => {
+    const needs = async (before: (s: Setup) => unknown) => (await withTests([pm(2), A, B], before)).calib.dawn(NOW)!.needs
+    const low = { id: 'low', time: NOW - 13 * DAY, value: 3.4, source: 'manual' as const }
+    expect(await needs(s => s.repo.saveBg(low))).toEqual(['recentLow'])
+    expect(await needs(s => s.repo.saveCalibTest(done({
+      id: 'low', kind: 'correction', status: 'void', voidReason: 'low', startedAt: NOW - 13 * DAY, finishedAt: NOW - 13 * DAY + HOUR,
+    })))).toEqual(['recentLow'])
+    expect(await needs(s => s.repo.putCgm([{ time: low.time, value: 3.4 }]))).toEqual([])
+  })
+  it('没读过记录、还没设置好时没有', async () => {
+    setRepository(freshRepo())
+    setActivePinia(createPinia())
+    const calib = useCalibrateStore()
+    expect(calib.dawn(NOW)).toBeUndefined()
+    await calib.load(NOW)
+    expect(calib.dawn(NOW)).toBeUndefined()
+    await expect(calib.saveDawn({ kind: 'stop', reason: 'steady' }, 'tests', NOW)).rejects.toThrow(CHANGED)
+  })
+
+  it('启用以后又测了：改小、停用、改大都能存', async () => {
+    const less = await withTests([pm(2), A, B, fasting(clock(5, 7, 30), [6, 6.4, 6.9, 7.6, 8])], s => useDawn(s, AB))
+    const reduced = less.change()!
+    if (reduced.kind !== 'reduce') throw new Error('expected reduce')
+    await less.calib.saveDawn(reduced, 'tests', NOW)
+    expect(less.profile.params).toMatchObject({ dawn: reduced.dawn, source: 'calibrated' })
+    expect(less.change()).toBeUndefined()
+
+    const steady = await withTests([pm(2), A, B, fasting(clock(5, 7, 30), STEADY)], s => useDawn(s, AB))
+    expect(steady.change()).toEqual({ kind: 'stop', reason: 'steady' })
+    await steady.calib.saveDawn(steady.change()!, 'tests', NOW)
+    expect(steady.profile.params).toMatchObject({ icr: 12.5, isf: 2.5, source: 'calibrated', createdAt: NOW })
+    expect(steady.profile.params!.dawn).toBeUndefined()
+
+    const more = await withTests([pm(2), A, B], s => useDawn(s, { ...AB, points: AB.points.map(p => ({ min: p.min, left: Math.floor(p.left * 5) / 10 })) }))
+    expect(more.change()).toEqual({ kind: 'raise', dawn: AB })
+    await more.calib.saveDawn(more.change()!, 'tests', NOW)
+    expect(more.profile.params!.dawn).toEqual(AB)
+  })
+
+  describe('从复盘来的', () => {
+    /** 01-01 起每天一次早餐，预测里都算了 3.7 − 0.4 = 3.3 */
+    const withBreakfasts = async (errors: number[], tests: CalibRecord[] = []) => {
+      const s = await withTests(tests, async s => {
+        await useDawn(s, { ...DAWN, basal: HABIT })
+        for (const [i, error] of errors.entries()) await saveReviewedMeal(s.repo, s.profile.profile!, clock(1 + i, 8), error)
+      })
+      const advice = async () => dawnReportFrom(await readReviews(NOW), await s.repo.listParamVersions(), NOW)?.advice
+      return { ...s, advice }
+    }
+
+    it('改小', async () => {
+      const { calib, profile, advice } = await withBreakfasts([-1, -0.5, -0.5])
+      const shown = (await advice())!
+      if (shown.kind !== 'reduce') throw new Error('expected reduce')
+      expect(shown.dawn.points.map(p => p.left)).toEqual([2.9, 2.4, 2.1, 0.3, 0])
+      await calib.saveDawn(shown, 'review', NOW)
+      expect(profile.params).toMatchObject({ dawn: shown.dawn, source: 'calibrated', createdAt: NOW })
+      expect(await advice()).toEqual({ kind: 'wait', days: 0 }) // 新版本重新攒记录
+    })
+    it('停用：升得不多了，或者早餐后低过', async () => {
+      const small = await withBreakfasts([-2.5, -2.5, -2])
+      expect(await small.advice()).toEqual({ kind: 'stop', reason: 'small' })
+      await small.calib.saveDawn((await small.advice())!, 'review', NOW)
+      expect(small.profile.params!.dawn).toBeUndefined()
+      expect(await small.advice()).toBeUndefined()
+
+      const low = await withBreakfasts([1, 1, 1]), shown = (await low.advice())!
+      expect(shown).toEqual({ kind: 'keep', reason: 'high' })
+      await low.repo.saveBg({ id: 'low', time: clock(3, 10), value: 3.4, source: 'manual' })
+      expect(await low.advice()).toEqual({ kind: 'stop', reason: 'low' })
+      await low.calib.saveDawn({ kind: 'stop', reason: 'low' }, 'review', NOW)
+      expect(low.profile.params!.dawn).toBeUndefined()
+    })
+    it('不用改的、还不够的，没有可存的', async () => {
+      for (const errors of [[1, 1, 1], [-0.2, -0.1, -0.1], [-1, -1]]) {
+        const { advice, refused } = await withBreakfasts(errors)
+        await refused((await advice())!, 'review', NOW)
+      }
+    })
+    it('没启用时没有报告', async () => {
+      const { repo } = await withTests([pm(2), A, B])
+      expect(dawnReportFrom(await readReviews(NOW), await repo.listParamVersions(), NOW)).toBeUndefined()
+    })
+  })
+
+  describe('启用以后早餐打多了', () => {
+    const early = [pm(-3), fasting(clock(-4, 8), [6.1, 6.7, 7.1, 9.4, 9.8]), fasting(clock(-3, 8), [6.1, 6.7, 7.1, 9.4, 9.8])]
+    /** 12-27、12-28 测，12-29 启用，12-30 到 01-01 早餐都低 2 */
+    async function tooMuch() {
+      const s = await withTests(early)
+      const start = clock(-2, 7), old = s.profile.params!
+      await s.calib.load(start)
+      await s.calib.saveDawn(s.calib.dawn(start)!.change!, 'tests', start)
+      expect(s.profile.params!.dawn!.points[0]).toEqual({ min: 480, left: 3.7 })
+      for (const day of [-1, 0, 1]) await saveReviewedMeal(s.repo, s.profile.profile!, clock(day, 8), -2)
+      await s.calib.load(NOW)
+      return { ...s, old }
+    }
+    const NEEDS = { needs: ['tooMuch'], change: undefined }
+
+    it('手动停用、恢复旧版本、照建议停用以后，之前的测试都不能再用来启用；再测两个早上才行', async () => {
+      const stops: ((s: Awaited<ReturnType<typeof tooMuch>>) => Promise<unknown>)[] = [
+        s => s.profile.setParams({ icr: 12.5, isf: 2.5, icrBreakfast: undefined, dawn: undefined }, clock(2, 8)),
+        s => s.profile.setParams(paramsOf(s.old), clock(2, 8), { restoredFrom: s.old.id }),
+        async s => s.calib.saveDawn(dawnReportFrom(await readReviews(clock(2, 8)), await s.repo.listParamVersions(), clock(2, 8))!.advice, 'review', clock(2, 8)),
+      ]
+      for (const stop of stops) {
+        const s = await tooMuch()
+        await stop(s)
+        await s.calib.load(NOW)
+        if (s.profile.params!.dawn) await s.profile.setParams({ ...paramsOf(s.profile.params!), dawn: undefined }, clock(2, 9))
+        await s.calib.load(NOW)
+        expect(s.calib.dawn(NOW)).toMatchObject(NEEDS)
+        await s.repo.saveCalibTest(A)
+        await s.calib.load(NOW)
+        expect(s.calib.dawn(NOW)).toMatchObject(NEEDS)
+        await s.repo.saveCalibTest(B)
+        await s.calib.load(NOW)
+        expect(s.calib.dawn(NOW)!.needs).toEqual([])
+        expect(s.change()).toEqual({ kind: 'enable', dawn: AB })
+        await s.calib.saveDawn(s.change()!, 'tests', NOW)
+        expect(s.profile.params!.dawn).toEqual(AB)
+      }
+    })
   })
 })
