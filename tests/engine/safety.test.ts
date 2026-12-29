@@ -66,6 +66,42 @@ describe('safety rules', () => {
     const flat = curve([4.2, 4.3, 4.5])
     expect(msg(assessSafety({ ...base, bg: 4.2, prediction: flat }), 'PRED_LOW')).toBe('血糖已低于 4.4，预计最低约 4.2')
   })
+  describe('按今早没升定级别', () => {
+    const strict = { ...T, safeLow: 5 }
+    /** 第一条是算上会升的，第二条是没升的 */
+    const both = (shown: number[], flat: number[]): Prediction => {
+      const { points, min, eventual } = curve(flat)
+      return { ...curve(shown), withoutDawn: { points, min, eventual } }
+    }
+    const warn = (bg: number, p: Prediction, o = {}) => assessSafety({ ...base, targets: strict, bg, prediction: p, ...o })
+    it('只有没升才低于安全下限：黄色，时间是没升那条线的', () => {
+      expect(warn(7, both([7, 6.5, 6, 6], [7, 5.5, 4.9, 4.5])))
+        .toEqual([{ code: 'PRED_LOW', level: 'yellow', message: '如果今早没升，预计 13:10 起低于 5.0，接近低血糖' }])
+    })
+    it('只有没升才低于低血糖线：红色，时间和最低值是没升那条线的', () => {
+      expect(warn(7, both([7, 6, 4.8, 4.5], [7, 5, 3.8, 3.2])))
+        .toEqual([{ code: 'PRED_HYPO', level: 'red', message: '如果今早没升，预计 13:10 起低于 3.9，最低约 3.2' }])
+    })
+    it('算上会升也低于同一条线：照原来写，时间和最低值是显示的那条线的', () => {
+      expect(warn(7, both([7, 5, 4, 3.6], [7, 3.8, 3, 2.1])))
+        .toEqual([{ code: 'PRED_HYPO', level: 'red', message: '预计 13:15 起低于 3.9，最低约 3.6' }])
+      expect(warn(7, both([7, 6, 5.2, 4.8], [7, 4.9, 4.5, 4.1])))
+        .toEqual([{ code: 'PRED_LOW', level: 'yellow', message: '预计 13:15 起低于 5.0，接近低血糖' }])
+    })
+    it('打了短效没填食物：两种「如果」写在一起', () => {
+      const o = { bolusWithoutFood: true }
+      expect(msg(warn(7, both([7, 6, 5.5], [7, 5, 3.5]), o), 'PRED_HYPO')).toBe('如果不吃东西，今早又没升，预计 13:10 起低于 3.9，最低约 3.5')
+      expect(msg(warn(7, both([7, 5, 3.8], [7, 5, 3.5]), o), 'PRED_HYPO')).toBe('如果不吃东西，预计 13:10 起低于 3.9，最低约 3.8')
+    })
+    it('血糖已低于安全下限：没升会更低时写没升的最低值，一样时照旧', () => {
+      expect(msg(warn(4.8, both([4.8, 4.7, 5], [4.8, 4.5, 4.2])), 'PRED_LOW')).toBe('血糖已低于 5.0，如果今早没升，预计最低约 4.2')
+      expect(msg(warn(4.8, both([4.8, 4.72, 5], [4.8, 4.68, 4.7])), 'PRED_LOW')).toBe('血糖已低于 5.0，预计最低约 4.7')
+      // 两条线一样低，取整的边上也照旧
+      const edge = [4.8, 4.6499999999999995, 4.7]
+      expect(msg(warn(4.8, both(edge, edge)), 'PRED_LOW')).toBe('血糖已低于 5.0，预计最低约 4.6')
+      expect(msg(warn(4.8, both([4.8, 4.9, 5], [4.8, 4.1, 3.7])), 'PRED_HYPO')).toBe('如果今早没升，预计 13:10 起低于 3.9，最低约 3.7')
+    })
+  })
   it('stacking and over-max', () => {
     expect(assessSafety({ ...base, bg: 7, iob: 1.2 })).toContainEqual({ code: 'STACKING', level: 'yellow', message: '上一针还有 1.2 单位没起完作用' })
     expect(assessSafety({ ...base, bg: 7, iob: 1.0 }).map(w => w.code)).not.toContain('STACKING')

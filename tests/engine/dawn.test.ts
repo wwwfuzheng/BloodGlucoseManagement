@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  DAWN_RULES, checkDawn, dawnActive, dawnLeft, dawnRiseFn, floor1, minuteOfDay, scaleDawn,
+  DAWN_RULES, checkDawn, dawnActive, dawnEnd, dawnLeft, dawnRiseFn, floor1, minuteOfDay, scaleDawn,
 } from '../../src/engine/dawn'
 import type { DawnPoint } from '../../src/engine/types'
 import { DAWN } from '../helpers'
@@ -44,6 +44,12 @@ describe('dawn', () => {
   it('dawnActive：已经没得升就不算', () => {
     const done = withPoints([p(480, 2), p(540, 0), p(600, 0)])
     expect(dawnActive(done, at(9, 30))).toBe(false)
+  })
+  it('dawnEnd：接下来到什么时候没得升，过了就是第二天的', () => {
+    expect(dawnEnd(DAWN, at(3))).toBe(at(12))
+    expect(dawnEnd(DAWN, at(11, 59))).toBe(at(12))
+    expect(dawnEnd(DAWN, at(12))).toBe(at(12, 0, 29))
+    expect(dawnEnd(withPoints([p(480, 2), p(540, 0), p(600, 0)]), at(8))).toBe(at(9))
   })
   it('scaleDawn 按比例缩小，往小取', () => {
     const s = scaleDawn(DAWN, 0.798)

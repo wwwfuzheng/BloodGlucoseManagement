@@ -1,4 +1,5 @@
 import type { Prediction, Targets, Trend } from './types'
+import { lowestPoint } from './predict'
 import { formatHHmm } from './time'
 
 export type WarningCode = 'LOW_NOW' | 'LOW_FALLING' | 'PRED_HYPO' | 'PRED_LOW' | 'STACKING' | 'OVER_MAX'
@@ -19,7 +20,7 @@ export function validateInputs(i: { bg?: number; carbs?: number; units?: number;
 }
 
 /** 预测中"现在之后"第一个低于 threshold 的时间点（下标 ≥ 1）；找不到时退回最低点时间 */
-function firstBelow(p: Prediction, threshold: number): number {
+function firstBelow(p: Pick<Prediction, 'points' | 'min'>, threshold: number): number {
   for (let i = 1; i < p.points.length; i++) if (p.points[i]!.bg < threshold) return p.points[i]!.t
   return p.min.t
 }
@@ -29,6 +30,8 @@ function firstBelow(p: Prediction, threshold: number): number {
  * 当前血糖低于低血糖线时只返回 LOW_NOW 一条。
  * 低血糖提示里的时间是首次跌破阈值的时间；模型值低于 2.0 时不再显示具体最低值。
  * bolusWithoutFood：计划打短效但没填食物，PRED_HYPO 加前缀"如果不吃东西，"。
+ * 级别按「今早没升」的最低点定。显示的曲线也低于同一条线时，时间和最低值按显示的曲线写；
+ * 只有没升才低时，按没升的写，加前缀"如果今早没升，"。
  */
 export function assessSafety(a: {
   bg: number; trend: Trend; prediction?: Prediction; iob: number;
@@ -43,18 +46,32 @@ export function assessSafety(a: {
     out.push({ code: 'LOW_FALLING', level: 'red', message: '血糖偏低且在下降，请优先补糖' })
   }
   if (prediction) {
-    const minBg = prediction.min.bg
+    const lowest = lowestPoint(prediction).bg
+    /** 低于这条线时按哪条曲线写，要不要说明是没升才低 */
+    const basis = (threshold: number) => prediction.min.bg < threshold
+      ? { line: prediction, minBg: prediction.min.bg, onlyWithoutDawn: false }
+      : { line: prediction.withoutDawn ?? prediction, minBg: lowest, onlyWithoutDawn: true }
     const hypo = targets.hypo.toFixed(1)
     const safeLow = targets.safeLow.toFixed(1)
-    if (minBg < targets.hypo) {
-      const at = formatHHmm(firstBelow(prediction, targets.hypo))
+    if (lowest < targets.hypo) {
+      const { line, minBg, onlyWithoutDawn } = basis(targets.hypo)
+      const at = formatHHmm(firstBelow(line, targets.hypo))
       const tail = minBg >= 2 ? `，最低约 ${minBg.toFixed(1)}` : '，之后会更低'
-      const prefix = a.bolusWithoutFood ? '如果不吃东西，' : ''
+      const prefix = a.bolusWithoutFood
+        ? onlyWithoutDawn ? '如果不吃东西，今早又没升，' : '如果不吃东西，'
+        : onlyWithoutDawn ? '如果今早没升，' : ''
       out.push({ code: 'PRED_HYPO', level: 'red', message: `${prefix}预计 ${at} 起低于 ${hypo}${tail}` })
-    } else if (minBg < targets.safeLow) {
-      const message = bg < targets.safeLow
-        ? `血糖已低于 ${safeLow}，预计最低约 ${minBg.toFixed(1)}`
-        : `预计 ${formatHHmm(firstBelow(prediction, targets.safeLow))} 起低于 ${safeLow}，接近低血糖`
+    } else if (lowest < targets.safeLow) {
+      let message: string
+      if (bg < targets.safeLow) {
+        // 现在就低于安全下限，两条曲线都在线下：没升会更低时写没升的最低值
+        const shown = prediction.min.bg.toFixed(1), flat = lowest.toFixed(1)
+        message = `血糖已低于 ${safeLow}，${Number(flat) < Number(shown) ? `如果今早没升，预计最低约 ${flat}` : `预计最低约 ${shown}`}`
+      } else {
+        const { line, onlyWithoutDawn } = basis(targets.safeLow)
+        const at = formatHHmm(firstBelow(line, targets.safeLow))
+        message = `${onlyWithoutDawn ? '如果今早没升，' : ''}预计 ${at} 起低于 ${safeLow}，接近低血糖`
+      }
       out.push({ code: 'PRED_LOW', level: 'yellow', message })
     }
   }

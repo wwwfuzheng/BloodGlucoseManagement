@@ -1,5 +1,5 @@
 import type { DoseEvent, EpochMs, InsulinId, MealEvent, Targets } from './types'
-import { predict, type PredictInput } from './predict'
+import { lowestPoint, predict, type PredictInput } from './predict'
 import { mealIcr } from './params'
 
 export type CarbFlag = 'safetyRaisedLow' | 'safetyOverBand' | 'peakHigh' | 'noCarbsNeeded' | 'doseLarge'
@@ -12,6 +12,8 @@ export type DoseAdvice =
 
 const ceil5 = (x: number): number => Math.ceil(x / 5 - 1e-9) * 5
 const floor5 = (x: number): number => Math.floor(x / 5 + 1e-9) * 5
+
+// 低血糖校验一律用 lowestPoint（按今早没升算）；会不会偏高、终点落在哪，看算上会升的曲线
 
 /**
  * 给定计划中的这一针，建议这一餐吃多少克碳水（base 不含计划剂量与这一餐）。
@@ -33,11 +35,11 @@ export function adviseCarbs(
   const p0 = run(0)
   let low = Math.max(0, ceil5((targets.bandLow - p0.eventual) / csf))
   let high = floor5((targets.bandHigh - p0.eventual) / csf)
-  if (high <= 0 && p0.min.bg >= floor) return { kind: 'range', low: 0, high: 0, flags: ['noCarbsNeeded'] }
+  if (high <= 0 && lowestPoint(p0).bg >= floor) return { kind: 'range', low: 0, high: 0, flags: ['noCarbsNeeded'] }
 
   const flags: CarbFlag[] = []
   let c = low
-  while (run(c).min.bg < floor) {
+  while (lowestPoint(run(c)).bg < floor) {
     c += 5
     if (c > 300) return { kind: 'none', reason: 'cannotAvoidHypo' }
   }
@@ -45,7 +47,9 @@ export function adviseCarbs(
   if (raised) { flags.push('safetyRaisedLow'); low = c }
   if (low > high) {
     if (raised) {
-      if (!opts.allowHighEventual && run(low).eventual > targets.high) return { kind: 'none', reason: 'timingMismatch' }
+      // 是不是吸收慢，看没升的终点：早上自己升的不算
+      const p = run(low)
+      if (!opts.allowHighEventual && (p.withoutDawn ?? p).eventual > targets.high) return { kind: 'none', reason: 'timingMismatch' }
       high = low
       flags.push('safetyOverBand')
     } else {
@@ -79,7 +83,7 @@ export function adviseDose(
   const flags: ('safetyLowered' | 'overMax')[] = []
   const k0 = Math.round(high0 / s)
   let k = k0
-  while (run(k * s).min.bg < floor) {
+  while (lowestPoint(run(k * s)).bg < floor) {
     if (k <= 0) return { kind: 'none', reason: 'hypoEvenAtZero' }
     k -= 1
   }

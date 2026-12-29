@@ -1,11 +1,12 @@
 import { describe, it, expect } from 'vitest'
 import { lowestPoint, predict } from '../../src/engine/predict'
 import type { PredictInput } from '../../src/engine/predict'
-import { DAWN } from '../helpers'
+import { DAWN, DAWN_HABIT } from '../helpers'
 import { INSULINS } from '../../src/engine/insulins'
 import { iobFraction } from '../../src/engine/insulinCurve'
 import { absorbedFraction } from '../../src/engine/carbs'
-import { basalDeviationEffect } from '../../src/engine/basal'
+import { dawnActive } from '../../src/engine/dawn'
+import { basalDeviationEffect, withAssumedBasal } from '../../src/engine/basal'
 
 const NOW = new Date(2026, 11, 10, 12).getTime()
 const P = { icr: 10, isf: 2.5 }
@@ -158,6 +159,47 @@ describe('predict 早上会升', () => {
     expect(flat(at(7, 40), at(8, 30))).toBeCloseTo(6, 2)
     expect(flat(at(11, 40), at(13))).toBeCloseTo(6, 2)
     expect(run(at(11, 40), { trend: 'up' }).withoutDawn!.eventual).toBeCloseTo(6, 2)
+  })
+  it('没升时正好到 5.0，最低点就是 5.0，不会因为浮点误差略低', () => {
+    const doses = [{ time: at(8), insulinId: 'aspart' as const, units: 6 }]
+    const p = run(at(8), { bg: 8, doses, meals: [{ time: at(8), carbs: 60, absorptionMin: 180 }],
+      basal: { habit: DAWN_HABIT, doses: withAssumedBasal([], DAWN_HABIT, at(8)) } })
+    expect(p.withoutDawn!.min.bg).toBeLessThan(5)   // 曲线本身不取整
+    expect(lowestPoint(p)).toEqual({ t: p.withoutDawn!.min.t, bg: 5 })
+    // 真的低一点点，照样算低
+    const flat = { ...p.withoutDawn!, min: { t: at(12), bg: 4.9999 } }
+    expect(lowestPoint({ ...p, withoutDawn: flat }).bg).toBeLessThan(5)
+    // 没启用时原样返回
+    const { withoutDawn: _, ...off } = p
+    const raw = { ...off, min: { t: at(12), bg: 4.999999999999999 } }
+    expect(lowestPoint(raw)).toBe(raw.min)
+  })
+  it('打了针、箭头向上时，最低点按没升也没有箭头算', () => {
+    const p = run(at(9), { trend: 'up', doses: [{ time: at(9), insulinId: 'aspart', units: 1 }] })
+    expect(lowestPoint(p).bg).toBeCloseTo(3.5, 1)
+    expect(lowestPoint(p).bg).toBeLessThan(p.min.bg)
+  })
+  it('没升那条线和没启用时的预测完全相等', () => {
+    let seen = 0
+    for (const [h, m] of [[3, 0], [7, 20], [7, 40], [8, 0], [9, 25], [11, 40], [12, 0], [15, 0]] as const) {
+      for (const trend of ['flat', 'up', 'upFast', 'down'] as const) for (const mask of [0, 1, 2, 3, 4, 5, 6, 7]) {
+        const now = at(h, m)
+        const over: Partial<PredictInput> = {
+          bg: 8, trend,
+          doses: mask & 1 ? [{ time: now, insulinId: 'aspart', units: 6 }] : [],
+          meals: mask & 2 ? [{ time: now, carbs: 60, absorptionMin: 180 }] : [],
+          ...(mask & 4 ? { exercise: { events: [{ time: now, kind: 'walk', durationMin: 45 }], scale: 1 } } : {}),
+        }
+        const p = run(now, over)
+        const arrowDropped = (trend === 'up' || trend === 'upFast') && dawnActive(DAWN, now)
+        const off = run(now, { ...over, params: { ...params, dawn: undefined }, trend: arrowDropped ? 'flat' : trend })
+        if (p.withoutDawn) {
+          seen++
+          expect(p.withoutDawn).toEqual({ points: off.points, min: off.min, eventual: off.eventual })
+        } else expect(p.points).toEqual(off.points)
+      }
+    }
+    expect(seen).toBeGreaterThan(100)
   })
   it('dawnDelta 是到 eventual 时累计升多少', () => {
     expect(run(at(10)).dawnDelta).toBeCloseTo(2.7, 2)

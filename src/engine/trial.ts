@@ -3,7 +3,7 @@ import type {
 } from './types'
 import { activitySeries, bolusIob } from './insulinCurve'
 import { basalDeviationEffect, withAssumedBasal } from './basal'
-import { predict } from './predict'
+import { lowestPoint, predict } from './predict'
 import type { PredictInput } from './predict'
 import { EXERCISE_DURATION_ERROR, assessSafety, exerciseWarnings, validateInputs } from './safety'
 import type { Warning } from './safety'
@@ -11,6 +11,7 @@ import { adviseCarbs, adviseDose } from './advise'
 import type { CarbAdvice, DoseAdvice } from './advise'
 import { ABSORPTION } from './carbs'
 import { usesBreakfastIcr } from './params'
+import { dawnEnd } from './dawn'
 
 const MIN = 60000
 const HOUR = 3_600_000
@@ -39,7 +40,9 @@ export type TrialResult =
       /** 只运动时的补糖建议按"现在吃、这么快吸收"算的（分钟）；按建议记录时用同一个吸收时间 */
       snackAbsorptionMin?: number
       /** 计划的这一餐（或这一针要配的饭）按早餐系数算时，用的那个系数 */
-      breakfastIcr?: number }
+      breakfastIcr?: number
+      /** 预测里算上了早上会升多少、到什么时候（时段结束和预测终点里较早的）；没有升时不出现 */
+      dawn?: { rise: number; until: EpochMs } }
 
 /** 只运动、没吃没打时的补糖下限（克）：血糖 < 5 → 15；5–7 → 10；否则 0 */
 export function exerciseSnackFloor(bg: number): number {
@@ -128,9 +131,9 @@ export function runTrial(form: TrialForm, ctx: TrialContext): TrialResult {
       const adv = adviseCarbs(base, zeroDose, snack, ctx.targets, { allowHighEventual: true })
       const cap = exerciseSnackCap(plannedExercise.durationMin)
       // 吃到上限也安全吗（碳水越多最低点只会越高，所以只需看上限这一个量；与 adviseCarbs 用同样的预测）
-      const capSafe = () => predict({
+      const capSafe = () => lowestPoint(predict({
         ...base, doses: [...base.doses, zeroDose], meals: [...base.meals, { ...snack, carbs: cap }],
-      }).min.bg >= Math.min(ctx.targets.safeLow, bg)
+      })).bg >= Math.min(ctx.targets.safeLow, bg)
       if (adv.kind === 'range' && (adv.low <= cap || capSafe())) {
         // 需要的量不超过上限：建议范围也不超过上限
         const low = Math.min(Math.max(adv.low, exerciseSnackFloor(bg)), cap)
@@ -153,8 +156,8 @@ export function runTrial(form: TrialForm, ctx: TrialContext): TrialResult {
   const insulinSeries = activitySeries(
     [...(plannedBolus ? [...histBolus, plannedBolus] : histBolus), ...basalDoses],
     catalog, now - 12 * HOUR, now + 12 * HOUR, 15)
-  const basalDeviation = basalDeviationEffect(
-    basalDoses, ctx.basalHabit, catalog, ctx.params.isf, now, now + prediction.horizonMin * MIN)
+  const end = now + prediction.horizonMin * MIN
+  const basalDeviation = basalDeviationEffect(basalDoses, ctx.basalHabit, catalog, ctx.params.isf, now, end)
 
   const result: TrialResult = { status: 'ok', prediction, iob, warnings, basalDeviation, exerciseEffect: prediction.exerciseDelta ?? 0, insulinSeries }
   if (carbAdvice) result.carbAdvice = carbAdvice
@@ -162,6 +165,9 @@ export function runTrial(form: TrialForm, ctx: TrialContext): TrialResult {
   if (snackAbsorptionMin !== undefined) result.snackAbsorptionMin = snackAbsorptionMin
   if (!isBasal && (plannedBolus || plannedMeal) && usesBreakfastIcr({ time: mealTime, absorptionMin }, ctx.params)) {
     result.breakfastIcr = ctx.params.icrBreakfast
+  }
+  if (ctx.params.dawn && prediction.dawnDelta) {
+    result.dawn = { rise: prediction.dawnDelta, until: Math.min(dawnEnd(ctx.params.dawn, now), end) }
   }
   return result
 }

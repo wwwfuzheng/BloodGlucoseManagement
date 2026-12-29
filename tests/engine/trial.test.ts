@@ -6,7 +6,9 @@ import { activitySeries, bolusIob } from '../../src/engine/insulinCurve'
 import { withAssumedBasal } from '../../src/engine/basal'
 import { adviseCarbs, adviseDose } from '../../src/engine/advise'
 import { APP_DEFAULT_TARGETS, DEFAULT_TARGETS } from '../../src/engine/params'
+import { lowestPoint } from '../../src/engine/predict'
 import { formatHHmm } from '../../src/engine/time'
+import { DAWN, DAWN_HABIT } from '../helpers'
 
 const MIN = 60000
 const NOW = new Date(2026, 11, 10, 12).getTime()
@@ -368,5 +370,93 @@ describe('runTrial breakfast carb ratio', () => {
     expect(a.carbAdvice).toMatchObject({ kind: 'range' })
     expect(b.carbAdvice).toEqual(a.carbAdvice)
     expect(b.breakfastIcr).toBeUndefined()
+  })
+})
+
+describe('runTrial 早上会升', () => {
+  const at = (h: number, m = 0) => new Date(2026, 11, 28, h, m).getTime()
+  const on = { icr: 12.5, isf: 2.5, icrBreakfast: undefined, dawn: DAWN }
+  const off = { ...on, dawn: undefined }
+  const run = (now: number, f: Partial<TrialForm>, params: TrialContext['params'] = on, doses: TrialContext['history']['doses'] = []) => {
+    const r = runTrial({ ...form, ...f }, {
+      ...ctx, now, params, targets: APP_DEFAULT_TARGETS, basalHabit: DAWN_HABIT, penStep: 0.5, history: { doses, meals: [] },
+    })
+    if (r.status !== 'ok') throw new Error('expected ok')
+    return r
+  }
+
+  it.each([
+    ['8:00、8.0、40 克', at(8), { bg: 8, carbs: 40 }, [2.5, 3.5], [4, 4]],
+    ['10:00、8.0、40 克', at(10), { bg: 8, carbs: 40 }, [2.5, 3.5], [3.5, 4]],
+    ['8:00、6.1、40 克', at(8), { bg: 6.1, carbs: 40 }, [2, 2.5], [3.5, 3.5]],
+    ['8:00、8.0、60 克', at(8), { bg: 8, carbs: 60 }, [4, 5], [5.5, 6]],
+    ['8:00、6.1、40 克、快速向上', at(8), { bg: 6.1, carbs: 40, trend: 'upFast' as const }, null, [3.5, 3.5]],
+    ['8:00、6.1、40 克、向上', at(8), { bg: 6.1, carbs: 40, trend: 'up' as const }, null, [3.5, 3.5]],
+    ['8:00、6.1、40 克、向下', at(8), { bg: 6.1, carbs: 40, trend: 'down' as const }, null, [1.5, 1.5]],
+    ['3:00、12.0、20 克', at(3), { bg: 12, carbs: 20 }, [2.5, 3.5], [2.5, 3.5]],
+  ])('建议的剂量，今早没升也不低于安全下限：%s', (_, now, f, before, after) => {
+    if (before) expect(run(now, f, off).doseAdvice).toMatchObject({ kind: 'range', low: before[0], high: before[1] })
+    const advice = run(now, f).doseAdvice
+    expect(advice).toMatchObject({ kind: 'range', low: after[0], high: after[1] })
+    if (advice?.kind !== 'range') throw new Error('expected a range')
+    expect(lowestPoint(run(now, { ...f, units: advice.high }).prediction).bg).toBeGreaterThanOrEqual(5)
+  })
+  it('身上还有短效、今早没升就会低时，不建议打', () => {
+    const doses = [{ time: at(7), insulinId: 'aspart' as const, units: 2.5 }]
+    const r = run(at(8), { bg: 7, carbs: 10 }, on, doses)
+    expect(r.prediction.min.bg).toBeGreaterThan(5)
+    expect(r.doseAdvice).toEqual({ kind: 'none', reason: 'hypoEvenAtZero' })
+  })
+
+  it.each([
+    [4.5, 'PRED_LOW', 'yellow', '如果今早没升，预计 12:10 起低于 5.0，接近低血糖'],
+    [5.5, 'PRED_HYPO', 'red', /^如果今早没升，预计 11:15 起低于 3.9，最低约 2\.[23]$/],
+    [6, 'PRED_HYPO', 'red', '如果今早没升，预计 10:50 起低于 3.9，之后会更低'],   // 算上会升也会低于 5.0，按更重的一级提示
+    [7, 'PRED_HYPO', 'red', '预计 11:20 起低于 3.9，最低约 2.2'],                  // 算上会升也低于 3.9，照原来的写
+  ])('自己填 %s 单位的低血糖提示', (units, code, level, message) => {
+    const { warnings } = run(at(8), { bg: 8, carbs: 40, units })
+    expect(warnings).toEqual([{ code, level, message: typeof message === 'string' ? message : expect.stringMatching(message) }])
+  })
+  it('没升时正好到 5.0：不算低于 5.0，不提示；再多半单位就提示', () => {
+    expect(run(at(8), { bg: 8, carbs: 60, units: 6 }).warnings).toEqual([])
+    expect(run(at(8), { bg: 8, carbs: 60, units: 6.5 }).warnings)
+      .toEqual([{ code: 'PRED_HYPO', level: 'red', message: expect.stringMatching(/^如果今早没升，预计 \d\d:\d\d 起低于 3.9，最低约 3\.[78]$/) }])
+  })
+  it('没填食物时，两种「如果」写在一起', () => {
+    expect(run(at(8), { bg: 8, units: 2.5 }).warnings)
+      .toEqual([{ code: 'PRED_HYPO', level: 'red', message: '如果不吃东西，今早又没升，预计 10:15 起低于 3.9，之后会更低' }])
+  })
+
+  it('吃多少：按今早没升也不低来给，不当成吸收慢', () => {
+    const { carbAdvice } = run(at(8), { bg: 7, units: 4, absorptionMin: 270 })
+    expect(carbAdvice).toMatchObject({ kind: 'range', low: 55, high: 55 })
+    expect(carbAdvice).toHaveProperty('flags', expect.arrayContaining(['safetyOverBand']))
+  })
+  it('运动前补糖：按今早没升也不低来给', () => {
+    const walk = { kind: 'walk' as const, durationMin: 60, offsetMin: 0 as const }
+    const doses = [{ time: at(8), insulinId: 'aspart' as const, units: 3 }]
+    expect(run(at(9), { bg: 7, exercise: walk }, on, doses).carbAdvice).toMatchObject({ kind: 'range', low: 30, high: 30 })
+  })
+  it('运动前补糖：吃到上限、今早没升仍会低时，不给克数', () => {
+    const walk = { kind: 'walk' as const, durationMin: 30, offsetMin: 0 as const }
+    const doses = [{ time: at(8), insulinId: 'aspart' as const, units: 4.5 }]
+    const full = run(at(9), { bg: 7, exercise: walk, carbs: exerciseSnackCap(30), absorptionMin: 60 }, on, doses)
+    expect(full.prediction.min.bg).toBeGreaterThan(5)
+    expect(run(at(9), { bg: 7, exercise: walk }, on, doses).carbAdvice).toEqual({ kind: 'none', reason: 'cannotAvoidHypo' })
+  })
+  it('不吃不打：曲线会升，不给建议，也不提示', () => {
+    const r = run(at(8), { bg: 6.1 })
+    expect(r.prediction.points.find(x => x.t === at(12))!.bg).toBeCloseTo(9.8, 1)
+    expect(r.carbAdvice).toBeUndefined()
+    expect(r.doseAdvice).toBeUndefined()
+    expect(r.warnings).toEqual([])
+  })
+
+  it('dawn：算上了多少、到几点', () => {
+    const dawn = (now: number, params: TrialContext['params'] = on) => run(now, { bg: 8 }, params).dawn
+    expect(dawn(at(10))).toEqual({ rise: expect.closeTo(2.7, 6), until: at(12) })
+    expect(dawn(at(6))).toEqual({ rise: expect.closeTo(3.3, 6), until: at(11) })
+    expect(run(at(12), { bg: 8 })).not.toHaveProperty('dawn')
+    expect(run(at(8), { bg: 8 }, off)).not.toHaveProperty('dawn')
   })
 })

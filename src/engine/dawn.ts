@@ -30,7 +30,7 @@ export function dawnLeft(points: DawnPoint[], min: number): number {
 /** 本地日期的序号，用来数两个时刻隔了几天 */
 function localDay(t: EpochMs): number {
   const d = new Date(t)
-  return Math.round(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / DAY)
+  return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY
 }
 
 /** 返回「从 now 到 t 因为早上会升多升多少」。趋势向上时，前 30 分钟已经算在箭头里，不重复加 */
@@ -48,6 +48,14 @@ export function dawnRiseFn(dawn: DawnRise | undefined, now: EpochMs, trend: Tren
 export function dawnActive(dawn: DawnRise, t: EpochMs): boolean {
   const min = minuteOfDay(t)
   return min >= dawn.points[0]!.min - DAWN_RULES.arrowMin && dawnLeft(dawn.points, min) > 0
+}
+
+/** 从 t 起，接下来到什么时候就没得升了（今天的已经过了就是明天的） */
+export function dawnEnd(dawn: DawnRise, t: EpochMs): EpochMs {
+  const min = dawn.points.find(p => p.left === 0)!.min
+  const d = new Date(t)
+  const on = (days: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + days, 0, min).getTime()
+  return on(0) > t ? on(0) : on(1)
 }
 
 /** 整条按同一个比例缩放，往小取 */

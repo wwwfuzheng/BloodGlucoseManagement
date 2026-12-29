@@ -1,10 +1,11 @@
 import { describe, it, expect } from 'vitest'
-import { predict } from '../../src/engine/predict'
+import { lowestPoint, predict } from '../../src/engine/predict'
 import { adviseCarbs, adviseDose } from '../../src/engine/advise'
-import { DEFAULT_TARGETS, effectiveTargets } from '../../src/engine/params'
+import { APP_DEFAULT_TARGETS, DEFAULT_TARGETS, effectiveTargets } from '../../src/engine/params'
 import { INSULINS } from '../../src/engine/insulins'
 import type { PredictInput } from '../../src/engine/predict'
 import type { Trend } from '../../src/engine/types'
+import { DAWN } from '../helpers'
 
 const NOW = new Date(2026, 11, 10, 12).getTime()
 const base = (bg: number, trend: Trend = 'flat'): PredictInput =>
@@ -115,5 +116,43 @@ describe('safety floor and guards', () => {
     const a = adviseCarbs(base(12), asp(6), med, T)
     expect(a.kind).toBe('range')
     if (a.kind === 'range') expect(a.flags).not.toContain('peakHigh')
+  })
+})
+
+describe('早上会升：按今早没升校验', () => {
+  const AT8 = new Date(2026, 11, 28, 8).getTime()
+  const T5 = APP_DEFAULT_TARGETS
+  const base8 = (bg: number, trend: Trend = 'flat'): PredictInput =>
+    ({ now: AT8, bg, trend, params: { icr: 12.5, isf: 2.5, icrBreakfast: undefined, dawn: DAWN }, catalog: INSULINS, doses: [], meals: [] })
+  const dose = (units: number) => ({ time: AT8, insulinId: 'aspart' as const, units })
+  const eaten = (b: PredictInput, units: number, carbs: number, absorptionMin: number) =>
+    predict({ ...b, doses: [dose(units)], meals: [{ time: AT8, carbs, absorptionMin }] })
+
+  it('不吃时算上会升不低、没升会低：不说「不用吃」', () => {
+    const b = base8(7)
+    expect(eaten(b, 1, 0, 180).min.bg).toBeGreaterThan(5)
+    const a = adviseCarbs(b, dose(1), { time: AT8, absorptionMin: 180 }, T5)
+    if (a.kind !== 'range') throw new Error('expected a range')
+    expect(a.flags).not.toContain('noCarbsNeeded')
+    expect(lowestPoint(eaten(b, 1, a.low, 180)).bg).toBeGreaterThanOrEqual(5)
+    expect(lowestPoint(eaten(b, 1, a.low - 5, 180)).bg).toBeLessThan(5)
+  })
+  it('「这餐吸收较慢」看没升的终点', () => {
+    const slow = { time: AT8, absorptionMin: 270 }
+    // 只是算上会升才高于 10：不算吸收慢
+    const a = adviseCarbs(base8(7), dose(4), slow, T5)
+    if (a.kind !== 'range') throw new Error('expected a range')
+    const p = eaten(base8(7), 4, a.low, 270)
+    expect(p.eventual).toBeGreaterThan(T5.high)
+    expect(p.withoutDawn!.eventual).toBeLessThan(T5.high)
+    // 没升也高于 10：照旧
+    const b = { ...base8(5), params: { ...base8(5).params, icr: 10 } }
+    expect(adviseCarbs(b, dose(5), slow, T5)).toEqual({ kind: 'none', reason: 'timingMismatch' })
+  })
+  it('剂量压到今早没升也不低，多半格就会低', () => {
+    const a = adviseDose(base8(6.1), { time: AT8, carbs: 40, absorptionMin: 180 }, { time: AT8, insulinId: 'aspart' }, T5, 0.5, 15)
+    expect(a).toEqual({ kind: 'range', low: 3.5, high: 3.5, flags: ['safetyLowered'] })
+    expect(lowestPoint(eaten(base8(6.1), 3.5, 40, 180)).bg).toBeGreaterThanOrEqual(5)
+    expect(lowestPoint(eaten(base8(6.1), 4, 40, 180)).bg).toBeLessThan(5)
   })
 })
