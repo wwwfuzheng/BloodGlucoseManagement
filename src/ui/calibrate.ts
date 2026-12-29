@@ -1,12 +1,14 @@
 import {
   CALIB, startRange, bgBlock,
-  type CalibBlock, type CalibKind, type CalibProposal, type CalibResult, type CalibSummary, type CalibTest,
+  type BasalStatus, type CalibBlock, type CalibKind, type CalibProposal, type CalibResult, type CalibSummary, type CalibTest,
 } from '../engine/calibrate'
+import { minuteOfDay } from '../engine/dawn'
+import { DAWN_TEST, wentLow } from '../engine/dawnTest'
 import type { EpochMs, Targets, Trend } from '../engine/types'
 import { formatHHmm, localDateKey } from '../engine/time'
 import type { CalibCause } from '../stores/calibrate'
 
-const MIN = 60_000
+const MIN = 60_000, HOUR = 60 * MIN
 const LOW_NOW = '当前低血糖：先吃 15 克快糖，15 分钟后复测'
 
 export const KIND_NAME: Record<CalibKind, string> = {
@@ -14,23 +16,31 @@ export const KIND_NAME: Record<CalibKind, string> = {
 }
 /** 为什么要测这一步 */
 export const KIND_PURPOSE: Record<CalibKind, string> = {
-  basal: '不吃东西也不打短效时，血糖应该基本不动。先确认这一点，后面两步才测得准。',
+  basal: '不吃东西也不打短效时，血糖应该基本不动。先确认这一点，后面几步才测得准。',
   dawn: '早上不吃不打，血糖自己也可能升。测出升多少，早餐的剂量就能把这部分算进去。',
   meal: '吃一顿碳水克数准确的饭，看血糖最后回到哪里，算出 1 单位短效能抵多少克碳水。',
   correction: '血糖自己偏高时只打一针、不吃东西，看降了多少，算出 1 单位短效能让血糖降多少。',
 }
 export const OBSERVE_TEXT = '点下面的按钮只是开始比较。试算仍用现在的系数，同时拿新系数另算一遍，看哪个更接近之后的实测。'
 export const LOW_STOP_TEXT = '测试已停止。先吃 15 克快糖，15 分钟后复测。吃了什么到试算页记一下。'
+/** 开始第 1、2 步前要他确认的；补记时指那天 */
+export const steadyText = (day: '今天' | '那天'): string =>
+  `${day}和之前 ${CALIB.steadyDays} 天，长效的种类、时间和剂量都和现在设置里的一样`
+/** 测完填的读数里有偏低的。没有停过，不能说「已停止」 */
+export const LOW_VOID_TEXT = '期间有过低血糖，这次不算。'
 /** 剂量是先打后记的：没能开始时，这一针可能已经打了却没有记录 */
 export const INJECTED_TEXT = '如果针已经打了，请到「记录」里补记，不要再打一针。'
 export const BASAL_FAIL_TEXT = '不吃不打时血糖也在变，可能是长效的问题，这时测系数不准。请带着这个结果找医生，先不要改系数。如果当天有特殊情况，可以换一天再测。'
 export const SCATTERED_TEXT = '测了 5 次还是对不上，说明波动主要不是系数造成的。先不要再测，也不要按这些结果改系数，请和医生商量。'
 
 /** 8 → '8:00'，17.5 → '17:30' */
-function clock(hour: number): string {
+export function clock(hour: number): string {
   const min = Math.round(hour * 60)
   return `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`
 }
+export const clockAt = (t: EpochMs): string => clock(minuteOfDay(t) / 60)
+/** 早上那一步，满 1、2、3、4 小时各是几点 */
+export const readingClocks = (startedAt: EpochMs): string[] => [1, 2, 3, 4].map(h => clockAt(startedAt + h * HOUR))
 
 export interface CalibGuideText { steps: string[]; result: string; stop: string[] }
 /** 每一步怎么测。hours = 这一步要等几小时，bolusHours = 短效多久起完作用，mealDelay = 打完多少分钟再吃 */
@@ -45,24 +55,43 @@ export function guide(kind: CalibKind, a: { hours: number; bolusHours: number; m
     `血糖低于 ${a.targets.safeLow.toFixed(1)}：马上点「偏低了，停止并补糖」。`,
     `没偏低但觉得不舒服，或者高于 ${CALIB.ketoneBg} 还在往上走：点「取消这次」，查酮体，按医生教的办法处理。`,
   ]
+  // 早饭那一针 7 点打，等短效起完作用再开始，最早 12 点；短效作用很久的，只保证 23:00 前结束
+  const midday = Math.min(Math.max(12, 7 + bolusHours), CALIB.dayEndHour - hours)
+  /** 早饭那一针最晚几点打；要赶在天亮前打的就不举这个例子 */
+  const breakfastBy = midday - bolusHours >= 7 ? clock(midday - bolusHours) : undefined
+  const fasting = `接下来 ${hours} 小时不吃东西、不打短效、不运动。可以喝白水，不要喝带糖或带奶的饮料。每小时看一次血糖。`
+  const basalAsUsual = '长效照平时的时间和剂量打。'
   if (kind === 'basal') {
     const drift = CALIB.basalDriftMax, from = 8
+    const breakfast = breakfastBy ? `早饭打过短效的，要等它起完作用：${clock(midday)} 开始的话，那一针要在 ${breakfastBy} 以前打。` : ''
     return {
       steps: [
-        `选一个上午，早饭先不吃，长效照平时的时间和剂量打。${fasted}`,
+        `选一个下午，午饭先不吃，${CALIB.afternoonHour}:00 以后开始。${basalAsUsual}${fasted}${breakfast}`,
         `看血糖仪，血糖在 ${range} 之间、走势平稳，就填进来，点「开始计时」。`,
-        `接下来 ${hours} 小时不吃东西、不打短效、不运动。可以喝白水，不要喝带糖或带奶的饮料。每小时看一次血糖。`,
-        `${example(8)}，在血糖仪的历史曲线里找出这段时间的最低和最高血糖，填进来。`,
+        fasting,
+        `${example(midday)}，在血糖仪的历史曲线里找出这段时间的最低和最高血糖，填进来。`,
       ],
       result: `最低和最高离开始时的血糖都不超过 ${drift}，就算稳。比如开始是 ${from.toFixed(1)}，中间一直在 ${(from - drift).toFixed(1)}–${(from + drift).toFixed(1)}。测 1 次就够。超过了先不要改系数，带着结果找医生。`,
       stop,
     }
   }
+  if (kind === 'dawn') {
+    const start = 8, line = DAWN_TEST.steady
+    return {
+      steps: [
+        `选一个早上，早饭先不吃，从平时吃早饭的时间测起，要在 ${CALIB.dayStartHour}:00–${CALIB.dawnUntilHour - 1}:59 之间开始。${basalAsUsual}${fasted}`,
+        `看血糖仪，血糖在 ${range} 之间，走势平稳或上升都可以（快升不行），就填进来，点「开始计时」。`,
+        fasting,
+        `${example(start)}，在血糖仪的历史曲线里找 ${[1, 2, 3, 4].map(h => clock(start + h)).join('、')} 的血糖，填进来。`,
+      ],
+      result: `最后比开始高超过 ${line}，就算早上会升。要测 ${DAWN_TEST.needed} 个早上，每次都升才能启用，按升得少的算。一直没离开始超过 ${line} 就是稳的，不用设。比开始低过 ${line} 以上是在降，先不要改系数，带着结果找医生。`,
+      stop,
+    }
+  }
   const watch = '不打短效、不运动，每小时看一次血糖。'
   if (kind === 'meal') {
-    // 短效作用久的往后推，早饭那一针不用赶在天亮前打；再久就只保证 23:00 前结束，不举早饭的例子
-    const start = Math.min(Math.max(12, 7 + bolusHours), CALIB.dayEndHour - hours)
-    const breakfast = start - bolusHours >= 7 ? `比如 ${clock(start)} 测，早饭那一针要在 ${clock(start - bolusHours)} 以前打。` : ''
+    const start = midday
+    const breakfast = breakfastBy ? `比如 ${clock(start)} 测，早饭那一针要在 ${breakfastBy} 以前打。` : ''
     return {
       steps: [
         `挑一顿午饭来测。${fasted}${breakfast}`,
@@ -108,7 +137,7 @@ export function durationText(ms: number): string {
 export function blockText(b: CalibBlock, now: EpochMs): string {
   switch (b.code) {
     case 'needBasal': return `先做完第 1 步「${KIND_NAME.basal}」并通过`
-    case 'basalOff': return '长效今天漏打了，或者最近打的时间、剂量和平时不一样，等恢复正常再测'
+    case 'basalOff': return '长效漏打了或没有记，或者最近打的时间、剂量和平时不一样，等恢复正常再测'
     case 'basalChanged': return `近 ${CALIB.steadyDays} 天记过的长效，和现在设置里的种类、时间或剂量不一样。作用要几天才稳定，满 ${CALIB.steadyDays} 天再测`
     case 'dawnHours': return `这一步要在 5:00–9:59 之间开始，${untilText(b.until, now)} 以后再来`
     case 'notAfternoon': return `上午血糖自己可能会升，看不出长效稳不稳，${untilText(b.until, now)} 以后再测。早上不吃饭的话，可以先做第 2 步`
@@ -152,7 +181,7 @@ export function bgHint(kind: CalibKind, bg: number, trend: Trend, targets: Targe
   if (bg < targets.hypo) return LOW_NOW
   const b = bgBlock(kind, bg, trend, targets)
   if (!b) return ''
-  if (b === 'notFlat') return '血糖还在变，等走平了再开始'
+  if (b === 'notFlat') return kind === 'dawn' ? '血糖还在变，等走平或慢慢上升时再开始' : '血糖还在变，等走平了再开始'
   const { min, max } = startRange(kind, targets)
   const range = `${min.toFixed(1)}–${max.toFixed(1)}`
   if (kind === 'correction') {
@@ -170,7 +199,9 @@ export function noUnitsText(kind: 'meal' | 'correction', safeLow: number): strin
     : `按偏保守的估计，打最小剂量也可能低于 ${safeLow.toFixed(1)}，今天不测`
 }
 
-export function stepStatus(kind: CalibKind, r: CalibResult): { text: string; done: boolean } {
+export interface StepStatus { text: string; done: boolean }
+/** 第 2 步的在 dawnText.ts */
+export function stepStatus(kind: Exclude<CalibKind, 'dawn'>, r: CalibResult): StepStatus {
   if (kind === 'basal') {
     const text = { none: '还没测', pass: '✓ 通过', fail: '没通过', retest: '下午再测一次' }[r.basal]
     return { text, done: r.basal === 'pass' }
@@ -183,6 +214,23 @@ export function stepStatus(kind: CalibKind, r: CalibResult): { text: string; don
   return { text: `测了 ${s.count} 次，差得有点多，再加 1 次`, done: false }
 }
 
+/** 第 1 步下面的说明。alone 是不看第 2 步的测试时的结果：不一样就是第 2 步定的，要说清楚 */
+export function basalNotes(basal: BasalStatus, alone: BasalStatus): string[] {
+  if (basal === 'retest') return ['这次是上午测的，下午再测一次才看得出是不是长效的问题。']
+  if (basal === 'fail') return [...(alone === 'fail' ? [] : ['第 2 步早上测的时候血糖降过或偏低，所以这一步也算没通过。']), BASAL_FAIL_TEXT]
+  return basal === alone ? [] : ['第 2 步早上测出来是稳的，这一步就算通过。']
+}
+
+/** 要不要写先补糖：1 小时内点了「偏低了」停的；测完才填的，要最后知道的血糖也还偏低。bg 是手记的血糖 */
+export function lowJustNow(t: CalibTest, bg: { time: EpochMs; value: number }[], safeLow: number, now: EpochMs): boolean {
+  if (!wentLow(t)) return false
+  if (!t.readings) return now - (t.finishedAt ?? 0) < HOUR
+  const last = bg.filter(b => b.time >= t.dueAt)
+    .reduce((a, b) => (b.time >= a.time ? b : a), { time: t.dueAt, value: t.readings.at(-1)! })
+  return now - t.dueAt < HOUR && last.value < safeLow
+}
+
+export const skippedDawnText = (n: number): string => `有 ${n} 次是在早上会升的时段测的，没有算进系数`
 export const skippedBreakfastText = (n: number): string => `早上的 ${n} 次定量餐没有算进全天系数`
 
 const PARAM_NAME = { icr: '碳水系数', isf: '敏感系数' } as const
@@ -210,9 +258,12 @@ const num = (x: number | undefined) => (x === undefined ? '—' : x.toFixed(1))
 export function testLine(t: CalibTest): string {
   const at = `${localDateKey(t.startedAt).slice(5)} ${formatHHmm(t.startedAt)}　`
   if (t.status === 'void') {
+    // 测完才填、补记的那种，没有中途停过
+    if (wentLow(t) && t.readings) return at + '中途偏低，不算'
     return at + { low: '中途偏低，停了', interfered: '有干扰，不算', cancelled: '取消了' }[t.voidReason ?? 'cancelled']
   }
   if (t.kind === 'basal') return `${at}起点 ${num(t.startBg)}，期间 ${num(t.minBg)}–${num(t.maxBg)}`
+  if (t.kind === 'dawn') return `${at}${num(t.startBg)} → ${(t.readings ?? []).map(num).join('、')}`
   return `${at}${t.kind === 'meal' ? `${t.carbs} 克、` : ''}${t.units} 单位：${num(t.startBg)} → ${num(t.endBg)}`
 }
 

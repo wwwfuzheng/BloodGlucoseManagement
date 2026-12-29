@@ -53,7 +53,7 @@ export function suggestedGrams(low: number, high: number): number {
 }
 
 const fmt = (v: number): string => (v < 2 ? '<2' : v.toFixed(1))
-const range = (low: number, high: number): string => (low === high ? `${low}` : `${low}–${high}`)
+export const range = (low: number, high: number): string => (low === high ? `${low}` : `${low}–${high}`)
 
 export function summarizePlan(a: {
   result: Extract<TrialResult, { status: 'ok' }>; form: TrialForm; role: 'bolus' | 'basal'

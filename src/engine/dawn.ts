@@ -51,7 +51,7 @@ export function dawnActive(dawn: DawnRise, t: EpochMs): boolean {
 }
 
 /** 从 t 起，接下来到什么时候就没得升了（今天的已经过了就是明天的） */
-export function dawnEnd(dawn: DawnRise, t: EpochMs): EpochMs {
+export function dawnEnd(dawn: Pick<DawnRise, 'points'>, t: EpochMs): EpochMs {
   const min = dawn.points.find(p => p.left === 0)!.min
   const d = new Date(t)
   const on = (days: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + days, 0, min).getTime()

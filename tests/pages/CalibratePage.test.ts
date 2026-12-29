@@ -16,12 +16,13 @@ import CalibratePage from '../../src/pages/CalibratePage.vue'
 import Banners from '../../src/components/Banners.vue'
 import SettingsPage from '../../src/pages/SettingsPage.vue'
 import { useRecordsStore } from '../../src/stores/records'
+import type { DawnRise } from '../../src/engine/types'
 import { freshRepo } from '../helpers'
 
-const ui = vi.hoisted(() => ({ confirm: vi.fn(), fail: vi.fn(), success: vi.fn(), dialog: vi.fn() }))
+const ui = vi.hoisted(() => ({ confirm: vi.fn(), fail: vi.fn(), success: vi.fn(), dialog: vi.fn(), toast: vi.fn() }))
 vi.mock('vant', async (orig) => ({
   ...(await orig<typeof import('vant')>()),
-  showConfirmDialog: ui.confirm, showFailToast: ui.fail, showSuccessToast: ui.success, showDialog: ui.dialog,
+  showConfirmDialog: ui.confirm, showFailToast: ui.fail, showSuccessToast: ui.success, showDialog: ui.dialog, showToast: ui.toast,
 }))
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR
@@ -37,9 +38,9 @@ const running = (over: Partial<CalibRecord> = {}): CalibRecord => done({
   status: 'running', finishedAt: undefined, minBg: undefined, maxBg: undefined, ...over,
 })
 
-async function setup(tests: CalibRecord[] = [], before?: () => Promise<void>) {
+async function setup(tests: CalibRecord[] = [], before?: () => Promise<void>, now = NOW) {
   vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
-  vi.setSystemTime(NOW)
+  vi.setSystemTime(now)
   setRepository(freshRepo())
   const pinia = createPinia()
   setActivePinia(pinia)
@@ -84,10 +85,16 @@ describe('CalibratePage', () => {
     await router.push('/calibrate')
     expect(w.get('.back').text()).toBe('返回设置')
   })
-  it('first visit: three steps, only the basal check can start', async () => {
+  it('first visit: four steps, only the two fasting ones can start', async () => {
     const { w } = await setup()
-    expect(w.findAll('.step')).toHaveLength(3)
+    expect(w.findAll('.step h2').map(h => h.text())).toEqual(['看长效稳不稳', '看早上会升多少', '测碳水系数', '测敏感系数'])
+    expect(w.find('.intro').text()).toContain('一共四步')
     expect(w.find('.step-basal .start-btn').exists()).toBe(true)
+    expect(w.find('.step-dawn .start-btn').text()).toBe('开始测')
+    expect(w.find('.step-dawn .status').text()).toBe('还没测，要 2 个早上')
+    expect(w.find('.step-dawn .how summary').text()).toBe('怎么测（每次 4 小时，测 2 个早上）')
+    expect(w.find('.step-dawn').text()).not.toContain('先做完第 1 步')
+    expect(w.find('.dawn-result').exists()).toBe(false)
     expect(w.find('.step-meal .start-btn').exists()).toBe(false)
     expect(w.find('.step-correction .start-btn').exists()).toBe(false)
     expect(w.find('.step-meal').text()).toContain('先做完第 1 步')
@@ -105,7 +112,7 @@ describe('CalibratePage', () => {
     expect(w.find('.step-basal .start-btn').text()).toBe('开始测')
     await click(w, '.step-basal .start-btn')
     expect(w.find('.step-basal .how').exists()).toBe(false) // 填表时步骤直接展开，不用再点
-    expect(w.find('.step-basal .guide').text()).toContain('8:00 开始，12:00 回来')
+    expect(w.find('.step-basal .guide').text()).toContain('12:00 开始，16:00 回来')
     const go = () => w.find('.start-form .go')
     expect(go().attributes('disabled')).toBeDefined()
     await w.find('.start-form .num').setValue('6')
@@ -335,6 +342,357 @@ describe('CalibratePage', () => {
   })
 })
 
+describe('第 2 步：看早上会升多少', () => {
+  /** 1 月几号的几点；-1 是 12-30 */
+  const clock = (day: number, h: number, m = 0) => new Date(2026, 0, day, h, m).getTime()
+  const HABIT = { insulinId: 'glargineU300' as const, times: ['08:00'], unitsPerDose: 20 }
+  const fasting = (startedAt: number, [startBg, ...readings]: number[], over: Partial<CalibRecord> = {}): CalibRecord => ({
+    id: 'am' + startedAt, kind: 'dawn', insulinId: 'aspart', startedAt, dueAt: startedAt + 4 * HOUR, finishedAt: startedAt + 4 * HOUR,
+    startBg: startBg!, readings, basal: HABIT, status: 'done', ...over,
+  })
+  const STEADY = [6, 6.5, 6.2, 5.5, 6.9]
+  const A = fasting(clock(3, 8), [6.1, 6.7, 7.1, 9.4, 9.8]), B = fasting(clock(4, 8, 5), [5.9, 6.3, 7.2, 8.8, 9])
+  const C = fasting(clock(5, 7, 30), [6, 6.4, 6.9, 7.6, 8])
+  /** 下午的第 1 步 */
+  const pm = (day: number, over: Partial<CalibRecord> = {}) => done({
+    id: 'pm' + day, startedAt: clock(day, 12), dueAt: clock(day, 16), finishedAt: clock(day, 16), basal: HABIT, ...over,
+  })
+  /** 开始了，还没填 */
+  const live = (startedAt: number) => fasting(startedAt, [6.1], { id: 'run', readings: undefined, status: 'running', finishedAt: undefined })
+  const AB: DawnRise = { basal: HABIT, points: [[485, 3], [540, 2.7], [545, 2.6], [600, 1.8], [605, 1.7], [660, 0.3], [665, 0.1], [720, 0]]
+    .map(([min, left]) => ({ min: min!, left: left! })) }
+  async function useDawn() {
+    const repo = useRepository(), profile = useProfileStore()
+    const v = await repo.addParamVersion({ createdAt: NOW - 10 * DAY, icr: 12.5, isf: 2.5, dawn: AB, source: 'calibrated' })
+    await repo.saveProfile({ ...(await repo.getProfile())!, currentParamVersionId: v.id })
+    await profile.load()
+  }
+  const step = (w: W, kind = 'dawn') => w.get('.step-' + kind)
+  const status = (w: W, kind = 'dawn') => step(w, kind).get('.status').text()
+  const lines = (w: W) => w.findAll('.dawn-result p').map(p => p.text())
+  const until = (check: () => void) => vi.waitFor(check, { timeout: 5000 })
+  const lastConfirm = () => { const c = ui.confirm.mock.lastCall![0]; return { ...c, message: c.message.split('\n') } }
+
+  describe('开始和填结果', () => {
+    it('12:00 打开：写明早上几点才能开始，没有表单', async () => {
+      const { w } = await setup()
+      await click(w, '.step-dawn .start-btn')
+      expect(step(w).text()).toContain('这一步要在 5:00–9:59 之间开始，明天 05:00 以后再来')
+      expect(w.find('.start-form .go').exists()).toBe(false)
+    })
+    it('7:30 起点 6.1、缓慢向上：四项都勾上就能开始，不提打针，也不弹窗', async () => {
+      const at = clock(5, 7, 30)
+      const { w, repo } = await setup([], undefined, at)
+      await click(w, '.step-dawn .start-btn')
+      expect(w.get('.step-dawn .guide').text()).toContain('5.5–10.0')
+      await w.get('.start-form .num').setValue('6.1')
+      await w.get('.start-form .trend-btn[aria-label="上升"]').trigger('click')
+      const checks = w.findAll('.start-form .van-checkbox')
+      expect(checks).toHaveLength(4)
+      for (const c of checks) {
+        expect(w.get('.start-form .go').attributes('disabled')).toBeDefined()
+        await c.trigger('click')
+      }
+      expect(w.get('.start-form .go').text()).toBe('开始计时')
+      await startTest(w)
+      expect(ui.confirm).not.toHaveBeenCalled()
+      expect((await repo.listCalibTests())[0]).toMatchObject({ kind: 'dawn', status: 'running', startBg: 6.1, basal: HABIT })
+      expect(await repo.listDoses(0, NOW + DAY)).toEqual([])
+      const rules = w.get('.running .rules').text()
+      expect(rules).toContain('每满 1 小时看一次血糖并记下来：8:30、9:30、10:30、11:30')
+      expect(rules).toContain('低于 5.0 就点下面的')
+      expect(rules).toContain('长效照平时的时间和剂量打')
+      expect(w.find('.running').text()).not.toMatch(/单位|针打好了/)
+    })
+    it('没能开始时用 toast 说原因，不提补记打针', async () => {
+      const { w, repo } = await setup([], undefined, clock(5, 7, 30))
+      await click(w, '.step-dawn .start-btn')
+      await w.get('.start-form .num').setValue('6.1')
+      await tickAll(w)
+      vi.spyOn(repo, 'saveCalibTest').mockRejectedValueOnce(new Error('存不下'))
+      await click(w, '.start-form .go')
+      await until(() => expect(ui.fail).toHaveBeenCalledWith('存不下'))
+      expect(ui.dialog).not.toHaveBeenCalled()
+      vi.setSystemTime(clock(5, 7, 46)); vi.advanceTimersByTime(MIN)
+      await until(() => expect(w.get('.start-form').text()).toContain('血糖填了超过 15 分钟，请重新填'))
+      expect(w.get('.start-form').text()).not.toContain('针已经打了')
+    })
+    it('到时间：4 个输入框，标签是钟点；没填全时提示，填好就写进列表', async () => {
+      const { w, repo } = await setup([live(clock(5, 7, 30))])
+      const inputs = [1, 2, 3, 4].map(i => w.get(`input[name="r${i}"]`))
+      expect(w.findAll('.running .grid label').map(l => l.text())).toEqual(['8:30', '9:30', '10:30', '11:30'])
+      expect(w.get('.running .interfered').text()).toBe('期间吃了东西、打了短效、运动了或不舒服') // 期间打长效不算
+      for (const [i, v] of ['6.7', '7.1', '9.4'].entries()) await inputs[i]!.setValue(v)
+      await w.get('.running .finish').trigger('click')
+      await until(() => expect(ui.fail).toHaveBeenCalledWith('血糖应在 1.1–33.3 之间'))
+      expect((inputs[0]!.element as HTMLInputElement).value).toBe('6.7')
+      await inputs[3]!.setValue('9.8')
+      await w.get('.running .finish').trigger('click')
+      await until(() => expect(ui.success).toHaveBeenCalledWith('已保存'))
+      expect((await repo.listCalibTests())[0]).toMatchObject({ status: 'done', readings: [6.7, 7.1, 9.4, 9.8] })
+      expect(step(w).get('.tests').text()).toBe('01-05 07:30　6.1 → 6.7、7.1、9.4、9.8')
+      expect(status(w)).toBe('测了 1 次，还要 1 次')
+      expect(w.find('.low-stop').exists()).toBe(false)
+    })
+    it.each([
+      ['最后还偏低：也写先补糖', ['5.5', '3.6', '4.2', '4.4'], true],
+      ['已经回来了：只说这次不算', ['5.5', '4.5', '3.6', '6.2'], false],
+    ])('中途偏低，%s', async (_, values, advice) => {
+      const { w } = await setup([live(clock(5, 7, 30))])
+      for (const [i, v] of values.entries()) await w.get(`input[name="r${i + 1}"]`).setValue(v)
+      await w.get('.running .finish').trigger('click')
+      await until(() => expect(ui.dialog).toHaveBeenCalled())
+      expect(ui.dialog.mock.lastCall![0]).toMatchObject({ title: '这次作废', message: '期间有过低血糖，这次不算。' })
+      expect(ui.success).not.toHaveBeenCalled()
+      await until(() => expect(step(w).get('.tests').text()).toBe('01-05 07:30　中途偏低，不算'))
+      expect(w.find('.low-stop').exists()).toBe(advice)
+    })
+    it('有干扰：说明原因，不写已保存', async () => {
+      const { w } = await setup([live(clock(5, 7, 30))], () => useRepository().saveMeal({ id: 'm', time: clock(5, 9), totalCarbs: 20, absorptionMin: 60, items: [] }))
+      for (const i of [1, 2, 3, 4]) await w.get(`input[name="r${i}"]`).setValue('7')
+      await w.get('.running .finish').trigger('click')
+      await until(() => expect(ui.dialog.mock.lastCall?.[0].message).toContain('期间记了吃东西'))
+      expect(ui.success).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('补记', () => {
+    const fill = async (w: W, date: string, time: string, values: string[]) => {
+      await w.get('input[name="date"]').setValue(date)
+      await w.get('input[name="time"]').setValue(time)
+      for (const [i, v] of values.entries()) await w.get(`input[name="b${i}"]`).setValue(v)
+    }
+    const values = ['6.1', '6.7', '7.1', '9.4', '9.8']
+    const save = (w: W) => w.get('.save-backfill').trigger('click')
+
+    it('默认收起；填好以后列表多一条，表单清空收起；不合格时说原因，填的还在', async () => {
+      const { w, repo } = await setup()
+      expect(w.find('input[name="date"]').exists()).toBe(false)
+      expect(w.get('.step-dawn .toggle').text()).toBe('补记一个早上')
+      await w.get('.step-dawn .toggle').trigger('click')
+      const date = w.get('input[name="date"]')
+      expect([date.attributes('type'), date.attributes('min'), date.attributes('max')]).toEqual(['date', '2025-12-30', '2026-01-05'])
+      expect((date.element as HTMLInputElement).value).toBe('')
+      expect(w.get('input[name="time"]').attributes('type')).toBe('time')
+      const labels = () => w.findAll('.backfill .grid')[1]!.findAll('label').map(l => l.text())
+      expect(labels()).toEqual(['开始时', '满 1 小时', '满 2 小时', '满 3 小时', '满 4 小时'])
+      await save(w)
+      expect(ui.fail).toHaveBeenLastCalledWith('请先填日期和开始时间')
+
+      await fill(w, '2025-12-30', '10:05', values)
+      expect(labels()).toEqual(['10:05', '11:05', '12:05', '13:05', '14:05'])
+      await save(w)
+      await until(() => expect(ui.fail).toHaveBeenLastCalledWith('请先确认长效这几天没有变过'))
+      expect(w.get('.backfill .van-checkbox').text()).toBe('那天和之前 5 天，长效的种类、时间和剂量都和现在设置里的一样')
+      await w.get('.backfill .van-checkbox').trigger('click')
+      await save(w)
+      await until(() => expect(ui.fail).toHaveBeenLastCalledWith('开始时间要在 5:00–9:59 之间'))
+      expect(await repo.listCalibTests()).toEqual([])
+      expect((w.get('input[name="b4"]').element as HTMLInputElement).value).toBe('9.8')
+
+      await w.get('input[name="time"]').setValue('08:05')
+      await save(w)
+      await until(() => expect(ui.success).toHaveBeenCalledWith('已保存'))
+      expect(await repo.listCalibTests()).toMatchObject([{ kind: 'dawn', status: 'done', startedAt: clock(-1, 8, 5), startBg: 6.1, readings: [6.7, 7.1, 9.4, 9.8] }])
+      expect(step(w).get('.tests').text()).toBe('12-30 08:05　6.1 → 6.7、7.1、9.4、9.8')
+      expect(await repo.listBg(0, NOW)).toEqual([])
+      expect(w.find('input[name="date"]').exists()).toBe(false)
+      await w.get('.step-dawn .toggle').trigger('click')
+      expect(w.findAll('.backfill input').map(i => (i.element as HTMLInputElement).value).filter(Boolean)).toEqual([])
+      // 早上打开时，7 天前的早上还在范围里
+      const early = await setup([], undefined, clock(5, 9, 59))
+      await early.w.get('.step-dawn .toggle').trigger('click')
+      expect(early.w.get('input[name="date"]').attributes('min')).toBe('2025-12-29')
+    })
+    it('以前的早上中途偏低：写已记下但不算，不叫人现在补糖', async () => {
+      const { w, repo } = await setup()
+      await w.get('.step-dawn .toggle').trigger('click')
+      await fill(w, '2025-12-30', '08:05', ['6.1', '5', '3.6', '3.5', '3.7'])
+      await w.get('.backfill .van-checkbox').trigger('click')
+      await save(w)
+      await until(() => expect(ui.toast).toHaveBeenCalledWith('已记下，中途偏低，这次不算'))
+      expect(ui.success).not.toHaveBeenCalled()
+      expect(await repo.listCalibTests()).toMatchObject([{ status: 'void', voidReason: 'low' }])
+      expect(step(w).get('.tests').text()).toContain('中途偏低，不算')
+      expect(w.find('.low-stop').exists()).toBe(false)
+    })
+    it('测试进行中、候选在观察时没有补记，也不能再测', async () => {
+      expect((await setup([done({}), running()])).w.find('.backfill').exists()).toBe(false)
+      const { w } = await setup([pm(2), corr(60), corr(30)])
+      expect(w.find('.backfill').exists()).toBe(true)
+      await click(w, '.result .save')
+      await until(() => expect(w.text()).toContain('候选系数观察中'))
+      expect(w.find('.backfill').exists()).toBe(false)
+      expect(w.find('.step-dawn .start-btn').exists()).toBe(false)
+    })
+  })
+
+  describe('启用、改大、改小、停用', () => {
+    const DOSE_UP = '同样 8:00、血糖 8.0、吃 40 克碳水，参考剂量从约 2–3 单位变成约 3–4 单位。'
+    const BOTTOM = '保存后马上生效。请先和医生核对。'
+
+    it('启用：确认框写清楚；取消不存；连点两下只存一个版本；存好后写现在用的', async () => {
+      const { w, profile, repo } = await setup([pm(2), A, B])
+      expect(status(w)).toBe('✓ 测完了')
+      expect(lines(w)).toEqual(['按升得少的算：8:05 到 12:00 约升 3.0'])
+      const button = () => w.get('.save-dawn')
+      expect(button().text()).toBe('启用「早上会升」')
+      ui.confirm.mockRejectedValueOnce('cancel')
+      await button().trigger('click')
+      await settle()
+      expect(lastConfirm()).toMatchObject({
+        title: '启用「早上会升」', confirmButtonText: '已核对，启用', message: ['8:05 到 12:00 约升 3.0，之后都这样算进预测。', DOSE_UP, BOTTOM],
+      })
+      expect(await repo.listParamVersions()).toHaveLength(1)
+
+      ui.confirm.mockClear()
+      void button().trigger('click'); void button().trigger('click')
+      await until(() => expect(ui.success).toHaveBeenCalledWith('已保存'))
+      expect(ui.confirm).toHaveBeenCalledTimes(1)
+      expect(ui.fail).not.toHaveBeenCalled()
+      expect(await repo.listParamVersions()).toHaveLength(2)
+      expect(profile.params).toMatchObject({ dawn: AB, source: 'calibrated' })
+      await until(() => expect(lines(w)[0]).toBe('现在用的：8:05–12:00 约 3.0'))
+      expect(w.find('.save-dawn').exists()).toBe(false)
+      expect(w.get('.step-dawn .start-btn').text()).toBe('再测一次')
+    })
+    it('有早餐系数、有候选：写明会怎样', async () => {
+      // 早上测的不算进系数，所以放在下午
+      const correction = (day: number) => done({ id: 'c' + day, kind: 'correction', startedAt: clock(day, 17), dueAt: clock(day, 22), finishedAt: clock(day, 22),
+        startBg: 13, endBg: 9, units: 2, minBg: undefined, maxBg: undefined })
+      const { w, profile } = await setup([pm(2), correction(2), correction(3), A, B],
+        () => useProfileStore().setParams({ icr: 12.5, isf: 2.5, icrBreakfast: 9, dawn: undefined }, NOW - 20 * DAY))
+      await click(w, '.result .save')
+      await until(() => expect(profile.profile!.candidate).toBeDefined())
+      await until(() => expect(w.get('.save-dawn').attributes('class')).not.toContain('loading'))
+      await w.get('.save-dawn').trigger('click')
+      await until(() => expect(profile.params!.dawn).toEqual(AB))
+      expect(lastConfirm().message).toEqual([
+        '8:05 到 12:00 约升 3.0，之后都这样算进预测。', '早餐碳水系数 9 → 12.5（和全天一样）',
+        '同样 8:00、血糖 8.0、吃 40 克碳水，参考剂量不变，约 3–4 单位。', BOTTOM, '保存后会结束候选观察。',
+      ])
+      expect(profile.params!.icrBreakfast).toBeUndefined()
+      expect(profile.profile!.candidate).toBeUndefined()
+    })
+    it.each<[string, CalibRecord[], string]>([
+      ['下午没测过', [], '还要在下午把第 1 步测通过一次，近 14 天内、长效和现在一样。'],
+      ['下午没通过', [pm(2, { maxBg: 9.5 })], '下午不吃不打也在变，更像是长效的问题。请找医生，先不能启用。'],
+      ['别的测试偏低停过', [pm(2), done({ kind: 'correction', status: 'void', voidReason: 'low', startedAt: clock(1, 14), finishedAt: clock(1, 16) })], '近 14 天有过低血糖，先不启用。'],
+    ])('差条件：%s，没有按钮，写差什么', async (_, tests, text) => {
+      const { w } = await setup([...tests, A, B])
+      expect(lines(w)).toEqual(['按升得少的算：8:05 到 12:00 约升 3.0', text])
+      expect(w.find('.save-dawn').exists()).toBe(false)
+    })
+    it('弹窗时别处又记了低血糖：不存，说明原因，重新读出来就没有按钮了', async () => {
+      const { w, repo, profile } = await setup([pm(2), A, B])
+      ui.confirm.mockImplementationOnce(async () => {
+        await repo.saveBg({ id: 'low', time: NOW - HOUR, value: 3.4, source: 'manual' })
+      })
+      await w.get('.save-dawn').trigger('click')
+      await until(() => expect(ui.fail).toHaveBeenCalledWith('记录已变化，请重新核对'))
+      await until(() => expect(lines(w)[1]).toBe('近 14 天有过低血糖，先不启用。'))
+      expect(w.find('.save-dawn').exists()).toBe(false)
+      expect(profile.params!.dawn).toBeUndefined()
+      expect(ui.success).not.toHaveBeenCalled()
+    })
+    it('别处改过设置：第一次不存，重新读过以后可以再存', async () => {
+      const { w, repo, profile } = await setup([pm(2), A, B])
+      await repo.saveProfile({ ...(await repo.getProfile())!, maxBolus: 9 })
+      await w.get('.save-dawn').trigger('click')
+      await until(() => expect(ui.fail).toHaveBeenCalledWith('记录已变化，请重新核对'))
+      await until(() => expect(profile.profile!.maxBolus).toBe(9))
+      await settle()
+      await w.get('.save-dawn').trigger('click')
+      await until(() => expect(profile.params!.dawn).toEqual(AB))
+    })
+    it('启用后测出变小：请核对，写现在的和要改成的', async () => {
+      const { w, profile } = await setup([pm(2), A, B, C], useDawn)
+      expect(status(w)).toBe('请核对')
+      const [now, line, ...rest] = lines(w)
+      expect([now, rest]).toEqual(['现在用的：8:05–12:00 约 3.0', []])
+      expect(line).toMatch(/^最近测的比现在用的少，建议改成 .+ 约升 \d\.\d。$/)
+      const total = /约升 (.+)。/.exec(line!)![1]!
+      expect(w.get('.save-dawn').text()).toBe('改成约升 ' + total)
+      await w.get('.save-dawn').trigger('click')
+      await until(() => expect(ui.success).toHaveBeenCalledWith('已保存'))
+      expect(lastConfirm()).toMatchObject({ title: '改成约升 ' + total, confirmButtonText: '已核对，保存' })
+      expect(lastConfirm().message[0]).toMatch(new RegExp(`^早上会升 8:05–12:00 约 3.0 → .+ 约 ${total}，之后都这样算进预测。$`))
+      expect(lastConfirm().message.at(-1)).toBe(BOTTOM)
+      expect(profile.params!.dawn!.points[0]!.left).toBe(Number(total))
+      await until(() => expect(status(w)).not.toBe('请核对'))
+    })
+    it('8:00 又测一次升得少的：改成约升 1.9', async () => {
+      const { w } = await setup([pm(2), A, B, { ...C, startedAt: clock(5, 8), dueAt: NOW, finishedAt: NOW }], useDawn)
+      expect(lines(w)[1]).toBe('最近测的比现在用的少，建议改成 8:05 到 12:00 约升 1.9。')
+      expect(w.get('.save-dawn').text()).toBe('改成约升 1.9')
+    })
+    it('启用后有一次早上没升：停用', async () => {
+      const { w, profile } = await setup([pm(2), A, B, fasting(clock(5, 7, 30), STEADY)], useDawn)
+      expect([status(w), ...lines(w)]).toEqual(['请核对', '现在用的：8:05–12:00 约 3.0', '最近有一次早上没升，建议停用。'])
+      expect(w.get('.save-dawn').text()).toBe('停用「早上会升」')
+      await w.get('.save-dawn').trigger('click')
+      await until(() => expect(ui.success).toHaveBeenCalledWith('已保存'))
+      expect(lastConfirm()).toMatchObject({
+        title: '停用「早上会升」', confirmButtonText: '已核对，停用',
+        message: ['停用后，预测不再算早上会升的部分。', '早餐和全天用同一个碳水系数 12.5。',
+          '同样 8:00、血糖 8.0、吃 40 克碳水，参考剂量从约 3–4 单位变成约 2–3 单位。', BOTTOM],
+      })
+      expect(profile.params!.dawn).toBeUndefined()
+      await until(() => expect(status(w)).toBe('不是每天都升'))
+    })
+    it('启用以后测试都过了 14 天：写已启用，不写还没测', async () => {
+      const { w } = await setup([], useDawn)
+      expect([status(w), ...lines(w)]).toEqual(['✓ 已启用', '现在用的：8:05–12:00 约 3.0'])
+      expect(w.find('.step-dawn .start-btn').exists()).toBe(true)
+    })
+  })
+
+  describe('和别的几步', () => {
+    it('每天早上都升、下午第 1 步通过：中午以后能做第 3 步，早上写明几点以后', async () => {
+      const tests = [pm(2), A, B]
+      const noon = await setup(tests, undefined, clock(5, 12, 30))
+      await click(noon.w, '.step-meal .start-btn')
+      expect(noon.w.find('.start-form .num').exists()).toBe(true)
+      const morning = await setup(tests, undefined, clock(5, 9))
+      await click(morning.w, '.step-meal .start-btn')
+      expect(morning.w.get('.start-form').text()).toContain('早上血糖自己会升，这时测不准，12:05 以后再测')
+    })
+    it('在早上会升的时段测过的，写明没有算进系数', async () => {
+      const morning = (day: number) => done({ kind: 'meal', startedAt: clock(day, 9), dueAt: clock(day, 14), finishedAt: clock(day, 14),
+        units: 4, carbs: 45, endBg: 8, minBg: undefined, maxBg: undefined })
+      const { w } = await setup([pm(2), A, B, { ...morning(1), id: 'x1' }, { ...morning(2), id: 'x2' }])
+      expect(step(w, 'meal').text()).toContain('有 2 次是在早上会升的时段测的，没有算进系数')
+      expect(step(w, 'correction').text()).not.toContain('没有算进系数')
+    })
+    it('以前上午测的第 1 步没通过：下午再测一次，不当成长效有问题；之前的结果还看得到', async () => {
+      const { w } = await setup([done({ startedAt: clock(3, 8), dueAt: clock(3, 12), finishedAt: clock(3, 12), maxBg: 10 }), corr(60), corr(30)])
+      expect(status(w, 'basal')).toBe('下午再测一次')
+      expect(step(w, 'basal').text()).toContain('这次是上午测的，下午再测一次才看得出是不是长效的问题。')
+      expect(step(w, 'basal').text()).not.toContain('请带着这个结果找医生')
+      expect(w.get('.step-basal .start-btn').text()).toBe('再测一次')
+      expect(w.get('.result').text()).toContain('敏感系数约 1.8–2.2（现在 2.5）')
+      expect(w.find('.result .save').exists()).toBe(false)
+      expect(w.find('.step-meal .start-btn').exists()).toBe(false)
+    })
+    it('第 1 步因为早上稳而通过：说明原因，下午还能测；下午通过后就不用了', async () => {
+      const steady = [fasting(clock(3, 8), STEADY)]
+      const { w } = await setup(steady)
+      expect(status(w, 'basal')).toBe('✓ 通过')
+      expect(step(w, 'basal').text()).toContain('第 2 步早上测出来是稳的，这一步就算通过。')
+      expect(w.get('.step-basal .start-btn').text()).toBe('再测一次')
+      expect(w.find('.step-meal .start-btn').exists()).toBe(true)
+      expect((await setup([...steady, pm(4)])).w.find('.step-basal .start-btn').exists()).toBe(false)
+    })
+    it('早上在降：第 1 步也没通过，说明是第 2 步测出来的', async () => {
+      const { w } = await setup([pm(2), fasting(clock(3, 8), [8, 7, 6.5, 6.4, 6.3])])
+      expect([status(w), ...lines(w)]).toEqual(['血糖在降', '血糖在降，可能是长效的问题。请带着结果找医生，先不要改系数。'])
+      expect(status(w, 'basal')).toBe('没通过')
+      expect(step(w, 'basal').text()).toContain('第 2 步早上测的时候血糖降过或偏低，所以这一步也算没通过。')
+      expect(w.find('.step-meal .start-btn').exists()).toBe(false)
+    })
+  })
+})
+
 describe('entry points', () => {
   it('settings → 计算系数 links to the wizard', async () => {
     const { pinia, router } = await setup()
@@ -344,7 +702,7 @@ describe('entry points', () => {
     await s.findAll('.van-collapse-item__title').find(t => t.text().startsWith('计算系数'))!.trigger('click')
     await settle()
     expect(s.find('.calibrate-entry').text()).toContain('专项校准')
-    expect(s.find('.calibrate-entry').text()).toContain('分三步把全天碳水系数和敏感系数测准，开始前先和医生确认')
+    expect(s.find('.calibrate-entry').text()).toContain('分四步：看长效稳不稳、早上会升多少，再测准全天碳水系数和敏感系数。开始前先和医生确认')
     expect(s.text()).not.toContain('快速校准')
     await s.find('.calibrate-entry').trigger('click')
     await settle()

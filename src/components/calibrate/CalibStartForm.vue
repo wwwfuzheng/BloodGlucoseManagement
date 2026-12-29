@@ -7,7 +7,7 @@ import { INSULINS } from '../../engine/insulins'
 import { useCalibrateStore } from '../../stores/calibrate'
 import { useProfileStore } from '../../stores/profile'
 import { BG_STALE_MS } from '../../stores/trial'
-import { bgHint, blockText, INJECTED_TEXT, noUnitsText } from '../../ui/calibrate'
+import { bgHint, blockText, INJECTED_TEXT, noUnitsText, steadyText } from '../../ui/calibrate'
 import { shortInsulinName } from '../../ui/insulinLabel'
 import BgInput from '../BgInput.vue'
 import TrendPicker from '../TrendPicker.vue'
@@ -49,7 +49,7 @@ watch(() => props.now, now => {
 })
 
 const options = computed<number[] | undefined>(() => {
-  if ((props.kind !== 'meal' && props.kind !== 'correction') || !bgOk.value || (props.kind === 'meal' && !carbsOk.value)) return undefined
+  if (!forRatio(props.kind) || !bgOk.value || (props.kind === 'meal' && !carbsOk.value)) return undefined
   return calib.options(props.kind, bg.value!, carbs.value, props.now)
 })
 // 血糖或克数改了，之前选的剂量可能已经不安全
@@ -57,18 +57,18 @@ watch(options, o => { if (units.value !== undefined && !o?.includes(units.value)
 
 const checks = computed(() => [
   { key: 'doctor', text: '医生知道并同意做这个测试' },
-  { key: 'basal', text: forRatio(props.kind) ? '长效按平时的时间和剂量打了' : `今天和之前 ${CALIB.steadyDays} 天，长效的种类、时间和剂量都和现在设置里的一样` },
+  { key: 'basal', text: forRatio(props.kind) ? '长效按平时的时间和剂量打了' : steadyText('今天') },
   { key: 'well', text: '今天没生病，也不打算运动' },
   { key: 'watch', text: '身边有快糖，会每小时看一次血糖' },
   ...(props.kind === 'correction' && bg.value !== undefined && bg.value > CALIB.ketoneBg
     ? [{ key: 'ketone', text: '查过酮体，没有' }] : []),
 ])
 const ready = computed(() => bgOk.value && checks.value.every(c => ticks[c.key])
-  && (props.kind === 'basal' || (units.value !== undefined && !!options.value?.includes(units.value))))
+  && (!forRatio(props.kind) || (units.value !== undefined && !!options.value?.includes(units.value))))
 
 async function go() {
   if (!ready.value || calib.busy) return
-  if (props.kind !== 'basal') {
+  if (forRatio(props.kind)) {
     const name = shortInsulinName(INSULINS[profile.profile!.bolusInsulinId])
     const food = props.kind === 'meal' ? `，要吃的是 ${carbs.value} 克碳水` : '，这几个小时不吃东西'
     try {
@@ -78,11 +78,11 @@ async function go() {
   try {
     await calib.start({
       kind: props.kind, bg: bg.value!, trend: trend.value, bgAt: bgAt.value ?? Date.now(), steady: ticks.basal,
-      ...(props.kind !== 'basal' ? { units: units.value } : {}), ...(props.kind === 'meal' ? { carbs: carbs.value } : {}),
+      ...(forRatio(props.kind) ? { units: units.value } : {}), ...(props.kind === 'meal' ? { carbs: carbs.value } : {}),
     }, Date.now())
   } catch (e) {
     const why = e instanceof Error ? e.message : '保存失败'
-    if (props.kind === 'basal') showFailToast(why)
+    if (!forRatio(props.kind)) showFailToast(why)
     else void showDialog({ title: '没有开始', message: `${why}。${INJECTED_TEXT}`, confirmButtonText: '知道了' })
   }
 }
@@ -95,7 +95,7 @@ async function go() {
     </template>
     <template v-else>
       <BgInput :model-value="bgText" @update:model-value="onBg" />
-      <p v-if="stale" class="why">血糖填了超过 15 分钟，请重新填。{{ kind === 'basal' ? '' : INJECTED_TEXT }}</p>
+      <p v-if="stale" class="why">血糖填了超过 15 分钟，请重新填。{{ forRatio(kind) ? INJECTED_TEXT : '' }}</p>
       <TrendPicker v-model="trend" />
       <p v-if="hint" class="why">{{ hint }}</p>
 
@@ -104,7 +104,7 @@ async function go() {
       </label>
       <p v-if="kind === 'meal' && carbs !== undefined && !carbsOk" class="why">碳水应在 {{ CALIB.carbsMin }}–{{ CALIB.carbsMax }} 克之间</p>
 
-      <template v-if="(kind === 'meal' || kind === 'correction') && options">
+      <template v-if="forRatio(kind) && options">
         <p v-if="options.length === 0" class="why">{{ noUnitsText(kind, profile.targets.safeLow) }}</p>
         <div v-else class="pick">
           <div class="pick-label">选打几个单位（按偏保守的估计，这几档预计不低于 {{ profile.targets.safeLow.toFixed(1) }}，仍要每小时看血糖）</div>
@@ -122,7 +122,7 @@ async function go() {
         <van-checkbox v-for="c in checks" :key="c.key" v-model="ticks[c.key]" shape="square">{{ c.text }}</van-checkbox>
       </div>
       <van-button class="go" block type="primary" :disabled="!ready" :loading="calib.busy" @click="go">
-        {{ kind === 'basal' ? '开始计时' : '针打好了，开始计时' }}
+        {{ forRatio(kind) ? '针打好了，开始计时' : '开始计时' }}
       </van-button>
     </template>
     <button type="button" class="close" @click="emit('close')">先不测</button>

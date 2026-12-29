@@ -118,7 +118,7 @@ onMounted(async () => {
     <p v-if="store.profile?.candidate">保存系数或恢复历史版本会结束候选观察。</p>
     <van-button class="save" type="primary" block @click="saveParams">保存系数</van-button>
     <van-cell-group inset class="calibrate">
-      <van-cell class="calibrate-entry" title="专项校准" label="分三步把全天碳水系数和敏感系数测准，开始前先和医生确认" is-link to="/calibrate" />
+      <van-cell class="calibrate-entry" title="专项校准" label="分四步：看长效稳不稳、早上会升多少，再测准全天碳水系数和敏感系数。开始前先和医生确认" is-link to="/calibrate" />
     </van-cell-group>
     <h3>版本历史</h3>
     <ul class="history">

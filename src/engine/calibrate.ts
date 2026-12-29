@@ -112,7 +112,7 @@ function fellInMorning(t: CalibTest): boolean {
  * 第 1 步过没过（recent 是近 14 天的，按开始时间升序）。先看早上有没有在降，再看下午的，最后才看上午的：
  * 早上血糖自己可能会升，上午测时升了不能说明长效有问题；下午没过，也只有下午再测通过才能推翻。
  */
-function basalStatus(recent: CalibTest[]): BasalStatus {
+export function basalStatus(recent: CalibTest[]): BasalStatus {
   const basals = recent.filter(t => t.kind === 'basal'), dawns = recent.filter(t => t.kind === 'dawn')
   const afternoon = basals.filter(inAfternoon)
   const fell = recent.filter(fellInMorning).pop()

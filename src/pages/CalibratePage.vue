@@ -2,26 +2,32 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { showConfirmDialog, showFailToast, showSuccessToast } from 'vant'
-import { CALIB, recentTests, testDurationMin, type CalibKind } from '../engine/calibrate'
+import { afternoonBasal, basalStatus, CALIB, forRatio, recentTests, testDurationMin, type CalibKind } from '../engine/calibrate'
+import { DAWN_TEST } from '../engine/dawnTest'
 import { INSULINS } from '../engine/insulins'
 import { paramsOf } from '../engine/params'
 import { habitEstimate } from '../ui/candidate'
+import { dawnStatus } from '../ui/dawnText'
 import { breakfastKept } from '../ui/paramText'
 import { useCalibrateStore } from '../stores/calibrate'
 import { useProfileStore } from '../stores/profile'
+import { useRecordsStore } from '../stores/records'
 import {
-  BASAL_FAIL_TEXT, blockText, guide, KIND_NAME, KIND_PURPOSE, limitedText, LOW_STOP_TEXT, OBSERVE_TEXT, paramLine,
-  SCATTERED_TEXT, skippedBreakfastText, stepStatus, testLine,
+  basalNotes, blockText, guide, KIND_NAME, KIND_PURPOSE, limitedText, LOW_STOP_TEXT, lowJustNow, OBSERVE_TEXT, paramLine,
+  SCATTERED_TEXT, skippedBreakfastText, skippedDawnText, stepStatus, testLine,
 } from '../ui/calibrate'
 import { confirmNearEstimate } from './confirmParams'
 import PageHeader from '../components/ui/PageHeader.vue'
 import CalibGuide from '../components/calibrate/CalibGuide.vue'
 import CalibRunning from '../components/calibrate/CalibRunning.vue'
 import CalibStartForm from '../components/calibrate/CalibStartForm.vue'
+import DawnBackfill from '../components/calibrate/DawnBackfill.vue'
+import DawnResult from '../components/calibrate/DawnResult.vue'
 
-const KINDS: CalibKind[] = ['basal', 'meal', 'correction']
+const KINDS: CalibKind[] = ['basal', 'dawn', 'meal', 'correction']
 const calib = useCalibrateStore()
 const profile = useProfileStore()
+const records = useRecordsStore()
 const route = useRoute()
 const reviewOrigin = computed(() => typeof route.meta.reviewOrigin === 'string' ? route.meta.reviewOrigin : undefined)
 
@@ -49,28 +55,38 @@ onUnmounted(() => {
 // 开始后表单收起。不能靠子组件 emit：测试一存下它就被卸载了，事件发不出来
 watch(() => calib.running?.id, id => { if (id !== undefined) { open.value = undefined; now.value = Date.now() } })
 /** 刚因为偏低停掉的（1 小时内）：一直显示怎么补糖，刷新页面也还在 */
-const lowStopped = computed(() => calib.tests.some(t =>
-  t.status === 'void' && t.voidReason === 'low' && now.value - (t.finishedAt ?? 0) < 3_600_000))
+const lowStopped = computed(() => calib.tests.some(t => lowJustNow(t, records.bg, profile.targets.safeLow, now.value)))
 
 const insulin = computed(() => INSULINS[profile.profile?.bolusInsulinId ?? 'aspart'])
 const hours = (kind: CalibKind) =>
   Math.round(testDurationMin(kind, profile.catalog[insulin.value.id].model) / 60 * 10) / 10
 const result = computed(() => calib.result(now.value))
+/** 第 2 步现在的情况 */
+const dawn = computed(() => calib.dawn(now.value))
+const EFFORT: Record<CalibKind, string> = {
+  basal: '测 1 次', dawn: `测 ${DAWN_TEST.needed} 个早上`, meal: `测 ${CALIB.needed} 次`, correction: `测 ${CALIB.needed} 次`,
+}
 const steps = computed(() => {
-  const r = result.value
-  if (!r) return []
+  const r = result.value, p = profile.profile
+  if (!r || !p || !dawn.value) return []
   const mine = recentTests(calib.tests, now.value, insulin.value.id)
+  const dawnWord = dawnStatus(dawn.value, profile.params?.dawn)
+  // 早上测出稳也算第 1 步通过，但启用「早上会升」只认下午的，所以还能再测
+  const wantAfternoon = afternoonBasal(calib.tests, now.value, p.basalHabit) !== 'pass'
+  const again: Record<CalibKind, boolean> = { basal: wantAfternoon, dawn: true, meal: false, correction: false }
   return KINDS.map((kind, i) => {
-    const locked = kind !== 'basal' && r.basal !== 'pass'
-    const status = stepStatus(kind, r)
+    const locked = forRatio(kind) && r.basal !== 'pass'
+    const status = kind === 'dawn' ? dawnWord : stepStatus(kind, r)
     return {
       kind, no: i + 1, status, locked, tests: mine.filter(t => t.kind === kind && t.status !== 'running'),
       guide: guide(kind, {
         hours: hours(kind), bolusHours: hours('meal'), mealDelay: insulin.value.family === 'regular' ? 30 : 0, targets: profile.targets,
       }),
-      effort: kind === 'basal' ? `${hours(kind)} 小时，测 1 次` : `每次 ${hours(kind)} 小时，测 ${CALIB.needed} 次`,
-      canStart: !profile.profile?.candidate && !calib.running && !locked && !status.done && open.value !== kind,
-      unusable: kind === 'meal' || kind === 'correction' ? r.unusable[kind] : 0,
+      effort: `${kind === 'basal' ? '' : '每次 '}${hours(kind)} 小时，${EFFORT[kind]}`,
+      canStart: !p.candidate && !calib.running && !locked && (!status.done || again[kind]) && open.value !== kind,
+      unusable: forRatio(kind) ? r.unusable[kind] : 0,
+      skippedDawn: forRatio(kind) ? r.skippedDawn[kind] : 0,
+      notes: kind === 'basal' ? basalNotes(r.basal, basalStatus(mine.filter(t => t.kind !== 'dawn'))) : [],
     }
   })
 })
@@ -135,7 +151,7 @@ async function restart() {
         <router-link to="/review?tab=params">查看对照或放弃候选</router-link>
       </section>
       <div v-else-if="!calib.running" class="intro">
-        <p>一共三步，用来把碳水系数和敏感系数测准。先做第 1 步，通过后第 2、3 步先做哪个都行，一次只做一项。顺利的话 3–5 天做完，测完也不会马上改系数。</p>
+        <p>一共四步，一次只做一项，测完不会自动改系数。先做第 1 步，通过后第 3、4 步先做哪个都行。第 2 步早上测，不用等第 1 步，早上血糖会自己升的人要做。</p>
         <p><strong>开始前先和医生确认适不适合你。</strong>测试要空着肚子等几小时，或者单独打一针，没商量好就不要做，也不要为了测试故意升高血糖。平时照常试算和复盘就够了。</p>
       </div>
 
@@ -148,7 +164,9 @@ async function restart() {
         <p class="purpose">{{ KIND_PURPOSE[s.kind] }}</p>
         <ul v-if="s.tests.length > 0" class="tests"><li v-for="t in s.tests" :key="t.id">{{ testLine(t) }}</li></ul>
         <p v-if="s.unusable > 0" class="note">有 {{ s.unusable }} 次算不出合理的数，没有算进去</p>
-        <p v-if="s.kind === 'basal' && result.basal === 'fail'" class="note">{{ BASAL_FAIL_TEXT }}</p>
+        <p v-if="s.skippedDawn > 0" class="note">{{ skippedDawnText(s.skippedDawn) }}</p>
+        <p v-for="n in s.notes" :key="n" :class="s.status.done ? 'purpose' : 'note'">{{ n }}</p>
+        <DawnResult v-if="s.kind === 'dawn' && dawn" :state="dawn" @reload="reload" />
         <p v-if="s.locked" class="note">{{ blockText({ code: 'needBasal' }, now) }}</p>
         <template v-if="open === s.kind && !calib.running">
           <CalibGuide :guide="s.guide" />
@@ -160,8 +178,9 @@ async function restart() {
             <CalibGuide :guide="s.guide" />
           </details>
           <van-button v-if="s.canStart" class="start-btn" block plain type="primary" @click="start(s.kind)">
-            {{ s.tests.length > 0 ? '再测一次' : '开始测' }}
+            {{ s.tests.length > 0 || s.status.done ? '再测一次' : '开始测' }}
           </van-button>
+          <DawnBackfill v-if="s.kind === 'dawn' && s.canStart" :now="now" />
         </template>
       </section>
 

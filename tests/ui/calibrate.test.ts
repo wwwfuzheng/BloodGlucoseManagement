@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  bgHint, blockText, causeText, durationText, guide, KIND_NAME, paramLine, saveLabel, stepStatus, testLine, untilText,
+  basalNotes, bgHint, blockText, causeText, durationText, guide, KIND_NAME, KIND_PURPOSE, lowJustNow, paramLine, readingClocks, saveLabel,
+  skippedDawnText, stepStatus, testLine, untilText,
 } from '../../src/ui/calibrate'
 import type { CalibKind, CalibResult, CalibTest } from '../../src/engine/calibrate'
 import { APP_DEFAULT_TARGETS } from '../../src/engine/params'
@@ -28,7 +29,7 @@ describe('calibrate copy', () => {
     expect(blockText({ code: 'lowRecent', until: NOW + 20 * HOUR }, NOW)).toBe('24 小时内有过低血糖，这时测不准也不安全，明天 08:00 以后再测')
     expect(blockText({ code: 'overnight', until: NOW + 13 * HOUR }, NOW)).toBe('现在开始要到明天 01:00 才结束，睡着后没法看血糖，换白天测')
     expect(blockText({ code: 'needBasal' }, NOW)).toContain('先做完第 1 步')
-    expect(blockText({ code: 'basalOff' }, NOW)).toContain('长效')
+    expect(blockText({ code: 'basalOff' }, NOW)).toBe('长效漏打了或没有记，或者最近打的时间、剂量和平时不一样，等恢复正常再测')
     expect(blockText({ code: 'breakfast', until: NOW - HOUR }, NOW - 3 * HOUR))
       .toBe('早餐用的是单独的系数，测全天系数请等到 11:00 以后')
   })
@@ -51,6 +52,13 @@ describe('calibrate copy', () => {
     expect(bgHint('basal', 8, 'up', T)).toBe('血糖还在变，等走平了再开始')
     expect(bgHint('basal', 3.5, 'flat', T)).toBe('当前低血糖：先吃 15 克快糖，15 分钟后复测')
     expect(bgHint('basal', 8, 'flat', T)).toBe('')
+  })
+  it('bgHint：早上那一步起点可以低一点，缓慢向上也能开始', () => {
+    expect(bgHint('dawn', 6.1, 'up', T)).toBe('')
+    expect(bgHint('dawn', 5.4, 'flat', T)).toBe('起点要在 5.5–10.0 之间，现在偏低，今天先不测')
+    for (const trend of ['upFast', 'down', 'downFast'] as const) {
+      expect(bgHint('dawn', 6.1, trend, T)).toBe('血糖还在变，等走平或慢慢上升时再开始')
+    }
   })
   it('stepStatus', () => {
     expect(stepStatus('basal', result({ basal: 'none' }))).toEqual({ text: '还没测', done: false })
@@ -78,10 +86,55 @@ describe('calibrate copy', () => {
     expect(testLine({ ...base, status: 'void', voidReason: 'low' })).toBe('01-05 12:00　中途偏低，停了')
     expect(testLine({ ...base, status: 'void', voidReason: 'interfered' })).toBe('01-05 12:00　有干扰，不算')
     expect(testLine({ ...base, status: 'void', voidReason: 'cancelled' })).toBe('01-05 12:00　取消了')
+    // 设计第 1 节的例子
+    const dawn: CalibTest = { kind: 'dawn', insulinId: 'aspart', startedAt: new Date(2026, 11, 27, 8).getTime(), dueAt: new Date(2026, 11, 27, 12).getTime(),
+      startBg: 6.1, readings: [6.7, 7.1, 9.4, 9.8], status: 'done' }
+    expect(testLine(dawn)).toBe('12-27 08:00　6.1 → 6.7、7.1、9.4、9.8')
+    // 点了「偏低了」才是停了；测完才填、补记的没有停过
+    expect(testLine({ ...dawn, status: 'void', voidReason: 'low' })).toBe('12-27 08:00　中途偏低，不算')
+    expect(testLine({ ...dawn, status: 'void', voidReason: 'low', readings: undefined })).toBe('12-27 08:00　中途偏低，停了')
   })
   it('causeText', () => {
     for (const c of ['dose', 'meal', 'exercise', 'basal', 'record', 'user'] as const) expect(causeText(c)).toContain('这次不算')
     expect(causeText('basal')).toBe('期间的长效没按平时的时间和剂量打，这次不算，改天再测一次')
+  })
+  it('第 1 步的说明：没通过、要下午再测、因为第 2 步而没通过或算通过', () => {
+    const fail = '不吃不打时血糖也在变，可能是长效的问题，这时测系数不准。请带着这个结果找医生，先不要改系数。如果当天有特殊情况，可以换一天再测。'
+    expect(basalNotes('none', 'none')).toEqual([])
+    expect(basalNotes('pass', 'pass')).toEqual([])
+    expect(basalNotes('fail', 'fail')).toEqual([fail])
+    expect(basalNotes('retest', 'retest')).toEqual(['这次是上午测的，下午再测一次才看得出是不是长效的问题。'])
+    for (const alone of ['none', 'pass', 'retest'] as const) {
+      expect(basalNotes('fail', alone)).toEqual(['第 2 步早上测的时候血糖降过或偏低，所以这一步也算没通过。', fail])
+    }
+    for (const alone of ['none', 'retest'] as const) expect(basalNotes('pass', alone)).toEqual(['第 2 步早上测出来是稳的，这一步就算通过。'])
+  })
+  it('skippedDawnText', () => { expect(skippedDawnText(2)).toBe('有 2 次是在早上会升的时段测的，没有算进系数') })
+  it('readingClocks：从开始时刻算，满 1、2、3、4 小时', () => {
+    expect(readingClocks(new Date(2026, 0, 5, 7, 30).getTime())).toEqual(['8:30', '9:30', '10:30', '11:30'])
+  })
+  describe('lowJustNow：要不要写先补糖', () => {
+    const aborted: CalibTest = { kind: 'dawn', insulinId: 'aspart', startedAt: NOW - 4 * HOUR, dueAt: NOW, startBg: 6, status: 'void', voidReason: 'low', finishedAt: NOW - HOUR }
+    /** 测完才填的，finishedAt 是第一次低的那一刻 */
+    const filled = (...readings: number[]): CalibTest => ({ ...aborted, readings, finishedAt: NOW - 2 * HOUR })
+    const show = (t: CalibTest, now = NOW + 5 * MIN, bg: { time: number; value: number }[] = []) => lowJustNow(t, bg, 5, now)
+    it('点按钮停的：1 小时内', () => {
+      expect(show(aborted, NOW - MIN)).toBe(true)
+      expect(show(aborted, NOW)).toBe(false)
+      expect(show({ ...aborted, voidReason: 'cancelled' }, NOW - MIN)).toBe(false)
+      expect(show({ ...aborted, status: 'done', voidReason: undefined, readings: [6, 6, 6, 4] }, NOW)).toBe(false)
+    })
+    it('测完才填的：最后知道的血糖还偏低才写，也只写 1 小时', () => {
+      expect(show(filled(5, 3.6, 5, 4.4))).toBe(true)
+      expect(show(filled(5, 3.6, 5, 5))).toBe(false)
+      expect(show(filled(5, 3.6, 5, 4.4), NOW + HOUR)).toBe(false)
+      expect(show(filled(5, 3.6, 5, 4.4), NOW + 7 * 24 * HOUR)).toBe(false) // 补记前几天的
+    })
+    it('后来又手记过：看最后一条', () => {
+      expect(show(filled(5, 3.6, 5, 4.4), NOW + 20 * MIN, [{ time: NOW + 10 * MIN, value: 6.2 }])).toBe(false)
+      expect(show(filled(5, 3.6, 5, 5.2), NOW + 20 * MIN, [{ time: NOW + 10 * MIN, value: 4.1 }])).toBe(true)
+      expect(show(filled(5, 3.6, 5, 4.4), NOW + 20 * MIN, [{ time: NOW - 10 * MIN, value: 6.2 }])).toBe(true)
+    })
   })
   describe('每一步怎么测', () => {
     const rapid = { hours: 5, bolusHours: 5, mealDelay: 0, targets: T }
@@ -93,19 +146,20 @@ describe('calibrate copy', () => {
       expect(blockText({ code: 'needBasal' }, NOW)).toBe('先做完第 1 步「看长效稳不稳」并通过')
     })
     it('都有带钟点的例子、怎么算结果、什么时候停', () => {
-      expect(steps('basal', { ...rapid, hours: 4 })).toContain('8:00 开始，12:00 回来')
+      expect(steps('basal', { ...rapid, hours: 4 })).toContain('比如 12:00 开始，16:00 回来')
+      expect(steps('basal', { ...regular, hours: 4 })).toContain('比如 14:00 开始，18:00 回来')
       expect(steps('meal', rapid)).toContain('12:00 开始，17:00 回来')
       expect(steps('meal', regular)).toContain('14:00 开始，21:00 回来')
       expect(steps('correction', rapid)).toContain('14:00 开始，19:00 回来')
       expect(steps('meal', { ...rapid, hours: 5.5, bolusHours: 5.5 })).toContain('12:30 开始，18:00 回来')
-      for (const k of ['basal', 'meal', 'correction'] as const) {
+      for (const k of ['basal', 'dawn', 'meal', 'correction'] as const) {
         const g = guide(k, rapid)
         expect(g.steps.length, k).toBeGreaterThanOrEqual(4)
-        expect(g.result, k).toMatch(/测 [12] 次/)
+        expect(g.result, k).toMatch(k === 'dawn' ? /测 2 个早上/ : /测 [12] 次/)
       }
     })
     it('偏低才去补糖；没偏低但不舒服或一直往高走是取消，不会叫人吃糖', () => {
-      for (const k of ['basal', 'meal', 'correction'] as const) {
+      for (const k of ['basal', 'dawn', 'meal', 'correction'] as const) {
         const { stop } = guide(k, rapid)
         const sugar = stop.filter(s => s.includes('偏低了，停止并补糖')), cancel = stop.filter(s => s.includes('取消这次'))
         expect(sugar, k).toHaveLength(1)
@@ -125,7 +179,7 @@ describe('calibrate copy', () => {
       expect(long).not.toContain('早饭那一针')
     })
     it('开始条件写全：没吃东西、上一针过了多久、血糖范围跟着设置走', () => {
-      for (const k of ['basal', 'meal', 'correction'] as const) {
+      for (const k of ['basal', 'dawn', 'meal', 'correction'] as const) {
         expect(steps(k, rapid), k).toContain('3 小时没吃东西')
         expect(steps(k, rapid), k).toContain('上一针短效已过 5 小时')
         expect(steps(k, rapid), k).toContain('24 小时内没有低血糖')
@@ -145,6 +199,28 @@ describe('calibrate copy', () => {
       expect(steps('correction', regular)).toContain('最晚 16:00 开始')
       expect(steps('correction', { ...rapid, hours: 10, bolusHours: 10 })).toContain('13:00 开始，23:00 回来')
       expect(steps('correction', rapid)).toContain('不要为了测试故意吃多')
+    })
+    it('看长效改在下午测：早饭的短效要先起完作用', () => {
+      const text = steps('basal', { ...rapid, hours: 4 })
+      expect(text).toContain('选一个下午，午饭先不吃')
+      expect(text).not.toContain('早饭先不吃')
+      expect(text).toContain('早饭打过短效的，要等它起完作用：12:00 开始的话，那一针要在 7:00 以前打')
+      expect(steps('basal', { ...regular, hours: 4 })).toContain('14:00 开始的话，那一针要在 7:00 以前打')
+      const long = steps('basal', { hours: 4, bolusHours: 13, mealDelay: 0, targets: T })
+      expect(long).toContain('19:00 开始，23:00 回来')
+      expect(long).not.toContain('那一针要在')
+    })
+    it('看早上会升多少：起点、趋势、4 个钟点、两个早上怎么算', () => {
+      const text = steps('dawn', { ...rapid, hours: 4 }), { result } = guide('dawn', { ...rapid, hours: 4 })
+      for (const part of ['5.5–10.0', '比如 8:00 开始，12:00 回来', '9:00、10:00、11:00、12:00', '5:00–9:59', '长效照平时的时间和剂量打']) expect(text).toContain(part)
+      expect(text).toContain('不打短效')
+      expect(result).toContain('按升得少的算')
+      expect(result).toContain('找医生')
+      expect(text + result).not.toMatch(/加量|减量|\d+ 单位/)
+    })
+    it('用途里说清后面还有几步', () => {
+      expect(KIND_PURPOSE.basal).toContain('后面几步才测得准')
+      expect(KIND_PURPOSE.dawn).toBe('早上不吃不打，血糖自己也可能升。测出升多少，早餐的剂量就能把这部分算进去。')
     })
     it('长效那一步不提该打多少，没通过先找医生', () => {
       const g = guide('basal', { ...rapid, hours: 4 })
