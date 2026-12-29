@@ -2,7 +2,7 @@ import type {
   BasalHabit, CurveModel, DawnRise, DoseEvent, EpochMs, ExerciseEvent, InsulinCatalog, InsulinId, MealEvent, Params, Targets,
   Trend,
 } from './types'
-import { basalFits, basalReminderDue } from './basal'
+import { basalFits, basalMissed } from './basal'
 import { BOUNDS } from './bounds'
 import { dawnVerdict, measuredUnder, riseWindow, wentLow } from './dawnTest'
 import { durationMin } from './insulinCurve'
@@ -170,16 +170,16 @@ export function steadyBasal(
 
 /**
  * 早上那一步期间的长效有没有问题；没问题为 null。没打或打少了，血糖升了也不能算是早上自己升的。
- * basalOff = 那天点过「还没打」（dismissedOn 是那天），测完以前该打的后来也没记；
+ * basalOff = 那天或前一天点过「还没打」（dismissedOn），测完以前该打的后来也没记；
  * basalChanged = 那天和之前 5 天记过的和习惯不一样，开始以后打的也看。
  */
 export function dawnBasalIssue(a: {
   startedAt: EpochMs; dueAt: EpochMs; doses: DoseEvent[]; habit: BasalHabit; catalog: InsulinCatalog; dismissedOn?: string
 }): 'basalOff' | 'basalChanged' | null {
   const { startedAt, habit, catalog } = a
+  const basal = a.doses.filter(d => catalog[d.insulinId]?.role === 'basal')
   // 过了习惯时间 2 小时才算到期，所以多看 2 小时
-  if (a.dismissedOn === localDateKey(startedAt)
-    && basalReminderDue(habit, a.doses.filter(d => catalog[d.insulinId]?.role === 'basal'), a.dueAt + 120 * MIN) !== null) return 'basalOff'
+  if (basalMissed(habit, basal, a.dueAt + 120 * MIN, a.dismissedOn)) return 'basalOff'
   return steadyBasal(a.doses, habit, catalog, startedAt, onDay(startedAt, 0, 1) - 1) ? null : 'basalChanged'
 }
 

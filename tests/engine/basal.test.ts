@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { INSULINS } from '../../src/engine/insulins'
 import {
-  basalDeviationEffect, basalFits, basalReminderDue, habitSlot, sameHabit, withAssumedBasal,
+  basalDeviationEffect, basalFits, basalMissed, basalReminderDue, habitSlot, sameHabit, withAssumedBasal,
 } from '../../src/engine/basal'
 import { localDateKey } from '../../src/engine/time'
 
@@ -106,5 +106,40 @@ describe('basal', () => {
     expect(basalReminderDue(habit, [], at(0, 10))).toBe('08:00')
     expect(basalReminderDue(habit, [dose(at(0, 7, 30))], at(0, 10))).toBeNull()
     expect(basalReminderDue(habit, [dose(at(-1, 8))], at(0, 10))).toBe('08:00')
+  })
+
+  describe('basalMissed：点过「还没打」，到点的长效后来也没记', () => {
+    const TODAY = localDateKey(at(0, 12)), YESTERDAY = localDateKey(at(-1, 12))
+    const evening = { ...habit, times: ['21:00'] }, twice = { ...habit, times: ['08:00', '20:00'] }
+
+    it('没点过、前天或更早点的，看不出漏没漏', () => {
+      for (const on of [undefined, localDateKey(at(-2, 12)), localDateKey(at(1, 12))]) {
+        expect(basalMissed(habit, [], at(0, 12), on)).toBe(false)
+      }
+    })
+    it('今天点的：和到期提醒一样看', () => {
+      expect(basalMissed(habit, [], at(0, 9, 59), TODAY)).toBe(false)
+      expect(basalMissed(habit, [], at(0, 10), TODAY)).toBe(true)
+      expect(basalMissed(habit, [dose(at(0, 8, 40))], at(0, 10), TODAY)).toBe(false)
+      expect(basalMissed(evening, [], at(0, 12), TODAY)).toBe(false) // 今晚的还没到
+    })
+    it('昨晚点的：昨晚那针后来记了就不算漏', () => {
+      expect(basalMissed(evening, [], at(0, 8), YESTERDAY)).toBe(true)
+      expect(basalMissed(evening, [dose(at(-1, 23, 30))], at(0, 8), YESTERDAY)).toBe(false)
+      expect(basalMissed(evening, [dose(at(-2, 21))], at(0, 8), YESTERDAY)).toBe(true)
+    })
+    it('昨天早上漏的，今天早上那针不能顶替', () => {
+      expect(basalMissed(habit, [dose(at(0, 8))], at(0, 9), YESTERDAY)).toBe(true)
+      expect(basalMissed(habit, [dose(at(-1, 11)), dose(at(0, 8))], at(0, 9), YESTERDAY)).toBe(false)
+      expect(basalMissed(habit, [dose(at(-1, 4))], at(0, 9), YESTERDAY)).toBe(false) // 早 4 小时以内也认
+      expect(basalMissed(habit, [dose(at(-1, 3, 59))], at(0, 9), YESTERDAY)).toBe(true)
+    })
+    it('一天两次的，每一针都要记了；没过习惯时间 2 小时的先不算', () => {
+      expect(basalMissed(twice, [dose(at(-1, 20))], at(0, 8), YESTERDAY)).toBe(true)
+      expect(basalMissed(twice, [dose(at(-1, 8)), dose(at(-1, 20))], at(0, 8), YESTERDAY)).toBe(false)
+      const late = { ...habit, times: ['23:30'] }
+      expect(basalMissed(late, [], at(0, 1, 29), YESTERDAY)).toBe(false)
+      expect(basalMissed(late, [], at(0, 1, 30), YESTERDAY)).toBe(true)
+    })
   })
 })

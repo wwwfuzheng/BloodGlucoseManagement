@@ -97,3 +97,20 @@ export function basalReminderDue(habit: BasalHabit, recordedBasal: DoseEvent[], 
   }
   return best ? best.hhmm : null
 }
+
+/**
+ * 点过「还没打」（dismissedOn 是点的那天），到点的长效后来也没记：算漏打。recordedBasal 只传长效。
+ * 看今天和昨天点的；只存了最近一次，更早的看不到。今天的和到期提醒一样看；
+ * 昨天的每一针，从习惯时间前 4 小时到之后半个给药间隔内有记录才算打了，今天早上那针不能顶替昨天早上的。
+ */
+export function basalMissed(habit: BasalHabit, recordedBasal: DoseEvent[], now: EpochMs, dismissedOn?: string): boolean {
+  if (dismissedOn === localDateKey(now)) return basalReminderDue(habit, recordedBasal, now) !== null
+  const yesterday = new Date(now)
+  yesterday.setDate(yesterday.getDate() - 1)
+  if (dismissedOn !== localDateKey(yesterday.getTime())) return false
+  const cover = (1440 / Math.max(1, habit.times.length) / 2) * MIN
+  return habit.times.some(hhmm => {
+    const T = localTimeOn(yesterday.getTime(), hhmm)
+    return now >= T + 120 * MIN && !recordedBasal.some(d => d.time >= T - 4 * HOUR && d.time <= T + cover)
+  })
+}

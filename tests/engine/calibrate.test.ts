@@ -263,7 +263,18 @@ describe('startBlocks', () => {
       expect(run([], TODAY, clock(5, 5))).toBe('basalOff') // 测完时还不到 10:00
       expect(run([shot(clock(5, 8, 40))], TODAY)).toBeNull()
       expect(run([{ ...shot(clock(5, 8)), insulinId: 'aspart' as never }], TODAY)).toBe('basalOff') // 短效不能顶替
-      expect(run([], '2026-01-04')).toBeNull()
+      expect(run([], '2026-01-03')).toBeNull()
+    })
+    it('前一天点过「还没打」、那针一直没记，也算漏打', () => {
+      expect(run([], '2026-01-04')).toBe('basalOff')
+      expect(run([shot(clock(5, 8))], '2026-01-04')).toBe('basalOff') // 当天这针不能顶替前一天的
+      expect(run([shot(clock(4, 8, 30)), shot(clock(5, 8))], '2026-01-04')).toBeNull()
+      const evening = { ...DAWN_HABIT, times: ['21:00'] }
+      const issue = (doses: ReturnType<typeof shot>[]) =>
+        dawnBasalIssue({ startedAt: start, dueAt: start + 4 * HOUR, doses, habit: evening, catalog: INSULINS, dismissedOn: '2026-01-04' })
+      expect(issue([])).toBe('basalOff')
+      expect(issue([shot(clock(4, 21, 10))])).toBeNull()
+      expect(issue([shot(clock(4, 23, 30))])).toBe('basalChanged') // 打了，但不是平时的时间
     })
     it('测完以后才到时间的长效，不算漏打', () => {
       const habit = { ...DAWN_HABIT, times: ['12:00'] }

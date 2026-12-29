@@ -20,12 +20,12 @@ const NOW = new Date(2026, 0, 5, 12, 0).getTime()
 const clock = (day: number, h: number, m = 0) => new Date(2026, 0, day, h, m).getTime()
 const HABIT: BasalHabit = { insulinId: 'glargineU300', times: ['08:00'], unitsPerDose: 20 }
 
-async function setup(insulin: InsulinId = 'aspart') {
+async function setup(insulin: InsulinId = 'aspart', basalHabit = HABIT) {
   setRepository(freshRepo())
   setActivePinia(createPinia())
   const profile = useProfileStore()
   await profile.completeSetup({ // ICR 12.5, ISF 2.5
-    bolusInsulinId: insulin, basalHabit: HABIT,
+    bolusInsulinId: insulin, basalHabit,
     bolusHabit: { breakfast: 6, lunch: 6, dinner: 8 }, penStep: 1, icr: 12.5, isf: 2.5,
   }, NOW - 30 * DAY)
   const calib = useCalibrateStore()
@@ -663,6 +663,70 @@ describe('早上不吃不打的测试', () => {
     // 偏低仍然最先
     expect(await run(dismissed, [5, 3.8, 6, 6])).toMatchObject({ cause: null, test: { status: 'void', voidReason: 'low' } })
   })
+  describe('前一天晚上点过「还没打」', () => {
+    const EVENING: BasalHabit = { ...HABIT, times: ['21:00'] }
+    const LAST_NIGHT = clock(4, 21, 10)
+    /** 01-04 晚上 23:00 点的，记成 01-04 */
+    async function dismissed(basalHabit = EVENING) {
+      const s = await setup('aspart', basalHabit)
+      const tap = () => s.repo.saveMeta({ key: 'meta', schemaVersion: 6, basalReminderDismissedOn: '2026-01-04' })
+      return { ...s, tap }
+    }
+
+    it('那针一直没记：第二天早上不能开始；后来按平时的时间补记了就可以', async () => {
+      const { calib, repo, tap } = await dismissed()
+      await tap()
+      await expect(calib.start(go, START)).rejects.toThrow('现在还不能开始')
+      expect(calib.blocks('dawn', START)).toEqual([{ code: 'basalOff' }])
+      expect(await repo.listCalibTests()).toEqual([])
+      await repo.saveDose(basalDose(LAST_NIGHT))
+      await calib.start(go, START)
+      expect((await calib.finish({ readings: RISE }, NOW)).test.status).toBe('done')
+    })
+    it('早上打长效的：昨天那针没打，今天这针打了也不行', async () => {
+      const { calib, repo, tap } = await dismissed(HABIT)
+      const at = clock(5, 8, 10)
+      await tap()
+      await repo.saveDose(basalDose(clock(5, 8)))
+      await calib.load(at)
+      expect(calib.blocks('dawn', at)).toEqual([{ code: 'basalOff' }])
+      await repo.saveDose(basalDose(clock(4, 8)))
+      await calib.load(at)
+      expect(calib.blocks('dawn', at)).toEqual([])
+    })
+    it('测的时候才发现：作废；偏低仍然最先', async () => {
+      const run = async (readings: number[], dose = false) => {
+        const { calib, repo, tap } = await dismissed()
+        await calib.start(go, START)
+        await tap() // 页面一直开着没刷新，过了半夜才点，还是记成前一天
+        if (dose) await repo.saveDose(basalDose(LAST_NIGHT))
+        return calib.finish({ readings }, NOW)
+      }
+      expect(await run(RISE)).toMatchObject({ cause: 'basal', test: { status: 'void', voidReason: 'interfered', readings: RISE } })
+      expect(await run([5, 3.8, 6, 6])).toMatchObject({ cause: null, test: { status: 'void', voidReason: 'low' } })
+      expect(await run(RISE, true)).toMatchObject({ cause: null, test: { status: 'done' } })
+    })
+    it('不能补记那个早上；后来按平时的时间补记了那针就可以', async () => {
+      const { calib, repo, tap } = await dismissed()
+      await tap()
+      const morning = { startedAt: clock(5, 7, 30), readings: [6.1, ...RISE], steady: true }
+      await expect(calib.logDawn(morning, NOW)).rejects.toThrow('那天的长效没按平时的时间和剂量打，这次不能用')
+      expect(await repo.listCalibTests()).toEqual([])
+      expect((await calib.logDawn({ ...morning, startedAt: clock(3, 7, 30) }, NOW)).status).toBe('done') // 点的前一天，不受影响
+      await repo.saveDose(basalDose(LAST_NIGHT))
+      expect((await calib.logDawn(morning, NOW)).status).toBe('done')
+    })
+    it('别的几步也一样：少了一针长效，测出来的系数会偏小', async () => {
+      const { calib, repo, tap } = await dismissed()
+      await repo.saveCalibTest(done({}))
+      await tap()
+      await calib.load(NOW)
+      for (const kind of ['basal', 'meal', 'correction'] as const) expect(calib.blocks(kind, NOW)).toEqual([{ code: 'basalOff' }])
+      await repo.saveDose(basalDose(LAST_NIGHT))
+      await calib.load(NOW)
+      for (const kind of ['basal', 'meal', 'correction'] as const) expect(calib.blocks(kind, NOW)).toEqual([])
+    })
+  })
   it('测到一半改了设置里的长效：按开始时的习惯看', async () => {
     const s = await started()
     await s.repo.saveDose(basalDose(clock(5, 8)))
@@ -737,6 +801,14 @@ describe('早上不吃不打的测试', () => {
       expect(error).toBe('')
       expect(calib.tests).toMatchObject([{ status: 'void', voidReason: 'low', startBg: 3.8, readings: RISE, finishedAt: DAY30 }])
       expect(await why(s => s.repo.saveMeal(food(DAY30 - HOUR)), { readings })).toBe('开始前 3 小时内吃过东西，这次不能用')
+    })
+    it('开始那一刻也手记了同一个偏低的数：照样存成中途偏低；早一分钟的才算开始前', async () => {
+      const readings = [3.8, ...RISE]
+      const noted = (time: number) => (s: Setup) => s.repo.saveBg({ id: 'l', time, value: 3.8, source: 'manual' })
+      const { calib, error } = await log(noted(DAY30), { readings })
+      expect(error).toBe('')
+      expect(calib.tests).toMatchObject([{ status: 'void', voidReason: 'low', startBg: 3.8, finishedAt: DAY30 }])
+      expect(await why(noted(DAY30 - MIN), { readings })).toBe('开始前 24 小时内有过低血糖，这次不能用')
     })
     it('别的测试在那 4 小时里偏低停了，也算偏低', async () => {
       const stopped = (finishedAt: number) => (s: Setup) => s.repo.saveCalibTest(done({

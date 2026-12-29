@@ -5,7 +5,7 @@ import {
   startBlocks, testDurationMin, unitOptions, type CalibBlock, type CalibKind, type CalibResult,
 } from '../engine/calibrate'
 import { dawnLess, dawnOutcome, wentLow } from '../engine/dawnTest'
-import { basalDeviationEffect, basalReminderDue, withAssumedBasal } from '../engine/basal'
+import { basalDeviationEffect, basalMissed, withAssumedBasal } from '../engine/basal'
 import { checkParams } from '../engine/bounds'
 import type { BreakfastAdvice } from '../engine/breakfastIcr'
 import { paramsOf } from '../engine/params'
@@ -91,7 +91,7 @@ async function readFacts(now: EpochMs): Promise<CalibFacts> {
 function blocksAt(kind: CalibKind, at: EpochMs, f: CalibFacts): CalibBlock[] {
   const { catalog, params } = f, { basalHabit: habit, bolusInsulinId: insulinId } = f.profile
   const basal = f.history.doses.filter(d => catalog[d.insulinId]?.role === 'basal')
-  const missed = f.basalDismissedOn === localDateKey(at) && basalReminderDue(habit, basal, at) !== null
+  const missed = basalMissed(habit, basal, at, f.basalDismissedOn)
   const to = at + testDurationMin(kind, catalog[insulinId].model) * MIN
   const drift = (doses: DoseEvent[]) => basalDeviationEffect(doses, habit, catalog, params.isf, at, to)
   const off = drift(withAssumedBasal(basal, habit, at, f.basalDismissedOn)) - drift(withAssumedBasal([], habit, at))
@@ -129,9 +129,11 @@ function backfilled(i: DawnLog, f: CalibFacts, now: EpochMs): CalibRecord {
   // 开始条件只看那一刻以前的：后来的偏低不挡。这天测过的早上都要看，不管几点结束
   const day = localDateKey(startedAt)
   const before = <T extends { time: EpochMs }>(xs: T[]) => xs.filter(x => x.time <= startedAt)
+  // 开始那一刻的血糖就是起点，也可能手记过，不算「开始前」
+  const bg = history.bg.filter(b => b.time < startedAt)
   const [block] = blocksAt('dawn', startedAt, {
     ...f, basalDismissedOn: undefined, // 有没有漏打在下面看
-    history: { doses: before(history.doses), meals: before(history.meals), exercises: before(history.exercises), bg: before(history.bg) },
+    history: { doses: before(history.doses), meals: before(history.meals), exercises: before(history.exercises), bg },
     tests: tests.filter(t => (t.kind === 'dawn' && localDateKey(t.startedAt) === day) || (t.finishedAt ?? t.startedAt) <= startedAt),
   })
   const why = block?.code
