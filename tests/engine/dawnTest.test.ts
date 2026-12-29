@@ -46,7 +46,7 @@ const alone = (values: number[]) => merge([morning(at(27, 8), values)], { needed
 
 describe('dawnVerdict', () => {
   it('限制值', () => {
-    expect(DAWN_TEST).toEqual({ steady: 1.1, needed: 2, used: 3, keepDays: 14, minWindowMin: 180, same: 0.1 })
+    expect(DAWN_TEST).toEqual({ steady: 1.1, needed: 2, used: 3, keepDays: 14, minWindowMin: 180, minSharedMin: 120, same: 0.1 })
   })
   it.each([
     ['都在 ±1.1 以内', STEADY, 'steady'],
@@ -288,15 +288,51 @@ describe('dawnState：已启用', () => {
     expect(on([B], { current })).toMatchObject({ larger: false, change: undefined })
     expect(on([A, B], { current, tooMuchAt: at(28, 8) })).toMatchObject({ needs: ['tooMuch'], change: undefined })
   })
-  it('升得一样、但开始得晚：几次都测到的时间短了，跟着改小', () => {
-    const late = morning(at(30, 9), [6.7, 7.1, 9.4, 9.8, 9.8])
-    expect(on([A, B, late]).change).toEqual({
-      kind: 'reduce', dawn: { points: AB_POINTS.filter(p => p.min >= 540), basal: DAWN_HABIT },
+  it('升得一样、只是开始得晚或结束得早：不用改', () => {
+    const same = { larger: false, change: undefined }
+    expect(on([A, B, morning(at(30, 9), [6.7, 7.1, 9.4, 9.8, 9.8])])).toMatchObject(same)
+    // 现在用的是 9:00 到 13:00 的，12:00 以后还升 0.4；新的一次只测到 12:00
+    const current: DawnRise = { ...AB, points: pts('540:3.5 600:3.1 660:0.8 720:0.4 780:0') }
+    expect(on([A], { current })).toMatchObject(same)
+    expect(on([A, morning(at(29, 8), RISE)], { current })).toMatchObject({ merge: { status: 'ok' }, ...same })
+  })
+  it('和之前的凑不满 3 小时：单看最近这次，升得少也能改小', () => {
+    const s = on([A, B, morning(at(30, 9, 30), [6, 6.3, 6.6, 6.9, 7.3])])
+    expect(s.merge.status).toBe('short')
+    expect(s.change).toEqual({ kind: 'reduce', dawn: {
+      points: pts('570:1.3 600:1.1 605:1.1 630:1 660:0.3 665:0.1 690:0 720:0 750:0 810:0'), basal: DAWN_HABIT,
+    } })
+  })
+  /** 和 A 同一条曲线，从 9:30 开始测 */
+  const lateSame = (day: number) => morning(at(day, 9, 30), [6.9, 8.25, 9.6, 9.8, 9.8])
+  it('和之前的凑不满 3 小时，最近这次升得一样：不用改', () => {
+    expect(on([A, B, lateSame(30)])).toMatchObject({ merge: { status: 'short' }, larger: false, change: undefined })
+  })
+  it('都有的时间里升得更多，但总共没有现在用的多：不改大', () => {
+    expect(on([lateSame(29), lateSame(30)])).toMatchObject({
+      merge: { status: 'ok', points: [{ min: 570, left: 2.9 }, {}, {}, {}, {}] }, larger: false, needs: [], change: undefined,
     })
   })
-  it('新旧都有的时间不到 3 小时，不比', () => {
-    const early: DawnRise = { ...DAWN, points: pts('300:3.7 360:3.1 420:2.7 480:0.4 540:0') }
-    expect(dawnLess({ ...facts([B, C]), current: early })).toBeUndefined()
+  it('总共更多，但都有的时间里没有更多：不改大；取小以后和现在用的一样，也不改小', () => {
+    const current: DawnRise = { ...AB, points: pts('540:1.5 600:1 660:0.5 720:0') }
+    const test = (day: number) => morning(at(day, 9), [6, 6.4, 6.8, 7.2, 8])
+    expect(on([test(29), test(30)], { current })).toMatchObject({
+      merge: { status: 'ok', points: [{ min: 540, left: 2 }, {}, {}, {}, {}] }, larger: false, change: undefined,
+    })
+  })
+  it('总共一样，但升得早：后面剩的少，也要改小', () => {
+    expect(on([morning(at(29, 8), [6.1, 8, 9, 9.6, 9.8])], { current: DAWN }).change).toEqual({
+      kind: 'reduce', dawn: { points: pts('480:3.7 540:1.8 600:0.8 660:0.2 720:0'), basal: DAWN_HABIT },
+    })
+  })
+  it('新旧都有的时间满 2 小时才比', () => {
+    const until = (end: number): DawnRise => ({ ...DAWN, points: [{ min: 360, left: 3.9 }, { min: end - 60, left: 3.9 }, { min: end, left: 0 }] })
+    expect(on([C], { current: until(600) }).change).toMatchObject({ kind: 'reduce' })
+    expect(on([C], { current: until(599) }).change).toBeUndefined()
+    const flat = (end: number): DawnRise => ({ ...DAWN, points: [{ min: 360, left: 1.1 }, { min: 480, left: 0 }, { min: end, left: 0 }] })
+    const twice = [morning(at(29, 8), [6, 6.4, 6.9, 7.6, 8]), C]
+    expect(on(twice, { current: flat(600) })).toMatchObject({ larger: true, change: { kind: 'raise' } })
+    expect(on(twice, { current: flat(599) })).toMatchObject({ larger: false, change: undefined })
   })
 })
 
