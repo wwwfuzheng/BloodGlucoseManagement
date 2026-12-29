@@ -10,7 +10,7 @@ export const RECENT_MS = 72 * HOUR
 const plain = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T
 const FUTURE_TOLERANCE = 5 * 60_000
 // 已确认的、计划在未来 15/30 分钟吃的餐也要出现在下一次试算的历史里
-const LOAD_AHEAD = 60 * 60_000
+export const LOAD_AHEAD = 60 * 60_000
 
 // 计划中的餐（确认后 15/30 分钟再吃）可以晚到 now + 60 分钟；打针和血糖只容许 5 分钟
 function assertNotFuture(time: EpochMs, now: EpochMs, tolerance = FUTURE_TOLERANCE) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  afternoonBasal, basalVerdict, bgBlock, calibrate, CALIB, cautiousParams, icrFrom, inDawnHours, interference, isfFrom, recentTests,
+  afternoonBasal, basalVerdict, bgBlock, calibrate, CALIB, cautiousParams, dawnBasalIssue, icrFrom, inDawnHours, interference, isfFrom, recentTests,
   startBlocks, startRange, steadyBasal, summarize, testDurationMin, unitOptions, type CalibTest,
 } from '../../src/engine/calibrate'
 import { predict, type PredictInput } from '../../src/engine/predict'
@@ -241,6 +241,37 @@ describe('startBlocks', () => {
     expect(run([shot(clock(5, 8)), shot(clock(6, 8), 8)], clock(5, 23, 59))).toBe(true) // 第二天的不管
     expect(run([shot(clock(0, 8), 8)], clock(5, 23, 59))).toBe(false) // 往前还是从开始那天算 5 天
     expect(run([shot(clock(-1, 8), 8)], clock(5, 23, 59))).toBe(true)
+  })
+
+  describe('早上那一步期间的长效', () => {
+    const start = clock(5, 7, 30), TODAY = '2026-01-05'
+    const shot = (time: number, units = 7) => ({ time, insulinId: 'glargineU300' as const, units })
+    const run = (doses: ReturnType<typeof shot>[], dismissedOn?: string, startedAt = start) =>
+      dawnBasalIssue({ startedAt, dueAt: startedAt + 4 * HOUR, doses, habit: DAWN_HABIT, catalog: INSULINS, dismissedOn })
+    it('没记过、按时打了，都没问题', () => {
+      expect(run([])).toBeNull()
+      expect(run([shot(clock(5, 8, 20)), shot(clock(4, 8))])).toBeNull()
+    })
+    it('开始以后打的不一样，也算变过；看到那天结束，第二天的不管', () => {
+      expect(run([shot(clock(5, 8), 5)])).toBe('basalChanged')
+      expect(run([shot(clock(5, 9, 30))])).toBe('basalChanged')
+      expect(run([shot(clock(5, 23, 59), 5)])).toBe('basalChanged')
+      expect(run([shot(clock(6, 0), 5)])).toBeNull()
+    })
+    it('那天点过「还没打」又没记，算漏打；后来记成按时打的不算', () => {
+      expect(run([], TODAY)).toBe('basalOff')
+      expect(run([], TODAY, clock(5, 5))).toBe('basalOff') // 测完时还不到 10:00
+      expect(run([shot(clock(5, 8, 40))], TODAY)).toBeNull()
+      expect(run([{ ...shot(clock(5, 8)), insulinId: 'aspart' as never }], TODAY)).toBe('basalOff') // 短效不能顶替
+      expect(run([], '2026-01-04')).toBeNull()
+    })
+    it('测完以后才到时间的长效，不算漏打', () => {
+      const habit = { ...DAWN_HABIT, times: ['12:00'] }
+      const issue = (startedAt: number) =>
+        dawnBasalIssue({ startedAt, dueAt: startedAt + 4 * HOUR, doses: [], habit, catalog: INSULINS, dismissedOn: TODAY })
+      expect(issue(clock(5, 7, 59))).toBeNull()
+      expect(issue(clock(5, 8))).toBe('basalOff')
+    })
   })
 
   describe('第 3、4 步避开早上会升的时段', () => {

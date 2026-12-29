@@ -80,7 +80,8 @@ describe('calibrate copy', () => {
     expect(testLine({ ...base, status: 'void', voidReason: 'cancelled' })).toBe('01-05 12:00　取消了')
   })
   it('causeText', () => {
-    for (const c of ['dose', 'meal', 'exercise', 'record', 'user'] as const) expect(causeText(c)).toContain('这次不算')
+    for (const c of ['dose', 'meal', 'exercise', 'basal', 'record', 'user'] as const) expect(causeText(c)).toContain('这次不算')
+    expect(causeText('basal')).toBe('期间的长效没按平时的时间和剂量打，这次不算，改天再测一次')
   })
   describe('每一步怎么测', () => {
     const rapid = { hours: 5, bolusHours: 5, mealDelay: 0, targets: T }

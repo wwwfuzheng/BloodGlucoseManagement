@@ -1,8 +1,8 @@
 import { defineStore } from 'pinia'
-import type { DoseEvent, EpochMs, ExerciseEvent, MealEvent, Trend } from '../engine/types'
+import type { DoseEvent, EpochMs, ExerciseEvent, InsulinCatalog, MealEvent, Targets, Trend } from '../engine/types'
 import {
-  afternoonBasal, bgBlock, CALIB, calibMealDelayMin, calibrate, cautiousParams, forRatio, inDawnHours, interference, startBlocks,
-  steadyBasal, testDurationMin, unitOptions, type CalibBlock, type CalibKind, type CalibResult,
+  afternoonBasal, bgBlock, CALIB, calibMealDelayMin, calibrate, cautiousParams, dawnBasalIssue, forRatio, inDawnHours, interference,
+  startBlocks, testDurationMin, unitOptions, type CalibBlock, type CalibKind, type CalibResult,
 } from '../engine/calibrate'
 import { dawnLess, dawnOutcome, wentLow } from '../engine/dawnTest'
 import { basalDeviationEffect, basalReminderDue, withAssumedBasal } from '../engine/basal'
@@ -10,16 +10,16 @@ import { checkParams } from '../engine/bounds'
 import type { BreakfastAdvice } from '../engine/breakfastIcr'
 import { paramsOf } from '../engine/params'
 import { validateInputs } from '../engine/safety'
-import { localDateKey, localTimeOn } from '../engine/time'
+import { localDateKey } from '../engine/time'
 import { newId, useRepository } from '../data/repo'
-import type { BgReading, CalibRecord, Candidate, DoseRecord, MealRecord, ParamVersion } from '../data/schema'
+import type { BgReading, CalibRecord, Candidate, DoseRecord, MealRecord, ParamVersion, Profile } from '../data/schema'
 import { breakfastChange } from '../ui/breakfast'
-import { BACKFILL_INTERFERED, BACKFILL_WHY, bgHint } from '../ui/calibrate'
+import { BACKFILL_INTERFERED, BACKFILL_WHY, backfillRangeText } from '../ui/calibrate'
 import { adoptionBlock, candidateKey, sourceTests, type Comparison } from '../ui/candidate'
 import { compareCandidate } from '../ui/reviewInsights'
 import { breakfastFrom, readReviewRows, readReviews } from './reviews'
 import { useProfileStore, validSource, writeVersion } from './profile'
-import { RECENT_MS, useRecordsStore } from './records'
+import { LOAD_AHEAD, RECENT_MS, useRecordsStore } from './records'
 import { BG_STALE_MS } from './trial'
 
 const MIN = 60_000
@@ -37,8 +37,8 @@ export interface CalibStart { kind: CalibKind; bg: number; trend: Trend; bgAt: E
 export interface CalibFinish { endBg?: number; endBgId?: string; minBg?: number; maxBg?: number; readings?: number[]; interfered?: boolean }
 /** 补记一个早上；readings 是开始时和满 1、2、3、4 小时的血糖 */
 export interface DawnLog { startedAt: EpochMs; readings: number[]; steady: boolean }
-/** 这次为什么不算数：记录里多了针、饭、运动；自己的记录被删或挪了时间；使用者说有干扰 */
-export type CalibCause = 'dose' | 'meal' | 'exercise' | 'record' | 'user'
+/** 这次为什么不算数：记录里多了针、饭、运动；早上那一步期间长效没按时打；自己的记录被删或挪了时间；使用者说有干扰 */
+export type CalibCause = 'dose' | 'meal' | 'exercise' | 'basal' | 'record' | 'user'
 
 function assertBg(...xs: (number | undefined)[]) {
   for (const x of xs) {
@@ -57,30 +57,94 @@ function assertSteady(steady: boolean | undefined) {
 /** 记过的针、饭、运动、血糖，都是计算用的形状 */
 interface CalibHistory { doses: DoseEvent[]; meals: MealEvent[]; exercises: ExerciseEvent[]; bg: { time: EpochMs; value: number }[] }
 const toMeal = (m: MealRecord): MealEvent => ({ time: m.time, carbs: m.totalCarbs, absorptionMin: m.absorptionMin })
-async function readHistory(from: EpochMs, to: EpochMs): Promise<CalibHistory> {
-  const repo = useRepository()
+/** 近 13 天的，连同准备过一会儿吃的 */
+async function readHistory(now: EpochMs): Promise<CalibHistory> {
+  const repo = useRepository(), from = now - PAST_DAYS * DAY, to = now + LOAD_AHEAD
   const [doses, meals, exercises, bg] = await Promise.all([
     repo.listDoses(from, to), repo.listMeals(from, to), repo.listExercises(from, to), repo.listBg(from, to),
   ])
   return { doses, meals: meals.map(toMeal), exercises, bg }
 }
 
-/** at 那一刻不能开始这一步的原因（不看血糖）；现在开始和补记共用。补记时 history 和 tests 只传那一刻以前的 */
-function blocksAt(kind: CalibKind, at: EpochMs, a: { history: CalibHistory; tests: CalibRecord[]; basalDismissedOn?: string }): CalibBlock[] {
-  const profile = useProfileStore()
-  const p = profile.profile
-  if (!p) return []
-  const { catalog, params } = profile
-  const basal = a.history.doses.filter(d => catalog[d.insulinId]?.role === 'basal')
-  const missed = a.basalDismissedOn === localDateKey(at) && basalReminderDue(p.basalHabit, basal, at) !== null
-  const to = at + testDurationMin(kind, catalog[p.bolusInsulinId].model) * MIN
-  const drift = (doses: DoseEvent[]) => basalDeviationEffect(doses, p.basalHabit, catalog, params?.isf ?? 0, at, to)
-  const off = drift(withAssumedBasal(basal, p.basalHabit, at, a.basalDismissedOn)) - drift(withAssumedBasal([], p.basalHabit, at))
+/** 正在用的设置；还没设置好为 undefined */
+function settingsInUse() {
+  const { profile, params, catalog, targets } = useProfileStore()
+  return profile && params && { profile, params, catalog, targets }
+}
+/** 判断能不能开始要看的设置和记录：页面上用内存里的，保存时用 readFacts 重新读的 */
+interface CalibFacts {
+  profile: Profile; params: ParamVersion; catalog: InsulinCatalog; targets: Targets
+  tests: CalibRecord[]; history: CalibHistory; basalDismissedOn?: string
+}
+/** 在保存的事务里重新读：别的页面可能开始过测试、又记了东西。设置和正在用的不一样就不存 */
+async function readFacts(now: EpochMs): Promise<CalibFacts> {
+  const repo = useRepository(), inUse = settingsInUse()
+  if (!inUse) throw new Error('尚未完成设置')
+  const profile = await repo.getProfile()
+  const params = profile && await repo.getParamVersion(profile.currentParamVersionId)
+  if (JSON.stringify([profile, params]) !== JSON.stringify([inUse.profile, inUse.params])) throw new Error('设置已改变，请重新打开')
+  const [tests, history, meta] = await Promise.all([repo.listCalibTests(), readHistory(now), repo.getMeta()])
+  return { ...inUse, tests, history, basalDismissedOn: meta.basalReminderDismissedOn }
+}
+
+/** at 那一刻不能开始这一步的原因（不看血糖）；现在开始和补记共用 */
+function blocksAt(kind: CalibKind, at: EpochMs, f: CalibFacts): CalibBlock[] {
+  const { catalog, params } = f, { basalHabit: habit, bolusInsulinId: insulinId } = f.profile
+  const basal = f.history.doses.filter(d => catalog[d.insulinId]?.role === 'basal')
+  const missed = f.basalDismissedOn === localDateKey(at) && basalReminderDue(habit, basal, at) !== null
+  const to = at + testDurationMin(kind, catalog[insulinId].model) * MIN
+  const drift = (doses: DoseEvent[]) => basalDeviationEffect(doses, habit, catalog, params.isf, at, to)
+  const off = drift(withAssumedBasal(basal, habit, at, f.basalDismissedOn)) - drift(withAssumedBasal([], habit, at))
   return startBlocks({
-    kind, now: at, insulinId: p.bolusInsulinId, catalog, ...a.history, tests: a.tests,
-    hypo: profile.targets.hypo, basalOff: missed || Math.abs(off) >= BASAL_OFF_MMOL,
-    breakfastSet: params?.icrBreakfast !== undefined, habit: p.basalHabit, dawn: params?.dawn,
+    kind, now: at, insulinId, catalog, ...f.history, tests: f.tests,
+    hypo: f.targets.hypo, basalOff: missed || Math.abs(off) >= BASAL_OFF_MMOL,
+    breakfastSet: params.icrBreakfast !== undefined, habit, dawn: params.dawn,
   })
+}
+
+/** 同一时间只做一件事：测试、候选观察、补记 */
+function assertIdle(f: CalibFacts) {
+  if (f.tests.some(t => t.status === 'running')) throw new Error('已经有一个测试在进行')
+  if (f.profile.candidate) throw new Error('已有候选系数在观察，请先处理候选')
+}
+function assertCanStart(kind: CalibKind, now: EpochMs, f: CalibFacts) {
+  assertIdle(f)
+  if (blocksAt(kind, now, f).length > 0) throw new Error('现在还不能开始，请看页面上的原因')
+}
+
+/** 补记的那个早上存成什么样；不合格就抛出原因。偏低过的（开始时就低也算）存成中途偏低 */
+function backfilled(i: DawnLog, f: CalibFacts, now: EpochMs): CalibRecord {
+  const { startedAt } = i, dueAt = startedAt + CALIB.basalMin * MIN
+  assertSteady(i.steady)
+  if (!(startedAt >= now - CALIB.backfillDays * DAY && dueAt <= now)) {
+    throw new Error(`只能补记 ${CALIB.backfillDays} 天内、已经满 4 小时的早上`)
+  }
+  if (!inDawnHours(startedAt)) throw new Error(BACKFILL_WHY.dawnHours)
+  assertReadings(i.readings, 5)
+  const [startBg, ...readings] = i.readings as [number, ...number[]]
+  assertIdle(f)
+  const { profile, targets, catalog, history, tests } = f, habit = profile.basalHabit
+  if (startBg >= targets.hypo && bgBlock('dawn', startBg, 'flat', targets)) throw new Error(backfillRangeText(targets))
+
+  // 开始条件只看那一刻以前的：后来的偏低不挡。这天测过的早上都要看，不管几点结束
+  const day = localDateKey(startedAt)
+  const before = <T extends { time: EpochMs }>(xs: T[]) => xs.filter(x => x.time <= startedAt)
+  const [block] = blocksAt('dawn', startedAt, {
+    ...f, basalDismissedOn: undefined, // 有没有漏打在下面看
+    history: { doses: before(history.doses), meals: before(history.meals), exercises: before(history.exercises), bg: before(history.bg) },
+    tests: tests.filter(t => (t.kind === 'dawn' && localDateKey(t.startedAt) === day) || (t.finishedAt ?? t.startedAt) <= startedAt),
+  })
+  const why = block?.code
+    ?? dawnBasalIssue({ startedAt, dueAt, doses: history.doses, habit, catalog, dismissedOn: f.basalDismissedOn })
+  if (why) throw new Error(BACKFILL_WHY[why])
+
+  const cause = interference({ startedAt, dueAt }, history, catalog)
+  const base = { id: newId(), kind: 'dawn' as const, insulinId: profile.bolusInsulinId, startedAt, dueAt, startBg, basal: plain(habit) }
+  const test: CalibRecord = {
+    ...base, ...dawnOutcome(base, readings, { bg: history.bg, tests, hypo: targets.hypo, interfered: cause !== null, now }),
+  }
+  if (cause && !wentLow(test)) throw new Error(BACKFILL_INTERFERED[cause])
+  return test
 }
 
 export const useCalibrateStore = defineStore('calibrate', {
@@ -103,9 +167,15 @@ export const useCalibrateStore = defineStore('calibrate', {
         exercises: [...older(s.past.exercises), ...recent.exercises], bg: [...older(s.past.bg), ...records.bg],
       }
     },
+    /** 判断能不能开始要看的，用内存里的 */
+    facts(s): CalibFacts | undefined {
+      const inUse = settingsInUse()
+      return inUse && { ...inUse, tests: s.tests, history: this.history, basalDismissedOn: s.basalDismissedOn }
+    },
     /** 现在不能开始这一步的原因（不看血糖） */
-    blocks(s): (kind: CalibKind, now: EpochMs) => CalibBlock[] {
-      return (kind, now) => blocksAt(kind, now, { history: this.history, tests: s.tests, basalDismissedOn: s.basalDismissedOn })
+    blocks(): (kind: CalibKind, now: EpochMs) => CalibBlock[] {
+      const f = this.facts
+      return (kind, now) => (f ? blocksAt(kind, now, f) : [])
     },
     /** 这次可以选的剂量；空数组 = 不适合测 */
     options(s): (kind: 'meal' | 'correction', bg: number, carbs: number | undefined, now: EpochMs) => number[] {
@@ -146,7 +216,7 @@ export const useCalibrateStore = defineStore('calibrate', {
     async load(now: EpochMs) {
       const repo = useRepository()
       const [tests, versions, meta, past] = await Promise.all([
-        repo.listCalibTests(), repo.listParamVersions(), repo.getMeta(), readHistory(now - PAST_DAYS * DAY, now),
+        repo.listCalibTests(), repo.listParamVersions(), repo.getMeta(), readHistory(now),
         useRecordsStore().loadRecent(now),
       ])
       this.tests = tests
@@ -171,13 +241,11 @@ export const useCalibrateStore = defineStore('calibrate', {
     async start(i: CalibStart, now: EpochMs) {
       await this.exclusive(async () => {
         const profile = useProfileStore(), records = useRecordsStore()
-        const p = profile.profile
-        if (!p || !profile.params) throw new Error('尚未完成设置')
         await this.load(now) // 页面开着的时候可能在别处又记了东西
-        if (this.running) throw new Error('已经有一个测试在进行')
-        if (p.candidate) throw new Error('已有候选系数在观察，请先处理候选')
+        const p = profile.profile
+        if (!p || !this.facts) throw new Error('尚未完成设置')
         if (!forRatio(i.kind)) assertSteady(i.steady)
-        if (this.blocks(i.kind, now).length > 0) throw new Error('现在还不能开始，请看页面上的原因')
+        assertCanStart(i.kind, now, this.facts)
         assertBg(i.bg)
         if (now - i.bgAt > BG_STALE_MS) throw new Error('血糖填了超过 15 分钟，请重新填')
         if (bgBlock(i.kind, i.bg, i.trend, profile.targets)) throw new Error('现在的血糖不适合开始')
@@ -208,6 +276,7 @@ export const useCalibrateStore = defineStore('calibrate', {
         }
         const repo = useRepository()
         await repo.transaction(async () => {
+          assertCanStart(i.kind, now, await readFacts(now)) // 上面核对以后，别的页面可能又写了东西
           await repo.saveBg(reading)
           if (dose) await repo.saveDose(dose)
           if (meal) await repo.saveMeal(meal)
@@ -238,9 +307,8 @@ export const useCalibrateStore = defineStore('calibrate', {
           assertBg(i.endBg)
           next.endBg = i.endBg
         }
-        const [doses, meals, exercises, bg] = await Promise.all([
+        const [doses, meals, exercises] = await Promise.all([
           repo.listDoses(t.startedAt, t.dueAt), repo.listMeals(t.startedAt, t.dueAt), repo.listExercises(t.startedAt - 3 * HOUR, t.dueAt),
-          repo.listBg(t.startedAt, t.dueAt),
         ])
         const profile = useProfileStore()
         let cause: CalibCause | null = i.interfered ? 'user' : interference(t, {
@@ -260,11 +328,20 @@ export const useCalibrateStore = defineStore('calibrate', {
           if (own && near(own.time, t.startedAt + calibMealDelayMin(t.insulinId) * MIN)) next.carbs = own.totalCarbs
           else cause ??= 'record'
         }
-        if (cause) { next.status = 'void'; next.voidReason = 'interfered' }
-        if (next.readings) {
-          Object.assign(next, dawnOutcome(t, next.readings, { bg, hypo: profile.targets.hypo, interfered: cause !== null, now }))
+        if (t.kind === 'dawn' && next.readings) {
+          // 期间的长效要往前看 5 天、往后看到那天结束，和补记一样
+          const [basal, bg, tests, meta] = await Promise.all([
+            repo.listDoses(t.startedAt - (CALIB.steadyDays + 1) * DAY, t.startedAt + DAY), repo.listBg(t.startedAt, t.dueAt),
+            repo.listCalibTests(), repo.getMeta(),
+          ])
+          const issue = dawnBasalIssue({
+            startedAt: t.startedAt, dueAt: t.dueAt, doses: basal, habit: t.basal ?? profile.profile!.basalHabit, catalog: profile.catalog,
+            dismissedOn: meta.basalReminderDismissedOn,
+          })
+          if (issue) cause ??= 'basal'
+          Object.assign(next, dawnOutcome(t, next.readings, { bg, tests, hypo: profile.targets.hypo, interfered: cause !== null, now }))
           if (wentLow(next)) cause = null
-        }
+        } else if (cause) { next.status = 'void'; next.voidReason = 'interfered' }
         await repo.transaction(async () => {
           const current = (await repo.listCalibTests()).find(item => item.id === t.id)
           if (current?.status !== 'running' || current.dueAt !== t.dueAt) throw new Error('测试已变化，请重新打开')
@@ -290,54 +367,17 @@ export const useCalibrateStore = defineStore('calibrate', {
         return { test: next, cause }
       })
     },
-    /**
-     * 补记 7 天内没在应用里开始的一个早上。开始条件和干扰照样从记录里查，不合格就说明原因，什么都不存；
-     * 偏低过的存成中途偏低。读数只存在测试里，不写进血糖记录。
-     */
+    /** 补记 7 天内没在应用里开始的一个早上。核对和保存在同一个事务里，不合格就说明原因，什么都不存；读数只存在测试里，不写进血糖记录 */
     async logDawn(i: DawnLog, now: EpochMs): Promise<CalibRecord> {
       return this.exclusive(async () => {
-        const profile = useProfileStore()
-        const p = profile.profile
-        if (!p) throw new Error('尚未完成设置')
-        const { startedAt } = i, dueAt = startedAt + CALIB.basalMin * MIN
-        assertSteady(i.steady)
-        if (!(startedAt >= now - CALIB.backfillDays * DAY && dueAt <= now)) {
-          throw new Error(`只能补记 ${CALIB.backfillDays} 天内、已经满 4 小时的早上`)
-        }
-        if (!inDawnHours(startedAt)) throw new Error(BACKFILL_WHY.dawnHours)
-        assertReadings(i.readings, 5)
-        const [startBg, ...readings] = i.readings as [number, ...number[]]
-
-        await this.load(now)
-        if (this.running) throw new Error('已经有一个测试在进行')
-        if (p.candidate) throw new Error('已有候选系数在观察，请先处理候选')
-        const { targets, catalog } = profile
-        // 说的是那天的起点，不是现在：低于低血糖线时也不写「马上补糖」
-        const hint = bgHint('dawn', Math.max(startBg, targets.hypo), 'flat', targets)
-        if (hint) throw new Error(hint)
-
-        const past = this.past, day = localDateKey(startedAt)
-        const basal = past.doses.filter(d => catalog[d.insulinId]?.role === 'basal')
-        // 那天点过「还没打」，测完以前该打的后来也没记，就是漏打（过了习惯时间 2 小时才算到期，所以多看 2 小时）
-        if (this.basalDismissedOn === day && basalReminderDue(p.basalHabit, basal, dueAt + 2 * HOUR) !== null) throw new Error(BACKFILL_WHY.basalOff)
-        const before = <T extends { time: EpochMs }>(xs: T[]) => xs.filter(x => x.time <= startedAt)
-        const [block] = blocksAt('dawn', startedAt, {
-          history: { doses: before(past.doses), meals: before(past.meals), exercises: before(past.exercises), bg: before(past.bg) },
-          // 后来的偏低不挡；这天测过的早上都要看，不管几点结束
-          tests: this.tests.filter(t => (t.kind === 'dawn' && localDateKey(t.startedAt) === day) || (t.finishedAt ?? t.startedAt) <= startedAt),
+        const repo = useRepository()
+        const test = await repo.transaction(async () => {
+          const next = backfilled(i, await readFacts(now), now)
+          await repo.saveCalibTest(next)
+          return next
         })
-        if (block) throw new Error(BACKFILL_WHY[block.code])
-        // 开始以后打的长效也要对得上
-        if (!steadyBasal(past.doses, p.basalHabit, catalog, startedAt, localTimeOn(startedAt, '24:00') - 1)) throw new Error(BACKFILL_WHY.basalChanged)
-
-        const cause = interference({ startedAt, dueAt }, past, catalog)
-        const test: CalibRecord = {
-          id: newId(), kind: 'dawn', insulinId: p.bolusInsulinId, startedAt, dueAt, startBg, basal: plain(p.basalHabit),
-          ...dawnOutcome({ startedAt, dueAt }, readings, { bg: past.bg, hypo: targets.hypo, interfered: cause !== null, now }),
-        }
-        if (cause && !wentLow(test)) throw new Error(BACKFILL_INTERFERED[cause])
-        await useRepository().saveCalibTest(test)
         this.replace(test)
+        await this.refresh(now)
         return test
       })
     },

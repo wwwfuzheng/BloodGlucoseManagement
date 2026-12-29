@@ -2,6 +2,7 @@ import type { BasalHabit, DawnPoint, DawnRise, EpochMs } from './types'
 import type { CalibTest } from './calibrate'
 import { sameHabit } from './basal'
 import { DAWN_RULES, dawnLeft, floor1, minuteOfDay } from './dawn'
+import { localDateKey } from './time'
 
 /**
  * 早上不吃不打的测试：每次的结果、几次合起来还会升多少、该启用还是该改小
@@ -33,16 +34,18 @@ export function dawnVerdict(t: Pick<CalibTest, 'startBg' | 'readings'>): DawnVer
 
 /**
  * 填完 4 个读数以后，这次算什么。偏低先于有干扰：低了就要吃东西，不能因此只当成有干扰。
+ * 偏低看起点、4 个读数、那 4 小时里的手记，还有别的测试在这期间偏低停了的。
  * 偏低的 finishedAt 是第一次低的那一刻，不是填的时候：开始条件里的 24 小时从那时算起。
  */
 export function dawnOutcome(
-  t: Pick<CalibTest, 'startedAt' | 'dueAt'>, readings: number[],
-  a: { bg: { time: EpochMs; value: number }[]; hypo: number; interfered: boolean; now: EpochMs },
+  t: Pick<CalibTest, 'startedAt' | 'dueAt' | 'startBg'>, readings: number[],
+  a: { bg: { time: EpochMs; value: number }[]; tests: CalibTest[]; hypo: number; interfered: boolean; now: EpochMs },
 ): Pick<CalibTest, 'readings' | 'status' | 'voidReason' | 'finishedAt'> {
+  const read = [t.startBg, ...readings].map((value, i) => ({ time: t.startedAt + i * HOUR, value }))
   const lows = [
-    ...readings.map((value, i) => ({ time: t.startedAt + (i + 1) * HOUR, value })),
-    ...a.bg.filter(b => b.time >= t.startedAt && b.time <= t.dueAt),
-  ].filter(b => b.value < a.hypo).map(b => b.time)
+    ...[...read, ...a.bg].filter(b => b.value < a.hypo).map(b => b.time),
+    ...a.tests.filter(wentLow).map(o => o.finishedAt ?? o.startedAt),
+  ].filter(time => time >= t.startedAt && time <= t.dueAt)
   if (lows.length > 0) return { readings, status: 'void', voidReason: 'low', finishedAt: Math.min(...lows) }
   if (a.interfered) return { readings, status: 'void', voidReason: 'interfered', finishedAt: a.now }
   return { readings, status: 'done', finishedAt: a.now }
@@ -64,10 +67,22 @@ function span(t: CalibTest): { from: number; to: number } {
   return { from, to: from + HOURS * 60 }
 }
 
-/** 能算的测试：近 14 天做完、长效习惯和现在一样、在 after 之后开始的。换了时区导入后会跨过半夜的不算，存不下 */
+/** 同一天有几次时（合并导入可能带来）只留一次：在降的最先，其次别的没升的，都升了留升得最少的 */
+function onePerDay(tests: CalibTest[]): CalibTest[] {
+  const rank = (t: CalibTest) => ({ falling: 0, steady: 1, unclear: 1, rise: 2 })[dawnVerdict(t)]
+  const rose = (t: CalibTest) => (t.readings?.[HOURS - 1] ?? NaN) - t.startBg
+  const days = new Map<string, CalibTest>()
+  for (const t of tests) {
+    const day = localDateKey(t.startedAt), kept = days.get(day)
+    if (!kept || rank(t) < rank(kept) || (rank(t) === rank(kept) && rose(t) < rose(kept))) days.set(day, t)
+  }
+  return [...days.values()]
+}
+
+/** 能算的测试：近 14 天做完、长效习惯和现在一样、在 after 之后开始的，一天一次。换了时区导入后会跨过半夜的不算，存不下 */
 const usable = (tests: CalibTest[], a: { now: EpochMs; habit: BasalHabit; after?: EpochMs }): CalibTest[] =>
-  recentDawn(tests, a.now).filter(t => t.status === 'done' && measuredUnder(t, a.habit)
-    && (a.after === undefined || t.startedAt > a.after) && span(t).to < 1440)
+  onePerDay(recentDawn(tests, a.now).filter(t => t.status === 'done' && measuredUnder(t, a.habit)
+    && (a.after === undefined || t.startedAt > a.after) && span(t).to < 1440))
 
 const pointsSpan = (points: DawnPoint[]) => ({ from: points[0]!.min, to: points[points.length - 1]!.min })
 

@@ -344,7 +344,8 @@ describe('换手机和全部清空后恢复', () => {
     await choose(w, file)
     vi.spyOn(useRepository(), 'listCustomFoods').mockRejectedValueOnce(new Error('读取失败'))
     await btn(w, '确认恢复')!.trigger('click')
-    await settle()
+    // 机器忙时 20 毫秒不一定够写完再读
+    await vi.waitFor(() => expect(btn(w, '重新读取')).toBeDefined(), { timeout: 5000 })
     expect(btn(w, '下一步')).toBeUndefined()
     await btn(w, '重新读取')!.trigger('click')
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/trial'), { timeout: 5000 })

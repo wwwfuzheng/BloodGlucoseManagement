@@ -58,6 +58,12 @@ async function setup(tests: CalibRecord[] = [], before?: () => Promise<void>) {
 type W = Awaited<ReturnType<typeof setup>>['w']
 const settle = () => new Promise(r => setTimeout(r, 30)).then(() => flushPromises())
 const click = async (w: W, sel: string) => { await w.find(sel).trigger('click'); await settle() }
+/** 点开始，等到「进行中」出来：保存时会重新读一遍记录，机器忙时固定等待不一定够 */
+const startTest = async (w: W) => {
+  await w.find('.start-form .go').trigger('click')
+  await vi.waitFor(() => expect(w.find('.running').exists()).toBe(true), { timeout: 5000 })
+  await settle()
+}
 const tickAll = async (w: W) => { for (const c of w.findAll('.start-form .van-checkbox')) await c.trigger('click'); await settle() }
 
 beforeEach(() => {
@@ -110,7 +116,7 @@ describe('CalibratePage', () => {
     expect(w.find('.checks').text()).toContain('今天和之前 5 天，长效的种类、时间和剂量都和现在设置里的一样')
     await tickAll(w)
     expect(go().attributes('disabled')).toBeUndefined()
-    await click(w, '.start-form .go')
+    await startTest(w)
     expect(w.find('.running').text()).toContain('看长效稳不稳')
     expect(w.find('.running').text()).toContain('16:00')
     expect(w.find('.running').text()).toContain('还要 4 小时')
@@ -143,7 +149,7 @@ describe('CalibratePage', () => {
     ui.confirm.mockRejectedValueOnce('cancel')
     await click(w, '.start-form .go')
     expect(await repo.listDoses(0, NOW + DAY)).toEqual([])
-    await click(w, '.start-form .go')
+    await startTest(w)
     expect(ui.confirm.mock.lastCall![0].message).toContain('3 单位')
     expect(await repo.listDoses(0, NOW + DAY)).toMatchObject([{ units: 3 }])
     expect(await repo.listMeals(0, NOW + DAY)).toMatchObject([{ totalCarbs: 50 }])
@@ -159,6 +165,7 @@ describe('CalibratePage', () => {
     await w.findAll('.units button')[0]!.trigger('click')
     vi.spyOn(repo, 'saveCalibTest').mockRejectedValueOnce(new Error('存不下'))
     await click(w, '.start-form .go')
+    await vi.waitFor(() => expect(ui.dialog).toHaveBeenCalled(), { timeout: 5000 })
     expect(ui.dialog.mock.lastCall![0].message).toContain('存不下')
     expect(ui.dialog.mock.lastCall![0].message).toContain('如果针已经打了，请到「记录」里补记，不要再打一针')
     vi.setSystemTime(NOW + 16 * MIN); vi.advanceTimersByTime(MIN)
@@ -219,7 +226,7 @@ describe('CalibratePage', () => {
     await w.find('.start-form .num').setValue('8')
     await settle()
     await tickAll(w)
-    await click(w, '.start-form .go')
+    await startTest(w)
     expect(w.find('.start-form').exists()).toBe(false)
     await click(w, '.running .cancel')
     expect(w.find('.start-form').exists()).toBe(false)

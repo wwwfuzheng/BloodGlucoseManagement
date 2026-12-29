@@ -137,6 +137,11 @@ export const BACKFILL_WHY: Record<CalibBlock['code'], string> = {
   // 早上那一步不会有下面这几种
   needBasal: BACKFILL_OTHER, overnight: BACKFILL_OTHER, breakfast: BACKFILL_OTHER, notAfternoon: BACKFILL_OTHER, dawnWindow: BACKFILL_OTHER,
 }
+/** 补记一个早上时，起点不在范围里 */
+export function backfillRangeText(targets: Targets): string {
+  const { min, max } = startRange('dawn', targets)
+  return `开始时的血糖要在 ${min.toFixed(1)}–${max.toFixed(1)} 之间，这次不能用`
+}
 /** 补记一个早上时，那 4 小时里有干扰 */
 export const BACKFILL_INTERFERED: Record<'dose' | 'meal' | 'exercise', string> = {
   dose: '那 4 小时里打过短效，这次不能用', meal: '那 4 小时里吃过东西，这次不能用', exercise: '那 4 小时里运动过，这次不能用',
@@ -213,7 +218,7 @@ export function testLine(t: CalibTest): string {
 
 export function causeText(c: CalibCause): string {
   const why: Record<CalibCause, string> = {
-    dose: '期间又记了一针短效', meal: '期间记了吃东西', exercise: '期间记了运动',
+    dose: '期间又记了一针短效', meal: '期间记了吃东西', exercise: '期间记了运动', basal: '期间的长效没按平时的时间和剂量打',
     record: '这次的打针或吃饭记录被删了，或者改了时间', user: '期间有干扰',
   }
   return `${why[c]}，这次不算，改天再测一次`

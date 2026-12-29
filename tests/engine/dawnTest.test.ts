@@ -69,8 +69,8 @@ describe('dawnVerdict', () => {
 
 describe('dawnOutcome', () => {
   const start = at(29, 8, 5)
-  const run = (readings: number[], over: Partial<Parameters<typeof dawnOutcome>[2]> = {}) =>
-    dawnOutcome({ startedAt: start, dueAt: start + 4 * HOUR }, readings, { bg: [], hypo: 3.9, interfered: false, now: NOW, ...over })
+  const run = (readings: number[], over: Partial<Parameters<typeof dawnOutcome>[2]> = {}, startBg = 6) =>
+    dawnOutcome({ startedAt: start, dueAt: start + 4 * HOUR, startBg }, readings, { bg: [], tests: [], hypo: 3.9, interfered: false, now: NOW, ...over })
 
   it('都正常就做完了，读数留下', () => {
     expect(run([6.3, 7.2, 8.8, 9])).toStrictEqual({ readings: [6.3, 7.2, 8.8, 9], status: 'done', finishedAt: NOW })
@@ -92,6 +92,18 @@ describe('dawnOutcome', () => {
     expect(run([5, 3.8, 6, 6], { bg: [bg(at(29, 11)), bg(at(29, 9, 40), 3.7), bg(at(29, 9), 4)] })).toMatchObject({ voidReason: 'low', finishedAt: at(29, 9, 40) })
     for (const edge of [start, start + 4 * HOUR]) expect(run([5, 5, 5, 5], { bg: [bg(edge)] }).finishedAt).toBe(edge)
     expect(run([5, 5, 5, 5], { bg: [bg(start - 1), bg(start + 4 * HOUR + 1)] }).status).toBe('done')
+  })
+  it('开始时就偏低：记在开始那一刻', () => {
+    expect(run([5, 3.5, 6, 6], {}, 3.8)).toStrictEqual({ readings: [5, 3.5, 6, 6], status: 'void', voidReason: 'low', finishedAt: start })
+    expect(run([5, 5, 6, 6], {}, 3.9).status).toBe('done')
+  })
+  it('别的测试在那 4 小时里偏低停了，也算', () => {
+    const stopped = (finishedAt: EpochMs, over: Partial<CalibTest> = {}): CalibTest =>
+      ({ kind: 'basal', insulinId: 'aspart', startedAt: finishedAt - HOUR, dueAt: finishedAt + 3 * HOUR, startBg: 8, status: 'void', voidReason: 'low', finishedAt, ...over })
+    expect(run([5, 5, 5, 5], { tests: [stopped(at(29, 11, 30))] })).toMatchObject({ voidReason: 'low', finishedAt: at(29, 11, 30) })
+    for (const tests of [[stopped(start - 1)], [stopped(start + 4 * HOUR + 1)], [stopped(at(29, 11), { voidReason: 'cancelled' })]]) {
+      expect(run([5, 5, 5, 5], { tests }).status).toBe('done')
+    }
   })
 })
 
@@ -172,6 +184,23 @@ describe('mergeDawn', () => {
     expect(late.points!.at(-1)).toEqual({ min: 1439, left: 0 })
     expect(checkDawn({ points: late.points!, basal: DAWN_HABIT })).toBeNull()
   })
+  it('同一天有两次（合并导入带来的）只算一次：有没升的留没升的，都升了留升得少的', () => {
+    const twin = (readings: number[], day = 27) => morning(at(day, 8, 10), readings)
+    expect(merge([A, twin(RISE)])).toMatchObject({ status: 'more', count: 1 })
+    const less = twin([6, 6.4, 6.9, 7.6, 8])
+    for (const tests of [[A, less, B], [less, B, A]]) {
+      expect(merge(tests)).toEqual(merge([less, B]))
+    }
+    expect(merge([A, twin(STEADY), B])).toMatchObject({ status: 'notDaily', count: 2 })
+    expect(merge([A, twin(FALLING), B])).toMatchObject({ status: 'falling', count: 2 })
+    // 都没升时，在降的先留下
+    for (const other of [STEADY, UNCLEAR]) {
+      expect(merge([morning(at(27, 8), FALLING), twin(other), B]).status).toBe('falling')
+      expect(merge([morning(at(27, 8), other), twin(FALLING), B]).status).toBe('falling')
+    }
+    // 不会挤掉别的日子
+    expect(merge([A, twin(RISE), B, C])).toMatchObject({ status: 'ok', count: 3 })
+  })
   it('正好 14 天前的还算', () => {
     expect(merge([A], { now: at(41, 8) }).count).toBe(1)
     expect(merge([A], { now: at(41, 8, 1) }).count).toBe(0)
@@ -184,6 +213,11 @@ describe('mergeDawn', () => {
   it('有 4 次时只用最近 3 次', () => {
     expect(merge([morning(at(26, 8), FALLING), A, B, C])).toMatchObject({ status: 'ok', count: 3 })
   })
+})
+
+it('启用以后，同一天又升又没升的，按没升算', () => {
+  const tests = [morning(at(29, 8), STEADY), morning(at(29, 8, 10), RISE)]
+  expect(dawnLess({ tests, now: NOW, habit: DAWN_HABIT, current: DAWN, afternoon: 'pass' })).toEqual({ kind: 'stop', reason: 'steady' })
 })
 
 describe('riseWindow', () => {
