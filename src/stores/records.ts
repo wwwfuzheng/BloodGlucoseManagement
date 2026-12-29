@@ -5,6 +5,8 @@ import { validateInputs } from '../engine/safety'
 import type { BgReading, DoseRecord, ExerciseRecord, MealRecord } from '../data/schema'
 
 const HOUR = 3600_000
+/** 只加载近 72 小时的记录 */
+export const RECENT_MS = 72 * HOUR
 const plain = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T
 const FUTURE_TOLERANCE = 5 * 60_000
 // 已确认的、计划在未来 15/30 分钟吃的餐也要出现在下一次试算的历史里
@@ -60,7 +62,7 @@ export const useRecordsStore = defineStore('records', {
     async loadRecent(now: EpochMs) {
       const repo = useRepository()
       const seq = ++loadSeq
-      const from = now - 72 * HOUR, to = now + LOAD_AHEAD
+      const from = now - RECENT_MS, to = now + LOAD_AHEAD
       const [doses, meals, bg, exercises] = await Promise.all([
         repo.listDoses(from, to), repo.listMeals(from, to), repo.listBg(from, to), repo.listExercises(from, to),
       ])
@@ -158,7 +160,7 @@ export const useRecordsStore = defineStore('records', {
         return { status: 'added' as const, bg }
       })
       if (result.status !== 'conflict') {
-        if (result.bg.time >= now - 72 * HOUR) this.remember({ bg: result.bg })
+        if (result.bg.time >= now - RECENT_MS) this.remember({ bg: result.bg })
         await this.refresh(now)
       }
       return result

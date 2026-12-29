@@ -13,7 +13,8 @@ export const DAWN_TEST = {
   steady: 1.1, needed: 2, used: 3, keepDays: 14, minWindowMin: 180, minSharedMin: 120, same: 0.1,
 } as const
 
-const DAY = 86_400_000
+const HOUR = 3_600_000
+const DAY = 24 * HOUR
 const EPS = 1e-9
 /** 一次测 4 小时，每小时一个读数 */
 const HOURS = 4
@@ -30,6 +31,23 @@ export function dawnVerdict(t: Pick<CalibTest, 'startBg' | 'readings'>): DawnVer
   return diffs.some(above) ? 'unclear' : 'steady'
 }
 
+/**
+ * 填完 4 个读数以后，这次算什么。偏低先于有干扰：低了就要吃东西，不能因此只当成有干扰。
+ * 偏低的 finishedAt 是第一次低的那一刻，不是填的时候：开始条件里的 24 小时从那时算起。
+ */
+export function dawnOutcome(
+  t: Pick<CalibTest, 'startedAt' | 'dueAt'>, readings: number[],
+  a: { bg: { time: EpochMs; value: number }[]; hypo: number; interfered: boolean; now: EpochMs },
+): Pick<CalibTest, 'readings' | 'status' | 'voidReason' | 'finishedAt'> {
+  const lows = [
+    ...readings.map((value, i) => ({ time: t.startedAt + (i + 1) * HOUR, value })),
+    ...a.bg.filter(b => b.time >= t.startedAt && b.time <= t.dueAt),
+  ].filter(b => b.value < a.hypo).map(b => b.time)
+  if (lows.length > 0) return { readings, status: 'void', voidReason: 'low', finishedAt: Math.min(...lows) }
+  if (a.interfered) return { readings, status: 'void', voidReason: 'interfered', finishedAt: a.now }
+  return { readings, status: 'done', finishedAt: a.now }
+}
+
 /** 近 14 天的早上测试，按开始时间升序 */
 const recentDawn = (tests: CalibTest[], now: EpochMs): CalibTest[] => tests
   .filter(t => t.kind === 'dawn' && t.startedAt >= now - DAWN_TEST.keepDays * DAY)
@@ -40,16 +58,17 @@ export const measuredUnder = (t: CalibTest, habit: BasalHabit): boolean => t.bas
 /** 中途偏低停的 */
 export const wentLow = (t: CalibTest): boolean => t.status === 'void' && t.voidReason === 'low'
 
-/** 能算的测试：近 14 天做完、长效习惯和现在一样、在 after 之后开始的 */
-const usable = (tests: CalibTest[], a: { now: EpochMs; habit: BasalHabit; after?: EpochMs }): CalibTest[] =>
-  recentDawn(tests, a.now).filter(t => t.status === 'done' && measuredUnder(t, a.habit)
-    && (a.after === undefined || t.startedAt > a.after))
-
 /** 一次测试从几点到几点（从 0 点算的分钟） */
 function span(t: CalibTest): { from: number; to: number } {
   const from = minuteOfDay(t.startedAt)
   return { from, to: from + HOURS * 60 }
 }
+
+/** 能算的测试：近 14 天做完、长效习惯和现在一样、在 after 之后开始的。换了时区导入后会跨过半夜的不算，存不下 */
+const usable = (tests: CalibTest[], a: { now: EpochMs; habit: BasalHabit; after?: EpochMs }): CalibTest[] =>
+  recentDawn(tests, a.now).filter(t => t.status === 'done' && measuredUnder(t, a.habit)
+    && (a.after === undefined || t.startedAt > a.after) && span(t).to < 1440)
+
 const pointsSpan = (points: DawnPoint[]) => ({ from: points[0]!.min, to: points[points.length - 1]!.min })
 
 /** 近 14 天测出会升的，和已经启用的，合起来从几点到几点（从 0 点算的分钟） */

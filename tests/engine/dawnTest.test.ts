@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { checkDawn, dawnLeft, scaleDawn } from '../../src/engine/dawn'
 import {
-  DAWN_TEST, dawnLess, dawnState, dawnVerdict, mergeDawn, riseWindow, type DawnChange, type DawnFacts,
+  DAWN_TEST, dawnLess, dawnOutcome, dawnState, dawnVerdict, mergeDawn, riseWindow, type DawnChange, type DawnFacts,
 } from '../../src/engine/dawnTest'
 import type { CalibTest } from '../../src/engine/calibrate'
 import type { BasalHabit, DawnPoint, DawnRise, EpochMs } from '../../src/engine/types'
@@ -65,6 +65,34 @@ describe('dawnVerdict', () => {
     expect(dawnVerdict({ startBg: startBg!, readings })).toBe(verdict)
   })
   it('没有读数的不算稳，也不算升', () => { expect(dawnVerdict({ startBg: 6 })).toBe('unclear') })
+})
+
+describe('dawnOutcome', () => {
+  const start = at(29, 8, 5)
+  const run = (readings: number[], over: Partial<Parameters<typeof dawnOutcome>[2]> = {}) =>
+    dawnOutcome({ startedAt: start, dueAt: start + 4 * HOUR }, readings, { bg: [], hypo: 3.9, interfered: false, now: NOW, ...over })
+
+  it('都正常就做完了，读数留下', () => {
+    expect(run([6.3, 7.2, 8.8, 9])).toStrictEqual({ readings: [6.3, 7.2, 8.8, 9], status: 'done', finishedAt: NOW })
+    expect(run([6.3, 3.9, 8.8, 9]).status).toBe('done') // 正好在线上不算低
+  })
+  it('有干扰就作废', () => {
+    expect(run([6.3, 7.2, 8.8, 9], { interfered: true }))
+      .toStrictEqual({ readings: [6.3, 7.2, 8.8, 9], status: 'void', voidReason: 'interfered', finishedAt: NOW })
+  })
+  it('有读数偏低：记在第一次低的那一刻，读数留下，有干扰也一样', () => {
+    for (const interfered of [false, true]) {
+      expect(run([5, 3.8, 3.5, 6], { interfered }))
+        .toStrictEqual({ readings: [5, 3.8, 3.5, 6], status: 'void', voidReason: 'low', finishedAt: at(29, 10, 5) })
+    }
+    expect(run([5, 5, 5, 3.8]).finishedAt).toBe(at(29, 12, 5))
+  })
+  it('那 4 小时里手记过偏低也算，取最早的；前后的不算', () => {
+    const bg = (time: EpochMs, value = 3.8) => ({ time, value })
+    expect(run([5, 3.8, 6, 6], { bg: [bg(at(29, 11)), bg(at(29, 9, 40), 3.7), bg(at(29, 9), 4)] })).toMatchObject({ voidReason: 'low', finishedAt: at(29, 9, 40) })
+    for (const edge of [start, start + 4 * HOUR]) expect(run([5, 5, 5, 5], { bg: [bg(edge)] }).finishedAt).toBe(edge)
+    expect(run([5, 5, 5, 5], { bg: [bg(start - 1), bg(start + 4 * HOUR + 1)] }).status).toBe('done')
+  })
 })
 
 describe('mergeDawn', () => {
@@ -134,6 +162,15 @@ describe('mergeDawn', () => {
       morning(at(15, 8), RISE, { basal: OTHER }),
     ]
     expect(merge([A, B, ...others])).toMatchObject({ status: 'ok', count: 2, points: AB_POINTS, otherHabit: 2 })
+  })
+  it('换了时区导入、4 小时跨过半夜的不算，合起来的时刻都在一天之内', () => {
+    const across = [morning(at(27, 20), RISE), morning(at(28, 20), RISE)]
+    expect(merge(across)).toMatchObject({ status: 'none', count: 0 })
+    expect(merge([A, B, ...across])).toMatchObject({ status: 'ok', count: 2, points: AB_POINTS })
+    const late = merge([morning(at(27, 19, 59), RISE), morning(at(28, 19, 59), RISE)])
+    expect(late).toMatchObject({ status: 'ok', count: 2 })
+    expect(late.points!.at(-1)).toEqual({ min: 1439, left: 0 })
+    expect(checkDawn({ points: late.points!, basal: DAWN_HABIT })).toBeNull()
   })
   it('正好 14 天前的还算', () => {
     expect(merge([A], { now: at(41, 8) }).count).toBe(1)

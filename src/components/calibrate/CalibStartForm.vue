@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { showConfirmDialog, showDialog, showFailToast } from 'vant'
-import { CALIB, type CalibKind } from '../../engine/calibrate'
+import { CALIB, forRatio, type CalibKind } from '../../engine/calibrate'
 import type { EpochMs, Trend } from '../../engine/types'
 import { INSULINS } from '../../engine/insulins'
 import { useCalibrateStore } from '../../stores/calibrate'
@@ -57,7 +57,7 @@ watch(options, o => { if (units.value !== undefined && !o?.includes(units.value)
 
 const checks = computed(() => [
   { key: 'doctor', text: '医生知道并同意做这个测试' },
-  { key: 'basal', text: '长效按平时的时间和剂量打了' },
+  { key: 'basal', text: forRatio(props.kind) ? '长效按平时的时间和剂量打了' : `今天和之前 ${CALIB.steadyDays} 天，长效的种类、时间和剂量都和现在设置里的一样` },
   { key: 'well', text: '今天没生病，也不打算运动' },
   { key: 'watch', text: '身边有快糖，会每小时看一次血糖' },
   ...(props.kind === 'correction' && bg.value !== undefined && bg.value > CALIB.ketoneBg
@@ -77,7 +77,7 @@ async function go() {
   }
   try {
     await calib.start({
-      kind: props.kind, bg: bg.value!, trend: trend.value, bgAt: bgAt.value ?? Date.now(),
+      kind: props.kind, bg: bg.value!, trend: trend.value, bgAt: bgAt.value ?? Date.now(), steady: ticks.basal,
       ...(props.kind !== 'basal' ? { units: units.value } : {}), ...(props.kind === 'meal' ? { carbs: carbs.value } : {}),
     }, Date.now())
   } catch (e) {

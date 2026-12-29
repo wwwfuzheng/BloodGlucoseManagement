@@ -6,7 +6,7 @@ import { resolveCatalog } from '../engine/insulinCurve'
 import { checkParams } from '../engine/bounds'
 import { checkDawn } from '../engine/dawn'
 import { sameHabit } from '../engine/basal'
-import { CALIB, calibrate, interference } from '../engine/calibrate'
+import { CALIB, calibrate, forRatio, interference } from '../engine/calibrate'
 import { candidateFits, sourceTests } from '../ui/candidate'
 import { INSULINS } from '../engine/insulins'
 import { BUILTIN_FOODS } from '../data/foods'
@@ -39,14 +39,14 @@ export async function validSource(p: Profile, candidate: Candidate): Promise<boo
   const catalog = resolveCatalog(p.curveOverrides)
   return source.every(t => {
     if (t.status !== 'done') return true
-    if ([t.startBg, t.endBg, t.minBg].some(v => v !== undefined && v < p.targets.hypo)
+    if ([t.startBg, t.endBg, t.minBg, ...(t.readings ?? [])].some(v => v !== undefined && v < p.targets.hypo)
       || bg.some(b => b.time >= t.startedAt && b.time <= t.dueAt && b.value < p.targets.hypo)) return false
     if (t.startedAt >= t.dueAt || t.dueAt > (t.finishedAt ?? candidate.createdAt)) return false
-    if (t.kind !== 'basal' && !(t.units && t.units > 0 && catalog[t.insulinId].role === 'bolus')) return false
+    if (forRatio(t.kind) && !(t.units && t.units > 0 && catalog[t.insulinId].role === 'bolus')) return false
     if (t.kind === 'meal' && !(t.carbs && t.carbs >= CALIB.carbsMin && t.carbs <= CALIB.carbsMax)) return false
     if (t.bgId && !bg.some(b => b.id === t.bgId && b.value === t.startBg
       && b.time <= t.startedAt && b.time >= t.startedAt - CALIB.tailMin * MIN)) return false
-    if (t.kind !== 'basal' && (t.endBgId || t.bgId) && !bg.some(b =>
+    if (forRatio(t.kind) && (t.endBgId || t.bgId) && !bg.some(b =>
       (!t.endBgId || b.id === t.endBgId) && b.value === t.endBg && Math.floor(b.time / MIN) === Math.floor(t.dueAt / MIN))) return false
     if (t.doseId && !doses.some(d => d.id === t.doseId && d.units === t.units && d.insulinId === t.insulinId
       && d.time >= t.startedAt && d.time <= t.startedAt + CALIB.tailMin * MIN)) return false

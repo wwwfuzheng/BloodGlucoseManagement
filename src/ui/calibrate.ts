@@ -123,6 +123,25 @@ export function blockText(b: CalibBlock, now: EpochMs): string {
   }
 }
 
+const BACKFILL_OTHER = '那天的条件不合适，这次不能用'
+/** 补记一个早上时，那天的开始条件不合格 */
+export const BACKFILL_WHY: Record<CalibBlock['code'], string> = {
+  bolusActive: '开始前的短效还没起完作用，这次不能用',
+  mealRecent: '开始前 3 小时内吃过东西，这次不能用',
+  exerciseRecent: '开始前 12 小时内运动过，这次不能用',
+  lowRecent: '开始前 24 小时内有过低血糖，这次不能用',
+  basalOff: '那天的长效没按平时的时间和剂量打，这次不能用',
+  basalChanged: '那天和之前 5 天记过的长效，和现在设置里的不一样，这次不能用',
+  fastedToday: '这天已经测过了，不能再补记',
+  dawnHours: '开始时间要在 5:00–9:59 之间',
+  // 早上那一步不会有下面这几种
+  needBasal: BACKFILL_OTHER, overnight: BACKFILL_OTHER, breakfast: BACKFILL_OTHER, notAfternoon: BACKFILL_OTHER, dawnWindow: BACKFILL_OTHER,
+}
+/** 补记一个早上时，那 4 小时里有干扰 */
+export const BACKFILL_INTERFERED: Record<'dose' | 'meal' | 'exercise', string> = {
+  dose: '那 4 小时里打过短效，这次不能用', meal: '那 4 小时里吃过东西，这次不能用', exercise: '那 4 小时里运动过，这次不能用',
+}
+
 /** 血糖不适合开始时的说明；可以开始时为空字符串 */
 export function bgHint(kind: CalibKind, bg: number, trend: Trend, targets: Targets): string {
   if (bg < targets.hypo) return LOW_NOW

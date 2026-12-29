@@ -107,6 +107,7 @@ describe('CalibratePage', () => {
     await w.find('.start-form .num').setValue('8')
     await settle()
     expect(go().attributes('disabled')).toBeDefined()
+    expect(w.find('.checks').text()).toContain('今天和之前 5 天，长效的种类、时间和剂量都和现在设置里的一样')
     await tickAll(w)
     expect(go().attributes('disabled')).toBeUndefined()
     await click(w, '.start-form .go')

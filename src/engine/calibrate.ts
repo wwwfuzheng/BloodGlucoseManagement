@@ -53,7 +53,7 @@ export const CALIB = {
 const EPS = 1e-9
 
 /** 要打针、用来算系数的两种；查长效和早上不吃不打的不是 */
-const forRatio = (kind: CalibKind): kind is 'meal' | 'correction' => kind === 'meal' || kind === 'correction'
+export const forRatio = (kind: CalibKind): kind is 'meal' | 'correction' => kind === 'meal' || kind === 'correction'
 
 /** 不吃不打的两种固定 4 小时；另外两种等短效起完作用 */
 export function testDurationMin(kind: CalibKind, model: CurveModel): number {
@@ -85,6 +85,12 @@ export function basalVerdict(t: CalibTest): 'pass' | 'fail' {
 
 const inAfternoon = (t: CalibTest): boolean => new Date(t.startedAt).getHours() >= CALIB.afternoonHour
 
+/** 早上那一步只能在 5:00–9:59 之间开始 */
+export function inDawnHours(t: EpochMs): boolean {
+  const hour = new Date(t).getHours()
+  return hour >= CALIB.dayStartHour && hour < CALIB.dawnUntilHour
+}
+
 /** 按开始时间升序的查长效里，最近一次过没过；中途偏低停的算没过 */
 function lastBasal(basals: CalibTest[]): 'none' | 'pass' | 'fail' {
   const last = basals.filter(t => t.status === 'done' || wentLow(t)).pop()
@@ -92,17 +98,24 @@ function lastBasal(basals: CalibTest[]): 'none' | 'pass' | 'fail' {
   return last.status === 'done' ? basalVerdict(last) : 'fail'
 }
 
-/** retest = 以前上午测的没过，要下午再测一次才看得出是不是长效的问题 */
+/** retest = 以前上午测的只升不降、没过，要下午再测一次才看得出是不是长效的问题 */
 export type BasalStatus = 'none' | 'pass' | 'fail' | 'retest'
+
+/** 早上不吃不打时降过，或者偏低停了；以前上午测的第 1 步也看。早上自己会升，解释不了血糖在降 */
+function fellInMorning(t: CalibTest): boolean {
+  if (forRatio(t.kind) || (t.kind === 'basal' && inAfternoon(t))) return false
+  if (t.status !== 'done') return wentLow(t)
+  return t.kind === 'dawn' ? dawnVerdict(t) === 'falling' : t.startBg - (t.minBg ?? NaN) > CALIB.basalDriftMax + EPS
+}
 
 /**
  * 第 1 步过没过（recent 是近 14 天的，按开始时间升序）。先看早上有没有在降，再看下午的，最后才看上午的：
- * 早上血糖自己可能会升，上午测没过不能说明长效有问题；下午没过，也只有下午再测通过才能推翻。
+ * 早上血糖自己可能会升，上午测时升了不能说明长效有问题；下午没过，也只有下午再测通过才能推翻。
  */
 function basalStatus(recent: CalibTest[]): BasalStatus {
   const basals = recent.filter(t => t.kind === 'basal'), dawns = recent.filter(t => t.kind === 'dawn')
   const afternoon = basals.filter(inAfternoon)
-  const fell = dawns.filter(t => wentLow(t) || (t.status === 'done' && dawnVerdict(t) === 'falling')).pop()
+  const fell = recent.filter(fellInMorning).pop()
   if (fell && !afternoon.some(t => t.startedAt > fell.startedAt && lastBasal([t]) === 'pass')) return 'fail'
   const byAfternoon = lastBasal(afternoon)
   if (byAfternoon !== 'none') return byAfternoon
@@ -120,6 +133,13 @@ export function afternoonBasal(tests: CalibTest[], now: EpochMs, habit: BasalHab
 }
 
 /**
+ * 算系数时看的「早上会升的时段」。从近 14 天最早的那次测试（recent[0]）再往前看 14 天：
+ * 测出会升的那次先过期，之前跳过的不能又算进来。
+ */
+const riseBefore = (tests: CalibTest[], recent: CalibTest[], now: EpochMs, dawn?: DawnRise) =>
+  riseWindow(tests, recent[0]?.startedAt ?? now, dawn)
+
+/**
  * 从 from 测到 to，碰到当天早上会升的时段时，返回那段时间几点结束；没碰到为 undefined。
  * 开始条件和校准结果都用它判断，免得开始时说可以、算的时候又不算。
  */
@@ -135,10 +155,18 @@ export type CalibBlock =
   | { code: 'overnight'; until: EpochMs }
   /** 设了早餐系数，这顿会落在早餐时间；until = 最早几点可以开始 */
   | { code: 'breakfast'; until: EpochMs }
-  /** 查长效：上午不能测；今天早上已经空腹测过。早上那一步：不在 5:00–9:59。定量餐、单独纠正：会碰到早上会升的时段 */
+  /** 查长效：上午不能测。查长效、早上那一步：今天早上已经空腹测过。早上那一步：不在 5:00–9:59。定量餐、单独纠正：会碰到早上会升的时段 */
   | { code: 'notAfternoon' | 'fastedToday' | 'dawnHours' | 'dawnWindow'; until: EpochMs }
   /** basalChanged = 近 5 天记过的长效和设置里的不一样 */
   | { code: 'basalOff' | 'needBasal' | 'basalChanged' }
+
+/** at 那天和之前 5 天记过的长效，到 until 为止是不是都和习惯一样 */
+export function steadyBasal(
+  doses: DoseEvent[], habit: BasalHabit, catalog: InsulinCatalog, at: EpochMs, until: EpochMs = at,
+): boolean {
+  const since = onDay(at, 0, -CALIB.steadyDays)
+  return basalFits(doses.filter(d => catalog[d.insulinId]?.role === 'basal' && d.time >= since && d.time <= until), habit)
+}
 
 /**
  * 现在不能开始测的原因（与血糖无关的）；空数组 = 可以开始填血糖。
@@ -156,32 +184,29 @@ export function startBlocks(a: {
     const until = Math.max(...ends)
     if (until > now) out.push({ code, until })
   }
-  if (forRatio(kind) && basalStatus(recentTests(a.tests, now, a.insulinId)) !== 'pass') out.push({ code: 'needBasal' })
+  const recent = recentTests(a.tests, now, a.insulinId)
+  if (forRatio(kind) && basalStatus(recent) !== 'pass') out.push({ code: 'needBasal' })
   if (a.basalOff) out.push({ code: 'basalOff' })
-  if (!forRatio(kind) && habit) {
-    const since = onDay(now, 0, -CALIB.steadyDays)
-    const recorded = a.doses.filter(d => catalog[d.insulinId]?.role === 'basal' && d.time >= since && d.time <= now)
-    if (!basalFits(recorded, habit)) out.push({ code: 'basalChanged' })
-  }
+  if (!forRatio(kind) && habit && !steadyBasal(a.doses, habit, catalog, now)) out.push({ code: 'basalChanged' })
   const ends = now + testDurationMin(kind, catalog[a.insulinId].model) * MIN
   const at = (hour: number, days = 0) => onDay(now, hour * 60, days)
-  const rise = riseWindow(a.tests, now, a.dawn)
+  const today = a.tests.filter(t => t.kind === 'dawn' && localDateKey(t.startedAt) === localDateKey(now))
   if (kind === 'dawn') {
-    if (now < at(CALIB.dayStartHour)) out.push({ code: 'dawnHours', until: at(CALIB.dayStartHour) })
-    else if (now >= at(CALIB.dawnUntilHour)) out.push({ code: 'dawnHours', until: at(CALIB.dayStartHour, 1) })
+    if (!inDawnHours(now)) out.push({ code: 'dawnHours', until: at(CALIB.dayStartHour, now < at(CALIB.dayStartHour) ? 0 : 1) })
+    // 一天只算一个早上，不然同一个早上能当成两次
+    if (today.some(t => t.voidReason !== 'cancelled')) out.push({ code: 'fastedToday', until: at(CALIB.dayStartHour, 1) })
   } else if (now < at(CALIB.dayStartHour) || ends > at(CALIB.dayEndHour)) out.push({ code: 'overnight', until: ends })
   if (kind === 'basal') {
+    const rise = riseWindow(a.tests, now, a.dawn)
     const from = Math.max(at(CALIB.afternoonHour), rise ? onDay(now, rise.to) : 0)
     if (now < from) out.push({ code: 'notAfternoon', until: from })
-    if (a.tests.some(t => t.kind === 'dawn' && t.status === 'done' && localDateKey(t.startedAt) === localDateKey(now))) {
-      out.push({ code: 'fastedToday', until: at(CALIB.afternoonHour, 1) })
-    }
+    if (today.some(t => t.status === 'done')) out.push({ code: 'fastedToday', until: at(CALIB.afternoonHour, 1) })
   }
   const delay = calibMealDelayMin(a.insulinId) * MIN
   if (kind === 'meal' && a.breakfastSet && isBreakfastTime(now + delay)) {
     out.push({ code: 'breakfast', until: at(BREAKFAST.untilHour) - delay })
   }
-  const riseOver = forRatio(kind) ? riseEnd(rise, now, ends) : undefined
+  const riseOver = forRatio(kind) ? riseEnd(riseBefore(a.tests, recent, now, a.dawn), now, ends) : undefined
   if (riseOver !== undefined) out.push({ code: 'dawnWindow', until: riseOver })
   block('bolusActive', a.doses
     .filter(d => catalog[d.insulinId]?.role === 'bolus' && d.units > 0)
@@ -352,7 +377,7 @@ export function calibrate(a: {
   // 早上吃的那顿只能说明早餐系数；早上血糖自己会升时，测出来的也不准。偏低中止的照旧在下面当警告
   const atBreakfast = (t: CalibTest) => a.current.icrBreakfast !== undefined && t.kind === 'meal'
     && isBreakfastTime(t.startedAt + calibMealDelayMin(t.insulinId) * MIN)
-  const rise = riseWindow(a.tests, a.now, a.current.dawn)
+  const rise = riseBefore(a.tests, recent, a.now, a.current.dawn)
   const inRise = (t: CalibTest) => riseEnd(rise, t.startedAt, t.dueAt) !== undefined
   const allMeals = done('meal'), allCorrections = done('correction')
   const ownMeals = allMeals.filter(t => !atBreakfast(t))

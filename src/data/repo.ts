@@ -116,15 +116,23 @@ const isFood = (x: unknown): x is Food =>
   && (x.aliases === undefined || isStrArray(x.aliases))
   && (x.gramsPerPortion === undefined || (isNum(x.gramsPerPortion) && (x.gramsPerPortion as number) > 0))
   && (x.weighNote === undefined || typeof x.weighNote === 'string')
-// 做完的必须有算结果要用的数，作废的必须有原因
+const isFinished = (x: Record<string, unknown>) => {
+  if (x.kind === 'basal') return isNum(x.minBg) && isNum(x.maxBg)
+  if (x.kind === 'dawn') return (x.readings as unknown[] | undefined)?.length === 4 && x.basal !== undefined
+  return isNum(x.endBg)
+}
+// 做完的必须有算结果要用的数，作废的必须有原因。以前的第 1 步没有存长效习惯，也能导入
 const isCalibRecord = (x: unknown): x is CalibRecord =>
-  isObj(x) && isStr(x.id) && isOneOf(x.kind, ['basal', 'meal', 'correction']) && isInsulinId(x.insulinId)
+  isObj(x) && isStr(x.id) && isOneOf(x.kind, ['basal', 'dawn', 'meal', 'correction']) && isInsulinId(x.insulinId)
   && isNum(x.startedAt) && isNum(x.dueAt) && isNum(x.startBg)
-  && (x.kind === 'basal' ? isOptNum(x.units) : isNum(x.units)) && (x.kind === 'meal' ? isNum(x.carbs) : isOptNum(x.carbs))
+  && (isOneOf(x.kind, ['meal', 'correction']) ? isNum(x.units) : isOptNum(x.units))
+  && (x.kind === 'meal' ? isNum(x.carbs) : isOptNum(x.carbs))
   && isOneOf(x.status, ['running', 'done', 'void'])
   && (x.status === 'void' ? isOneOf(x.voidReason, ['low', 'interfered', 'cancelled']) : x.voidReason === undefined)
   && isOptNum(x.finishedAt) && isOptNum(x.endBg) && isOptNum(x.minBg) && isOptNum(x.maxBg)
-  && (x.status !== 'done' || (x.kind === 'basal' ? isNum(x.minBg) && isNum(x.maxBg) : isNum(x.endBg)))
+  && (x.readings === undefined || (Array.isArray(x.readings) && x.readings.every(isNum)))
+  && (x.basal === undefined || isBasalHabit(x.basal))
+  && (x.status !== 'done' || isFinished(x))
   && [x.doseId, x.mealId, x.bgId, x.endBgId].every(id => id === undefined || typeof id === 'string')
 // 'HH:mm'，00:00–23:59
 const isHabitTime = (x: unknown) => typeof x === 'string' && /^\d{2}:\d{2}$/.test(x)

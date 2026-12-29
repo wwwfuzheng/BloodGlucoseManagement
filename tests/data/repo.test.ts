@@ -438,6 +438,38 @@ describe('DexieRepository', () => {
       await repo.importAll({ ...full, calibTests: good }, 'replace')
       expect(await repo.listCalibTests()).toHaveLength(5)
     })
+    describe('早上不吃不打的测试', () => {
+      const basal = { insulinId: 'glargineU300' as const, times: ['08:00'], unitsPerDose: 7 }
+      const dawn: CalibRecord = {
+        id: 'd1', kind: 'dawn', insulinId: 'aspart', startedAt: 1000, dueAt: 2000, startBg: 6.1, readings: [6.7, 7.1, 9.4, 9.8],
+        basal, status: 'done', finishedAt: 2100,
+      }
+      const { readings: _r, ...bare } = dawn
+      it('导出再导入不变：做完的、进行中的、偏低停的、补记偏低的、有干扰的；第 1 步带着长效习惯', async () => {
+        const rows: CalibRecord[] = [
+          dawn, { ...bare, id: 'd2', status: 'running', finishedAt: undefined }, { ...bare, id: 'd3', status: 'void', voidReason: 'low' },
+          { ...dawn, id: 'd4', status: 'void', voidReason: 'low', readings: [5, 3.8, 6, 6] }, { ...dawn, id: 'd5', status: 'void', voidReason: 'interfered' },
+          { id: 'd6', kind: 'basal', insulinId: 'aspart', startedAt: 1, dueAt: 2, startBg: 8, status: 'done', minBg: 7, maxBg: 9, finishedAt: 3, basal },
+        ]
+        const from = freshRepo(), to = freshRepo()
+        for (const row of rows) await from.saveCalibTest(row)
+        const data = JSON.parse(JSON.stringify(await from.exportAll()))
+        await to.importAll(data, 'replace')
+        expect(await to.exportAll()).toEqual(await from.exportAll())
+        expect(await to.listCalibTests()).toHaveLength(6)
+      })
+      it.each<[string, object]>([
+        ['做完却没有读数', { readings: undefined }], ['只有 3 个', { readings: [6.7, 7.1, 9.4] }], ['有 5 个', { readings: [6.7, 7.1, 9.4, 9.8, 9] }],
+        ['读数不是数', { readings: [6.7, 7.1, '9.4', 9.8] }], ['读数不是数组', { readings: { length: 4 } }],
+        ['做完却没有长效习惯', { basal: undefined }], ['长效习惯不完整', { basal: { ...basal, times: [] } }],
+        ['没做完的读数也要是数', { status: 'void', voidReason: 'low', readings: [null] }],
+        ['没做完的长效习惯也要完整', { status: 'void', voidReason: 'low', basal: { insulinId: 'nope' } }],
+      ])('%s，不导入', async (_, over) => {
+        const repo = freshRepo()
+        await expect(repo.importAll({ ...full, calibTests: [{ ...dawn, ...over } as CalibRecord] }, 'replace')).rejects.toThrow('calibTests')
+        expect(await repo.listCalibTests()).toEqual([])
+      })
+    })
   })
 })
 
