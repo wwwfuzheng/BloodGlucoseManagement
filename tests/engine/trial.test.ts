@@ -412,10 +412,22 @@ describe('runTrial 早上会升', () => {
     [4.5, 'PRED_LOW', 'yellow', '如果今早没升，预计 12:10 起低于 5.0，接近低血糖'],
     [5.5, 'PRED_HYPO', 'red', /^如果今早没升，预计 11:15 起低于 3.9，最低约 2\.[23]$/],
     [6, 'PRED_HYPO', 'red', '如果今早没升，预计 10:50 起低于 3.9，之后会更低'],   // 算上会升也会低于 5.0，按更重的一级提示
-    [7, 'PRED_HYPO', 'red', '预计 11:20 起低于 3.9，最低约 2.2'],                  // 算上会升也低于 3.9，照原来的写
+    // 算上会升也低于 3.9：照原来的写，再补上没升会更早低
+    [6.5, 'PRED_HYPO', 'red', /^预计 12:05 起低于 3.9，最低约 3\.[45]；如果今早没升，10:25 起就会低$/],
+    [7, 'PRED_HYPO', 'red', '预计 11:20 起低于 3.9，最低约 2.2；如果今早没升，10:05 起就会低'],
   ])('自己填 %s 单位的低血糖提示', (units, code, level, message) => {
     const { warnings } = run(at(8), { bg: 8, carbs: 40, units })
     expect(warnings).toEqual([{ code, level, message: typeof message === 'string' ? message : expect.stringMatching(message) }])
+  })
+  it('箭头向上：没升也没有箭头时会低，照样提示', () => {
+    const { warnings, prediction } = run(at(8), { bg: 8, carbs: 40, units: 4.5, trend: 'up' })
+    expect(prediction.min.bg).toBeGreaterThan(5)
+    // 去掉箭头以后和平稳时一样
+    expect(warnings).toEqual([{ code: 'PRED_LOW', level: 'yellow', message: '如果今早没升，预计 12:10 起低于 5.0，接近低血糖' }])
+  })
+  it('箭头向下：没升那条线留着箭头', () => {
+    const { warnings } = run(at(8), { bg: 8, carbs: 40, units: 4.5, trend: 'down' })
+    expect(warnings).toEqual([{ code: 'PRED_HYPO', level: 'red', message: expect.stringMatching(/^如果今早没升，预计 12:05 起低于 3.9，最低约 3\.[56]$/) }])
   })
   it('没升时正好到 5.0：不算低于 5.0，不提示；再多半单位就提示', () => {
     expect(run(at(8), { bg: 8, carbs: 60, units: 6 }).warnings).toEqual([])

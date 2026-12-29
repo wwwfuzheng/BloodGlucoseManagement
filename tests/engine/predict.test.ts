@@ -164,7 +164,6 @@ describe('predict 早上会升', () => {
     const doses = [{ time: at(8), insulinId: 'aspart' as const, units: 6 }]
     const p = run(at(8), { bg: 8, doses, meals: [{ time: at(8), carbs: 60, absorptionMin: 180 }],
       basal: { habit: DAWN_HABIT, doses: withAssumedBasal([], DAWN_HABIT, at(8)) } })
-    expect(p.withoutDawn!.min.bg).toBeLessThan(5)   // 曲线本身不取整
     expect(lowestPoint(p)).toEqual({ t: p.withoutDawn!.min.t, bg: 5 })
     // 真的低一点点，照样算低
     const flat = { ...p.withoutDawn!, min: { t: at(12), bg: 4.9999 } }

@@ -82,16 +82,24 @@ describe('safety rules', () => {
       expect(warn(7, both([7, 6, 4.8, 4.5], [7, 5, 3.8, 3.2])))
         .toEqual([{ code: 'PRED_HYPO', level: 'red', message: '如果今早没升，预计 13:10 起低于 3.9，最低约 3.2' }])
     })
-    it('算上会升也低于同一条线：照原来写，时间和最低值是显示的那条线的', () => {
+    it('两条线都低于同一条线：照显示的那条写，没升会更早低的在后面补一句', () => {
       expect(warn(7, both([7, 5, 4, 3.6], [7, 3.8, 3, 2.1])))
-        .toEqual([{ code: 'PRED_HYPO', level: 'red', message: '预计 13:15 起低于 3.9，最低约 3.6' }])
+        .toEqual([{ code: 'PRED_HYPO', level: 'red', message: '预计 13:15 起低于 3.9，最低约 3.6；如果今早没升，13:05 起就会低' }])
       expect(warn(7, both([7, 6, 5.2, 4.8], [7, 4.9, 4.5, 4.1])))
-        .toEqual([{ code: 'PRED_LOW', level: 'yellow', message: '预计 13:15 起低于 5.0，接近低血糖' }])
+        .toEqual([{ code: 'PRED_LOW', level: 'yellow', message: '预计 13:15 起低于 5.0，接近低血糖；如果今早没升，13:05 起就会低' }])
+    })
+    it('两条线同一时间开始低：不补', () => {
+      expect(warn(7, both([7, 5, 3.8, 3.6], [7, 4.5, 3.2, 2.5])))
+        .toEqual([{ code: 'PRED_HYPO', level: 'red', message: '预计 13:10 起低于 3.9，最低约 3.6' }])
+      expect(warn(7, both([7, 4.9, 4.8], [7, 4.8, 4.2])))
+        .toEqual([{ code: 'PRED_LOW', level: 'yellow', message: '预计 13:05 起低于 5.0，接近低血糖' }])
     })
     it('打了短效没填食物：两种「如果」写在一起', () => {
       const o = { bolusWithoutFood: true }
       expect(msg(warn(7, both([7, 6, 5.5], [7, 5, 3.5]), o), 'PRED_HYPO')).toBe('如果不吃东西，今早又没升，预计 13:10 起低于 3.9，最低约 3.5')
       expect(msg(warn(7, both([7, 5, 3.8], [7, 5, 3.5]), o), 'PRED_HYPO')).toBe('如果不吃东西，预计 13:10 起低于 3.9，最低约 3.8')
+      expect(msg(warn(7, both([7, 5, 3.8], [7, 3.7, 3.5]), o), 'PRED_HYPO'))
+        .toBe('如果不吃东西，预计 13:10 起低于 3.9，最低约 3.8；如果今早没升，13:05 起就会低')
     })
     it('血糖已低于安全下限：没升会更低时写没升的最低值，一样时照旧', () => {
       expect(msg(warn(4.8, both([4.8, 4.7, 5], [4.8, 4.5, 4.2])), 'PRED_LOW')).toBe('血糖已低于 5.0，如果今早没升，预计最低约 4.2')
