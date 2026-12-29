@@ -1,6 +1,6 @@
 import type { BgReading, CalibRecord, ParamVersion, TrialRecord } from '../data/schema'
 import { newId, useRepository } from '../data/repo'
-import { afternoonBasal } from '../engine/calibrate'
+import { afternoonBasal, steadyBasal, steadySince } from '../engine/calibrate'
 import { dawnState, type DawnState } from '../engine/dawnTest'
 import { paramsOf } from '../engine/params'
 import { breakfastReport, type BreakfastReport } from '../ui/breakfast'
@@ -20,8 +20,9 @@ export async function readReviews(now: number) {
   firstDay.setDate(firstDay.getDate() - 59)
   firstDay.setHours(0, 0, 0, 0)
   const [bg, doses, meals, exercises, tests] = await Promise.all([
-    repo.listBg(Math.min(from, firstDay.getTime()), now), repo.listDoses(from, now), repo.listMeals(from, now), repo.listExercises(from, now),
-    repo.listCalibTests(),
+    repo.listBg(Math.min(from, firstDay.getTime()), now),
+    repo.listDoses(Math.min(from, steadySince(now)), now), // 没有复盘时 from 只到 72 小时前，看长效稳不稳要往前 5 天
+    repo.listMeals(from, now), repo.listExercises(from, now), repo.listCalibTests(),
   ])
   const history: ReviewHistory = { bg, doses, meals, exercises }
   const rows: ReviewRow[] = [], comparison: ReviewRow[] = []
@@ -70,8 +71,11 @@ export function dawnReportFrom(data: ReviewData, versions: ParamVersion[], now: 
 export function dawnStateFrom(data: ReviewData, versions: ParamVersion[], now: number): DawnState | undefined {
   const input = reportInput(data, versions, now)
   if (!input) return
-  const { tests, params, profile: { basalHabit: habit } } = input
-  return dawnState({ tests, now, habit, current: params.dawn, afternoon: afternoonBasal(tests, now, habit), ...dawnEvidence(input) })
+  const { tests, params, history, profile: { basalHabit: habit } } = input
+  return dawnState({
+    tests, now, habit, current: params.dawn, afternoon: afternoonBasal(tests, now, habit),
+    basalChanged: !steadyBasal(history.doses, habit, useProfileStore().catalog, now), ...dawnEvidence(input),
+  })
 }
 
 export interface ReviewInput {

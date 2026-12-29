@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { showConfirmDialog, showFailToast, showSuccessToast } from 'vant'
-import { afternoonBasal, basalStatus, CALIB, forRatio, recentTests, testDurationMin, type CalibKind } from '../engine/calibrate'
+import { afternoonBasal, basalStatus, basalStoppedLow, CALIB, forRatio, recentTests, testDurationMin, type CalibKind } from '../engine/calibrate'
 import { DAWN_TEST } from '../engine/dawnTest'
 import { INSULINS } from '../engine/insulins'
 import { paramsOf } from '../engine/params'
@@ -86,7 +86,7 @@ const steps = computed(() => {
       canStart: !p.candidate && !calib.running && !locked && (!status.done || again[kind]) && open.value !== kind,
       unusable: forRatio(kind) ? r.unusable[kind] : 0,
       skippedDawn: forRatio(kind) ? r.skippedDawn[kind] : 0,
-      notes: kind === 'basal' ? basalNotes(r.basal, basalStatus(mine.filter(t => t.kind !== 'dawn'))) : [],
+      notes: kind === 'basal' ? basalNotes(r.basal, basalStatus(mine.filter(t => t.kind !== 'dawn')), basalStoppedLow(mine)) : [],
     }
   })
 })

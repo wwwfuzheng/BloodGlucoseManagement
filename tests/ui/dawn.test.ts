@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { CalibRecord, ParamVersion, Profile, TrialRecord } from '../../src/data/schema'
 import { dawnLeft, scaleDawn } from '../../src/engine/dawn'
+import { steadyBasal } from '../../src/engine/calibrate'
 import { adviseDawn, type DawnAdvice } from '../../src/engine/dawnReview'
+import { dawnState } from '../../src/engine/dawnTest'
 import { resolveCatalog } from '../../src/engine/insulinCurve'
 import { APP_DEFAULT_TARGETS } from '../../src/engine/params'
 import { predictedAt } from '../../src/engine/review'
@@ -10,6 +12,7 @@ import { runTrial, type TrialForm } from '../../src/engine/trial'
 import type { DawnRise, InsulinId } from '../../src/engine/types'
 import { candidateKey } from '../../src/ui/candidate'
 import { dawnEvidence, dawnReport, dawnReportText, givesLess, riseIn, type DawnReport } from '../../src/ui/dawn'
+import { dawnLines } from '../../src/ui/dawnText'
 import { buildReviewRow, type ReviewHistory, type ReviewRow } from '../../src/ui/reviewEvidence'
 import { DAWN, DAWN_HABIT } from '../helpers'
 
@@ -306,6 +309,48 @@ describe('dawnReport 和 dawnEvidence：很多组随机的记录', () => {
         if (next) expect(r.advice, `第 ${i} 组`).toEqual(next.advice)
       }
       if (asked.length > 1) seen.twice++
+    }
+    for (const count of Object.values(seen)) expect(count, JSON.stringify(seen)).toBeGreaterThan(10)
+  })
+
+  it('同样的记录里又有早上的测试和长效：近 5 天长效不一样时不给启用和改大，没法比就说没法比，改小和停用不受影响', () => {
+    const until = at(28, 21), seen = { enable: 0, raise: 0, less: 0, held: 0, lessHeld: 0, apart: 0, tooMuch: 0 }
+    for (let i = 0; i < 1500; i++) {
+      const { log, versions, dawn } = history(), current = pick([dawn, dawn, scaleDawn(dawn, 0.5), undefined])
+      const first = pick([300, 330, 480, 480, 540]), top = pick([1, 2.5, 4])
+      log.tests = [24, 26, 28].slice(pick([0, 1])).map((day): CalibRecord => {
+        const startedAt = at(day, 0, first + Math.floor(next() * 20)), readings = [0.25, 0.5, 0.75, 1].map(x => 6 + x * (top + next()))
+        return { id: 'am' + day, kind: 'dawn', insulinId: 'aspart', startedAt, dueAt: startedAt + 4 * HOUR, finishedAt: startedAt + 4 * HOUR,
+          startBg: 6, readings, basal: DAWN_HABIT, status: 'done' }
+      })
+      // 每天早上 8:00 的长效，有的有一针多打了
+      const odd = pick([undefined, 21, 22, 23, 25, 28])
+      for (let day = 18; day <= 28; day++) {
+        log.history.doses.push({ id: 'L' + day, time: at(day), insulinId: 'glargineU300', units: day === odd ? 9 : 7, role: 'basal', source: 'manual' })
+      }
+      const a = input(log, current, { now: until, versions })
+      const facts = { tests: log.tests, now: until, habit: DAWN_HABIT, current, afternoon: 'pass' as const, ...dawnEvidence(a) }
+      const s = dawnState({ ...facts, basalChanged: !steadyBasal(a.history.doses, DAWN_HABIT, resolveCatalog(undefined), until) })
+      const without = dawnState({ ...facts, basalChanged: false }), text = dawnLines(s, current).join('\n'), name = `第 ${i} 组`
+
+      const held = odd !== undefined && odd >= 23 // 28 号往前 5 天
+      expect(s.needs.includes('basalChanged'), name).toBe(held)
+      const more = without.change?.kind === 'enable' || without.change?.kind === 'raise'
+      expect(s.change, name).toEqual(held && more ? undefined : without.change)
+      if (held && more) expect(text, name).toContain(current ? '满 5 天再改大' : '满 5 天再启用')
+
+      const points = s.merge.points, shared = points && current
+        ? Math.min(points.at(-1)!.min, current.points.at(-1)!.min) - Math.max(points[0]!.min, current.points[0]!.min) : undefined
+      const apart = shared !== undefined && shared < 120
+      expect(!!s.apart, name).toBe(apart)
+      if (apart) expect(more, name).toBe(false)
+      expect(text.includes('没法比'), name).toBe(apart && !s.change)
+
+      if (more && !held) seen[current ? 'raise' : 'enable']++
+      if (more && held) seen.held++
+      if (s.change && !more) seen[held ? 'lessHeld' : 'less']++
+      if (text.includes('没法比')) seen.apart++
+      if (s.needs.includes('tooMuch')) seen.tooMuch++
     }
     for (const count of Object.values(seen)) expect(count, JSON.stringify(seen)).toBeGreaterThan(10)
   })

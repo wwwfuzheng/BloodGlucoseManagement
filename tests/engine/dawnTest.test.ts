@@ -250,7 +250,8 @@ describe('dawnState：没启用', () => {
     ['下午没测过', { afternoon: 'none' }, ['afternoon']],
     ['下午没通过', { afternoon: 'fail' }, ['afternoonFail']],
     ['有过低血糖', { recentLow: true }, ['recentLow']],
-    ['几样都差', { afternoon: 'none', recentLow: true }, ['afternoon', 'recentLow']],
+    ['近 5 天记过的长效不一样', { basalChanged: true }, ['basalChanged']],
+    ['几样都差', { afternoon: 'none', recentLow: true, basalChanged: true }, ['afternoon', 'basalChanged', 'recentLow']],
   ] as const)('%s', (_, over, needs) => {
     const s = dawnState(facts([A, B], over))
     expect(s.needs).toEqual(needs)
@@ -393,9 +394,20 @@ describe('dawnState：已启用', () => {
     const blocked = on([A, B], { current, afternoon: 'none' })
     expect(blocked).toMatchObject({ larger: true, needs: ['afternoon'] })
     expect(blocked.change).toBeUndefined()
+    const unsteady = on([A, B], { current, basalChanged: true })
+    expect(unsteady).toMatchObject({ larger: true, needs: ['basalChanged'] })
+    expect(unsteady.change).toBeUndefined()
     // 只测了一次、或者打多以前的，都不能改大
     expect(on([B], { current })).toMatchObject({ larger: false, change: undefined })
     expect(on([A, B], { current, tooMuchAt: at(28, 8) })).toMatchObject({ needs: ['tooMuch'], change: undefined })
+  })
+  it('近 5 天记过的长效不一样：改小、停用照样给', () => {
+    for (const test of [C, morning(at(30, 8), STEADY), lowMorning(at(30, 8))]) {
+      const { change } = on([A, B, test])
+      expect(change?.kind).toMatch(/reduce|stop/)
+      expect(on([A, B, test], { basalChanged: true }).change).toEqual(change)
+    }
+    expect(on([A, B], { afternoon: 'fail', basalChanged: true }).change).toEqual({ kind: 'stop', reason: 'afternoon' })
   })
   it('升得一样、只是开始得晚或结束得早：不用改', () => {
     const same = { larger: false, change: undefined }
@@ -511,6 +523,19 @@ describe('dawnState：已启用', () => {
     const twice = [morning(at(29, 8), [6, 6.4, 6.9, 7.6, 8]), C]
     expect(on(twice, { current: flat(600) })).toMatchObject({ larger: true, change: { kind: 'raise' } })
     expect(on(twice, { current: flat(599) })).toMatchObject({ larger: false, change: undefined })
+  })
+  it('测完了，但和现在用的都有的时间不满 2 小时：说没法比；能比、只是一样的不说', () => {
+    /** 5:00 到 end 分钟，现在用的升 3 */
+    const until = (end: number): DawnRise => ({ ...DAWN, points: [{ min: 300, left: 3 }, { min: end, left: 0 }] })
+    expect(on([A, B], { current: until(604) })).toMatchObject({ merge: { status: 'ok' }, larger: false, apart: true, change: undefined })
+    expect(on([A, B], { current: until(605) })).not.toHaveProperty('apart') // 8:05 到 10:05 正好 2 小时
+    expect(on([A, B])).not.toHaveProperty('apart')
+    // 合起来不到 1.1 的也一样：没法比，不能不声不响
+    const small = [28, 29].map(day => morning(at(day, 9), [6, 6.4, 6.8, 7, 7.15])).concat(morning(at(30, 9, 30), [6, 7, 7.1, 7.1, 7.15]))
+    expect(on(small, { current: until(600) })).toMatchObject({ merge: { status: 'small' }, apart: true, change: undefined })
+    // 没启用、还没测完的没有可比的
+    expect(dawnState(facts([A, B]))).not.toHaveProperty('apart')
+    expect(on([A], { current: until(500) })).not.toHaveProperty('apart')
   })
 })
 

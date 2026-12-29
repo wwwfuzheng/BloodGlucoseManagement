@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  afternoonBasal, basalVerdict, bgBlock, calibrate, CALIB, cautiousParams, dawnBasalIssue, icrFrom, inDawnHours, interference, isfFrom, recentTests,
+  afternoonBasal, basalStoppedLow, basalVerdict, bgBlock, calibrate, CALIB, cautiousParams, dawnBasalIssue, icrFrom, inDawnHours, interference, isfFrom, recentTests,
   startBlocks, startRange, steadyBasal, summarize, testDurationMin, unitOptions, type CalibTest,
 } from '../../src/engine/calibrate'
 import { predict, type PredictInput } from '../../src/engine/predict'
@@ -374,6 +374,19 @@ describe('第 1 步过没过', () => {
     const tests = [step1(clock(1, 12), true, { insulinId: 'regular' }), fasting(clock(2, 8), FALLING, { insulinId: 'regular' })]
     expect(recentTests(tests, NOON, 'aspart')).toEqual(tests)
     expect(status(tests)).toBe('fail')
+  })
+  it.each<[string, CalibTest[], boolean]>([
+    ['什么都没测', [], false],
+    ['下午偏低停了', [pm(1), step1(clock(2, 12), true, LOW)], true],
+    ['下午偏低停了，早上又测过', [step1(clock(1, 12), true, LOW), fasting(clock(2, 8), STEADY), am(3)], true],
+    ['下午偏低停过，之后下午又测过', [step1(clock(1, 12), true, LOW), pm(2, false)], false],
+    ['下午偏低停过，之后的取消了', [step1(clock(1, 12), true, LOW), step1(clock(2, 12), true, { status: 'void', voidReason: 'cancelled' })], true],
+    ['以前上午测的偏低停了', [pm(1), step1(clock(2, 8), true, LOW)], true],
+    ['第 2 步偏低停的不算', [fasting(clock(2, 8), [6], LOW)], false],
+    ['只是没通过、取消了', [pm(1, false), step1(clock(2, 12), true, { status: 'void', voidReason: 'cancelled' })], false],
+  ])('是不是因为在这一步偏低停过：%s', (_, tests, want) => {
+    expect(basalStoppedLow(tests)).toBe(want)
+    if (want) expect(status(tests)).toBe('fail')
   })
 })
 

@@ -22,6 +22,8 @@ export const KIND_PURPOSE: Record<CalibKind, string> = {
   correction: '血糖自己偏高时只打一针、不吃东西，看降了多少，算出 1 单位短效能让血糖降多少。',
 }
 export const OBSERVE_TEXT = '点下面的按钮只是开始比较。试算仍用现在的系数，同时拿新系数另算一遍，看哪个更接近之后的实测。'
+/** 一次只做一项；测试没结束时也不能启用或改大「早上会升」 */
+export const RUNNING_TEXT = '已经有一个测试在进行'
 export const LOW_STOP_TEXT = '测试已停止。先吃 15 克快糖，15 分钟后复测。吃了什么到试算页记一下。'
 /** 开始第 1、2 步前要他确认的；补记时指那天 */
 export const steadyText = (day: '今天' | '那天'): string =>
@@ -217,10 +219,14 @@ export function stepStatus(kind: Exclude<CalibKind, 'dawn'>, r: CalibResult): St
   return { text: `测了 ${s.count} 次，差得有点多，再加 1 次`, done: false }
 }
 
-/** 第 1 步下面的说明。alone 是不看第 2 步的测试时的结果：不一样就是第 2 步定的，要说清楚 */
-export function basalNotes(basal: BasalStatus, alone: BasalStatus): string[] {
+/** 第 1 步下面的说明。alone 是不看第 2 步的测试时的结果：不一样就是第 2 步定的，要说清楚。stoppedLow 见 basalStoppedLow */
+export function basalNotes(basal: BasalStatus, alone: BasalStatus, stoppedLow = false): string[] {
   if (basal === 'retest') return ['这次是上午测的，下午再测一次才看得出是不是长效的问题。']
-  if (basal === 'fail') return [...(alone === 'fail' ? [] : ['第 2 步早上测的时候血糖降过或偏低，所以这一步也算没通过。']), BASAL_FAIL_TEXT]
+  if (basal === 'fail') {
+    const why = stoppedLow ? ['上次在这一步偏低停过，所以算没通过。']
+      : alone === 'fail' ? [] : ['第 2 步早上测的时候血糖降过或偏低，所以这一步也算没通过。']
+    return [...why, BASAL_FAIL_TEXT]
+  }
   return basal === alone ? [] : ['第 2 步早上测出来是稳的，这一步就算通过。']
 }
 

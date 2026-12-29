@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { showConfirmDialog, showFailToast, showSuccessToast } from 'vant'
-import type { DawnState } from '../../engine/dawnTest'
+import { givesMore, type DawnState } from '../../engine/dawnTest'
 import { useCalibrateStore } from '../../stores/calibrate'
 import { dawnDialog } from '../../stores/dawn'
 import { useProfileStore } from '../../stores/profile'
@@ -16,7 +16,8 @@ const profile = useProfileStore()
 const inUse = computed(() => profile.params?.dawn)
 const lines = computed(() => dawnLines(props.state, inUse.value))
 const change = computed(() => props.state.change)
-const action = computed(() => change.value && changeText(change.value).action)
+/** 测试没结束时不能启用、改大，只写结果；改小和停用随时可以 */
+const action = computed(() => change.value && !(calib.running && givesMore(change.value)) ? changeText(change.value).action : undefined)
 /** 从点按钮到存完：连点两下只弹一次窗 */
 const asking = ref(false)
 

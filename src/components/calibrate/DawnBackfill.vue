@@ -63,7 +63,7 @@ async function save() {
   <div class="backfill">
     <button type="button" class="toggle" :aria-expanded="open" @click="open = !open">补记一个早上</button>
     <div v-if="open" class="form">
-      <p>{{ CALIB.backfillDays }} 天内有一个早上没吃、没打短效，也满了 4 小时，可以对照血糖仪的历史曲线补填。别的条件和「怎么测」里的一样。</p>
+      <p>{{ CALIB.backfillDays }} 天内有一个早上没吃、没打短效，也满了 4 小时，可以对照血糖仪的历史曲线补填。别的条件和「怎么测」里的一样。开始时血糖要平稳或慢慢上升，正在降或升得很快的不能用。</p>
       <div class="grid">
         <label>日期<input v-model="date" name="date" type="date" :min="firstDay" :max="today"></label>
         <label>开始时间<input v-model="time" name="time" type="time"></label>

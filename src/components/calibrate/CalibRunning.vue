@@ -78,8 +78,8 @@ async function finish() {
       <template v-if="test.kind === 'basal'">
         <p class="sub">对照动态血糖仪的历史曲线，填 {{ formatHHmm(test.startedAt) }} 到 {{ formatHHmm(test.dueAt) }} 之间的血糖</p>
         <div class="pair">
-          <label class="line">最低<input v-model="minBg" name="minBg" inputmode="decimal" autocomplete="off"></label>
-          <label class="line">最高<input v-model="maxBg" name="maxBg" inputmode="decimal" autocomplete="off"></label>
+          <label class="line">最低<DecimalInput v-model="minBg" name="minBg" /></label>
+          <label class="line">最高<DecimalInput v-model="maxBg" name="maxBg" /></label>
         </div>
       </template>
       <template v-else-if="test.kind === 'dawn'">
@@ -92,7 +92,7 @@ async function finish() {
       </template>
       <template v-else>
         <label class="line">对照动态血糖仪的历史曲线，填 {{ untilText(test.dueAt, now) }} 的血糖
-          <input v-model="endBg" name="endBg" inputmode="decimal" autocomplete="off" @input="endBgId = undefined">
+          <DecimalInput v-model="endBg" name="endBg" @input="endBgId = undefined" />
         </label>
         <van-button v-for="b in known" :key="b.id" class="use-end" block plain type="primary"
           @click="endBg = String(b.value); endBgId = b.id">

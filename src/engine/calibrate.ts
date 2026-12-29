@@ -125,6 +125,12 @@ export function basalStatus(recent: CalibTest[]): BasalStatus {
   return byMorning === 'fail' ? 'retest' : byMorning
 }
 
+/** 第 1 步没通过，是不是因为在这一步偏低停过，之后也没在下午测完过（recent 同上） */
+export function basalStoppedLow(recent: CalibTest[]): boolean {
+  const last = recent.filter(t => t.kind === 'basal' && (wentLow(t) || (t.status === 'done' && inAfternoon(t)))).pop()
+  return last !== undefined && wentLow(last)
+}
+
 /** 启用「早上会升」要看的：近 14 天、11:00 以后测、长效习惯和现在一样的第 1 步，最近一次过没过 */
 export function afternoonBasal(tests: CalibTest[], now: EpochMs, habit: BasalHabit): 'none' | 'pass' | 'fail' {
   return lastBasal(tests
@@ -160,11 +166,14 @@ export type CalibBlock =
   /** basalChanged = 近 5 天记过的长效和设置里的不一样 */
   | { code: 'basalOff' | 'needBasal' | 'basalChanged' }
 
+/** 看近 5 天的长效时，从哪一刻记的看起 */
+export const steadySince = (at: EpochMs): EpochMs => onDay(at, 0, -CALIB.steadyDays)
+
 /** at 那天和之前 5 天记过的长效，到 until 为止是不是都和习惯一样 */
 export function steadyBasal(
   doses: DoseEvent[], habit: BasalHabit, catalog: InsulinCatalog, at: EpochMs, until: EpochMs = at,
 ): boolean {
-  const since = onDay(at, 0, -CALIB.steadyDays)
+  const since = steadySince(at)
   return basalFits(doses.filter(d => catalog[d.insulinId]?.role === 'basal' && d.time >= since && d.time <= until), habit)
 }
 

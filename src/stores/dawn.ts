@@ -1,8 +1,9 @@
 import type { DawnAdvice } from '../engine/dawnReview'
-import type { DawnChange } from '../engine/dawnTest'
+import { givesMore, type DawnChange } from '../engine/dawnTest'
 import { paramsOf } from '../engine/params'
 import type { DawnRise, EpochMs } from '../engine/types'
 import { useRepository } from '../data/repo'
+import { RUNNING_TEXT } from '../ui/calibrate'
 import type { DawnLess } from '../ui/dawn'
 import { confirmLines, dawnAfter } from '../ui/dawnText'
 import { dawnReportFrom, dawnStateFrom, readReviews } from './reviews'
@@ -37,6 +38,8 @@ export async function writeDawn(shown: DawnChange | DawnAdvice, from: 'tests' | 
   const profile = await repo.getProfile()
   const params = profile && await repo.getParamVersion(profile.currentParamVersionId)
   const data = await readReviews(now), versions = await repo.listParamVersions()
+  // 测试的剂量和结果都按开始时的系数算，没结束时不能多打；改小和停用随时可以
+  if (givesMore(shown) && data.tests.some(t => t.status === 'running')) throw new Error(RUNNING_TEXT)
   const latest = from === 'tests' ? dawnStateFrom(data, versions, now)?.change : dawnReportFrom(data, versions, now)?.advice
   const next = nextDawn(latest)
   if (!profile || !params || !next || JSON.stringify([profile, params]) !== JSON.stringify([inUse.profile, inUse.params])

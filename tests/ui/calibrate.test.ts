@@ -108,6 +108,7 @@ describe('calibrate copy', () => {
       expect(basalNotes('fail', alone)).toEqual(['第 2 步早上测的时候血糖降过或偏低，所以这一步也算没通过。', fail])
     }
     for (const alone of ['none', 'retest'] as const) expect(basalNotes('pass', alone)).toEqual(['第 2 步早上测出来是稳的，这一步就算通过。'])
+    expect(basalNotes('fail', 'fail', true)).toEqual(['上次在这一步偏低停过，所以算没通过。', fail])
   })
   it('skippedDawnText', () => { expect(skippedDawnText(2)).toBe('有 2 次是在早上会升的时段测的，没有算进系数') })
   it('readingClocks：从开始时刻算，满 1、2、3、4 小时', () => {

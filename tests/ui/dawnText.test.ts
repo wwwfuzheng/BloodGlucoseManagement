@@ -65,10 +65,12 @@ describe('needText', () => {
     expect(needText('afternoon')).toBe('还要在下午把第 1 步测通过一次，近 14 天内、长效和现在一样。')
     expect(needText('afternoonFail')).toBe('下午不吃不打也在变，更像是长效的问题。请找医生，先不能启用。')
     expect(needText('recentLow')).toBe('近 14 天有过低血糖，先不启用。')
+    expect(needText('basalChanged')).toBe('近 5 天记过的长效和现在设置里的不一样，满 5 天再启用。')
     expect(needText('tooMuch')).toBe('早餐打多过，那之前测的不能用，请重新测。')
   })
   it('已经启用、只是不能改大时，不说「先不启用」', () => {
     expect(needText('recentLow', true)).toBe('近 14 天有过低血糖，先不改大。')
+    expect(needText('basalChanged', true)).toBe('近 5 天记过的长效和现在设置里的不一样，满 5 天再改大。')
     for (const n of ['afternoon', 'tooMuch'] as const) expect(needText(n, true)).toBe(needText(n))
   })
 })
@@ -122,10 +124,15 @@ describe('dawnStatus', () => {
     ['在降', state(merge('falling')), false, '血糖在降', false],
     ['时间差太多', state(merge('short')), false, '还要再测一次', false],
     ['测完了，但早餐打多以前的还挡着：和「请重新测」一致', state(ok, { needs: ['tooMuch'] }), false, '还要再测一次', false],
+    ['测完了，但近 5 天的长效不一样：和「满 5 天再启用」一致', state(ok, { needs: ['basalChanged'] }), false, '还不能启用', false],
+    ['长效不一样，又要重新测', state(ok, { needs: ['basalChanged', 'tooMuch'] }), false, '还要再测一次', false],
+    ['还没测完：长效不一样也写还差几次', state(merge('more'), { needs: ['basalChanged'] }), false, '测了 1 次，还要 1 次', false],
+    ['启用以后，因为长效不一样不能改大', state(ok, { larger: true, needs: ['basalChanged'] }), true, '✓ 已启用', true],
     ['该改小', state(ok, { change: { kind: 'reduce', dawn: LESS } }), true, '请核对', false],
     ['该停用', state(merge('steady'), { change: { kind: 'stop', reason: 'steady' } }), true, '请核对', false],
     ['可以改大', state(ok, { larger: true, change: { kind: 'raise', dawn: AB } }), true, '请核对', false],
     ['启用以后，测试还在 14 天内', state(ok), true, '✓ 测完了', true],
+    ['启用以后又测的没法比：和「请再测一次」一致', state(ok, { apart: true }), true, '✓ 已启用', true],
     ['启用以后，测试过了 14 天：不能写「还没测」', state(merge('none')), true, '✓ 已启用', true],
     ['启用以后又测了一次，不用改', state(merge('more')), true, '✓ 已启用', true],
   ])('%s', (_, s, inUse, text, done) => {
@@ -138,11 +145,12 @@ describe('dawnLines', () => {
   it('没启用：测完了，写差什么', () => {
     expect(dawnLines(state(ok, { change: { kind: 'enable', dawn: AB } }), undefined)).toEqual([OK_LINE])
     expect(dawnLines(state(ok, { needs: ['afternoon', 'recentLow'] }), undefined)).toEqual([OK_LINE, needText('afternoon'), needText('recentLow')])
+    expect(dawnLines(state(ok, { needs: ['basalChanged'] }), undefined)).toEqual([OK_LINE, '近 5 天记过的长效和现在设置里的不一样，满 5 天再启用。'])
   })
   it('还没测完、不用设时不写差什么；只有早餐打多以前的测试不算了才说明', () => {
     for (const status of ['none', 'steady', 'small', 'notDaily', 'short'] as const) {
       const m = merge(status, { points: pts('485:0.9 720:0') })
-      expect(dawnLines(state(m, { needs: ['afternoon', 'recentLow'] }), undefined)).toEqual(mergeText(state(m)))
+      expect(dawnLines(state(m, { needs: ['afternoon', 'basalChanged', 'recentLow'] }), undefined)).toEqual(mergeText(state(m)))
     }
     for (const status of ['none', 'more'] as const) {
       expect(dawnLines(state(merge(status), { needs: ['afternoon', 'tooMuch'] }), undefined)).toEqual([needText('tooMuch')])
@@ -159,10 +167,20 @@ describe('dawnLines', () => {
     expect(dawnLines(state(merge('notDaily', { unclear: true }), { change: { kind: 'stop', reason: 'unclear' } }), AB))
       .toEqual([IN_USE, '最近有一次升了又回来，建议停用。'])
   })
+  it('又测的和现在用的没法比：请他从差不多的时间再测；该改小或停用时只写那一件事', () => {
+    const APART = '新测的时间和现在用的差得太多，没法比。请从差不多的时间再测一次。'
+    expect(dawnLines(state(ok, { apart: true }), AB)).toEqual([IN_USE, OK_LINE, APART])
+    expect(dawnLines(state(ok, { apart: true, needs: ['basalChanged', 'recentLow'] }), AB)).toEqual([IN_USE, OK_LINE, APART])
+    expect(dawnLines(state(merge('small', { points: pts('300:0.9 540:0') }), { apart: true }), AB)).toEqual([IN_USE, APART])
+    const stop: DawnChange = { kind: 'stop', reason: 'afternoon' }
+    expect(dawnLines(state(ok, { apart: true, change: stop }), AB)).toEqual([IN_USE, changeText(stop).line])
+  })
   it('测出来比现在用的多：条件都够时可以改，不够时写差什么', () => {
     const now = '现在用的：8:05–12:00 约 1.9', more = '最近测的比现在用的多。'
     expect(dawnLines(state(ok, { larger: true, change: { kind: 'raise', dawn: AB } }), LESS)).toEqual([now, OK_LINE, more])
     expect(dawnLines(state(ok, { larger: true, needs: ['recentLow'] }), LESS)).toEqual([now, OK_LINE, more, '近 14 天有过低血糖，先不改大。'])
+    expect(dawnLines(state(ok, { larger: true, needs: ['basalChanged'] }), LESS))
+      .toEqual([now, OK_LINE, more, '近 5 天记过的长效和现在设置里的不一样，满 5 天再改大。'])
   })
 })
 
@@ -272,18 +290,21 @@ describe('所有情况下说法一致', () => {
     ['偏低', [6, 5, 3.6, 6, 6], { status: 'void', voidReason: 'low' }], ['长效不同', [6, 7, 8, 9, 9.5], { basal: { ...DAWN_HABIT, unitsPerDose: 8 } }],
   ]
   const STARTS = [[480, 485, 480], [480, 570, 450], [480, 540, 540], [500, 440, 495]]
-  const IN_USE = [undefined, AB, rise('485:1.4 600:0.9 720:0'), rise('480:3.7 540:3.1 600:2.7 660:0.4 720:0')]
-  const FACTS: [afternoon: DawnFacts['afternoon'], recentLow: boolean, tooMuchAt?: number][] =
-    [['pass', false], ['pass', true], ['none', false], ['fail', false], ['none', true], ['pass', false, at(27, 13)]]
-  const cases: { name: string; tests: CalibTest[]; s: DawnState; inUse: DawnRise | undefined }[] = []
+  // 最后一条 9:30 就升完：和 7:30 以后开始的，都有的时间不满 2 小时，没法比
+  const IN_USE = [undefined, AB, rise('485:1.4 600:0.9 720:0'), rise('480:3.7 540:3.1 600:2.7 660:0.4 720:0'), rise('330:2.5 450:1 570:0')]
+  const FACTS: [afternoon: DawnFacts['afternoon'], recentLow: boolean, tooMuchAt?: number, basalChanged?: boolean][] = [
+    ['pass', false], ['pass', true], ['none', false], ['fail', false], ['none', true], ['pass', false, at(27, 13)],
+    ['pass', false, undefined, true], ['none', true, at(27, 13), true],
+  ]
+  const cases: { name: string; tests: CalibTest[]; s: DawnState; inUse: DawnRise | undefined; basalChanged: boolean }[] = []
   for (const starts of STARTS) for (let i = -1; i < KINDS.length; i++) for (let j = -1; j < KINDS.length; j++) for (let k = -1; k < KINDS.length; k++) {
     if ((i < 0 && j >= 0) || (j < 0 && k >= 0)) continue
     const picked = [i, j, k].filter(x => x >= 0).map(x => KINDS[x]!)
     const tests = picked.map(([, values, over], n) => fasting(26 + n, starts[n]!, values, over))
-    for (const inUse of IN_USE) for (const [afternoon, recentLow, tooMuchAt] of FACTS) {
+    for (const inUse of IN_USE) for (const [afternoon, recentLow, tooMuchAt, basalChanged = false] of FACTS) {
       cases.push({
-        name: [...picked.map(p => p[0]), starts, inUse && dawnSpan(inUse), afternoon, recentLow, tooMuchAt].join(' | '),
-        tests, s: dawnState({ tests, now: NOW, habit: DAWN_HABIT, current: inUse, afternoon, recentLow, tooMuchAt }), inUse,
+        name: [...picked.map(p => p[0]), starts, inUse && dawnSpan(inUse), afternoon, recentLow, tooMuchAt, basalChanged].join(' | '),
+        tests, s: dawnState({ tests, now: NOW, habit: DAWN_HABIT, current: inUse, afternoon, recentLow, tooMuchAt, basalChanged }), inUse, basalChanged,
       })
     }
   }
@@ -294,9 +315,9 @@ describe('所有情况下说法一致', () => {
     return [change.kind, change.kind === 'stop' ? change.reason : '', !why ? '' : why === 'other' ? '对不上' : why.until ? '更早，有结束' : '更早'].filter(Boolean).join(' ')
   }
   it('组合里每种结果、每种改法、每种差的条件都出现过', () => {
-    const seen = new Set(cases.flatMap(({ s }) => [s.merge.status, s.change?.kind, s.larger && !s.change ? 'larger' : undefined, ...s.needs, reason(s)]))
-    const expected: string[] = ['none', 'more', 'steady', 'notDaily', 'falling', 'short', 'small', 'ok', 'enable', 'raise', 'larger',
-      ...(['afternoon', 'afternoonFail', 'recentLow', 'tooMuch'] satisfies DawnNeed[]),
+    const seen = new Set(cases.flatMap(({ s }) => [s.merge.status, s.change?.kind, s.larger && !s.change ? 'larger' : undefined, s.apart && `apart ${s.merge.status}`, ...s.needs, reason(s)]))
+    const expected: string[] = ['none', 'more', 'steady', 'notDaily', 'falling', 'short', 'small', 'ok', 'enable', 'raise', 'larger', 'apart ok', 'apart small',
+      ...(['afternoon', 'afternoonFail', 'basalChanged', 'recentLow', 'tooMuch'] satisfies DawnNeed[]),
       'reduce', 'reduce 更早', 'reduce 更早，有结束', 'reduce 对不上',
       ...['steady', 'falling', 'unclear', 'small', 'small 更早', 'afternoon', 'low'].map(r => 'stop ' + r)]
     expect(expected.filter(x => !seen.has(x))).toEqual([])
@@ -349,14 +370,22 @@ describe('所有情况下说法一致', () => {
   it('没有矛盾的说法', () => {
     const wrong: string[] = []
     const check = (name: string, rule: string, holds: boolean) => { if (!holds) wrong.push(`${rule}：${name}`) }
-    for (const { name, tests, s, inUse } of cases) {
+    for (const { name, tests, s, inUse, basalChanged } of cases) {
       const { text, done } = dawnStatus(s, inUse), lines = dawnLines(s, inUse), all = [text, ...lines].join('\n')
       check(name, '没有坏掉的数', !/undefined|NaN|约升 0\.0/.test(all))
       check(name, '每句只写一次', new Set(lines).size === lines.length)
-      check(name, '说测完了就不再要他测', !(text === '✓ 测完了' && /再测|重新测/.test(all)))
+      check(name, '说测完了就不再要他测，也不用再等', !(text === '✓ 测完了' && /再测|重新测|满 5 天/.test(all)))
+      check(name, '说还不能启用，就写着要等，也没有按钮', text !== '还不能启用' || (!inUse && !done && !s.change && all.includes('满 5 天再启用')))
+      check(name, '近 5 天的长效不一样，不能启用和改大', !basalChanged || (s.change?.kind !== 'enable' && s.change?.kind !== 'raise'))
       check(name, '说不用设就没有按钮', !(text === '✓ 不用设' && s.change))
       check(name, '该核对时不打勾，也写明原因', !(s.change && s.change.kind !== 'enable') || (text === '请核对' && !done && lines.length > 1))
       check(name, '测完了又不能启用，要说差什么', !(!inUse && s.merge.status === 'ok' && !s.change) || lines.length > 1)
+      // 都测到的时间，和现在用的有多少是重叠的：按读数的钟点另外算
+      const used = s.merge.points, shared = inUse && used
+        ? Math.min(used.at(-1)!.min, inUse.points.at(-1)!.min) - Math.max(used[0]!.min, inUse.points[0]!.min) : NaN
+      check(name, '没法比就说没法比，能比的不说', all.includes('没法比') === (shared < 120 && !s.change))
+      check(name, '写了两个数，又没有按钮：要么一样，要么说为什么',
+        !(inUse && s.merge.status === 'ok' && !s.change) || shared >= 120 || lines.length > 2)
       if (inUse) {
         check(name, '先写现在用的', lines[0] === `现在用的：${dawnSpan(inUse)}`)
         check(name, '已经启用了，不说不用设、不启用、还没测', !/不用设|不启用|不能启用|还没测/.test(all))

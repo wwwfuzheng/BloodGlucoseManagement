@@ -164,8 +164,10 @@ export type DawnWhy = DawnEarlier | 'other'
 /** why 只用来说明，不存进系数 */
 export type DawnChange = { kind: 'enable' | 'raise'; dawn: DawnRise } | { kind: 'reduce'; dawn: DawnRise; why?: DawnWhy }
   | { kind: 'stop'; reason: DawnStop; why?: DawnWhy }
-/** 启用还差什么：下午没测过、下午没通过、有过低血糖、早餐打多过要重新测 */
-export type DawnNeed = 'afternoon' | 'afternoonFail' | 'recentLow' | 'tooMuch'
+/** 改了以后会多打 */
+export const givesMore = (c: { kind: string }): boolean => c.kind === 'enable' || c.kind === 'raise'
+/** 启用还差什么：下午没测过、下午没通过、近 5 天记过的长效和设置里的不一样、有过低血糖、早餐打多过要重新测 */
+export type DawnNeed = 'afternoon' | 'afternoonFail' | 'basalChanged' | 'recentLow' | 'tooMuch'
 export interface DawnFacts {
   tests: CalibTest[]; now: EpochMs; habit: BasalHabit
   /** 现在用的，没启用时为 undefined */
@@ -176,14 +178,21 @@ export interface DawnFacts {
 
 const differs = (d: number): boolean => d > DAWN_TEST.same + EPS
 
-/**
- * 两条都有的时间里，a 是不是比 b 升得多。都只算到这段时间的结束为止，
- * 不然开始得晚、结束得早的那条会显得升得少。都是折线，只看转折的时刻就够；都有的时间太短就不比。
- */
-function risesMore(a: DawnPoint[], b: DawnPoint[]): boolean {
+/** 两条都有的时间；太短就没法比，为 undefined */
+function sharedSpan(a: DawnPoint[], b: DawnPoint[]): { from: number; to: number } | undefined {
   const sa = pointsSpan(a), sb = pointsSpan(b)
   const from = Math.max(sa.from, sb.from), to = Math.min(sa.to, sb.to)
-  if (to - from < DAWN_TEST.minSharedMin) return false
+  return to - from < DAWN_TEST.minSharedMin ? undefined : { from, to }
+}
+
+/**
+ * 两条都有的时间里，a 是不是比 b 升得多。都只算到这段时间的结束为止，
+ * 不然开始得晚、结束得早的那条会显得升得少。都是折线，只看转折的时刻就够；没法比的不算多。
+ */
+function risesMore(a: DawnPoint[], b: DawnPoint[]): boolean {
+  const both = sharedSpan(a, b)
+  if (!both) return false
+  const { from, to } = both
   const rise = (points: DawnPoint[], min: number) => dawnLeft(points, min) - dawnLeft(points, to)
   return [from, ...[...a, ...b].map(p => p.min).filter(min => min > from && min < to)]
     .some(min => differs(rise(a, min) - rise(b, min)))
@@ -249,22 +258,29 @@ export interface DawnState {
   merge: DawnMerge
   /** 已经启用，而且测出来的比现在用的多：都有的时间里升得更多，总共也更多。条件没满足、不能改大时也写明 */
   larger: boolean
+  /** 已经启用，也测完了，可是和现在用的都有的时间太短，没法比：不知道是多了还是少了，要从差不多的时间再测 */
+  apart?: true
   needs: DawnNeed[]
   change?: DawnChange
 }
 
-/** 第 2 步现在的情况：合起来的结果、还差什么、该启用还是该改。先看要不要改小或停用 */
-export function dawnState(a: DawnFacts & { recentLow: boolean; tooMuchAt?: EpochMs }): DawnState {
+/**
+ * 第 2 步现在的情况：合起来的结果、还差什么、该启用还是该改。先看要不要改小或停用。
+ * basalChanged：近 5 天记过的长效和设置里的不一样，和开始测试前的检查一样（steadyBasal）；改小和停用不受它影响
+ */
+export function dawnState(a: DawnFacts & { basalChanged: boolean; recentLow: boolean; tooMuchAt?: EpochMs }): DawnState {
   const { tests, now, habit, current, tooMuchAt } = a
   const merge = mergeDawn(tests, { now, habit, after: tooMuchAt })
   const needs: DawnNeed[] = []
   if (a.afternoon === 'none') needs.push('afternoon')
   if (a.afternoon === 'fail') needs.push('afternoonFail')
+  if (a.basalChanged) needs.push('basalChanged')
   if (a.recentLow || recentDawn(tests, now).some(wentLow)) needs.push('recentLow')
 
   const points = merge.status === 'ok' ? merge.points : undefined
   const larger = current !== undefined && points !== undefined
     && points[0]!.left > current.points[0]!.left + EPS && risesMore(points, current.points)
+  const apart = current !== undefined && merge.points !== undefined && !sharedSpan(merge.points, current.points)
   const offer = points && (!current || larger) ? { points, basal: habit } : undefined
   // 早餐打多以前的测试不算次数，但还在最近 3 次里、又没升或升得少的，照样挡住：不然刚启用就又提示改小
   const all = usable(tests, a)
@@ -275,5 +291,5 @@ export function dawnState(a: DawnFacts & { recentLow: boolean; tooMuchAt?: Epoch
 
   let change = dawnLess(a)
   if (!change && offer && needs.length === 0) change = { kind: current ? 'raise' : 'enable', dawn: offer }
-  return { merge, larger, needs, change }
+  return { merge, larger, ...(apart && { apart }), needs, change }
 }

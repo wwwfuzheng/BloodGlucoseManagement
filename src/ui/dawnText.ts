@@ -1,4 +1,4 @@
-import { calibMealDelayMin } from '../engine/calibrate'
+import { CALIB, calibMealDelayMin } from '../engine/calibrate'
 import { DAWN_RULES, dawnLeft } from '../engine/dawn'
 import { DAWN_TEST, type DawnChange, type DawnNeed, type DawnState, type DawnStop, type DawnWhy } from '../engine/dawnTest'
 import type { DawnAdvice } from '../engine/dawnReview'
@@ -47,6 +47,8 @@ export function needText(n: DawnNeed, inUse = false): string {
   switch (n) {
     case 'afternoon': return '还要在下午把第 1 步测通过一次，近 14 天内、长效和现在一样。'
     case 'afternoonFail': return '下午不吃不打也在变，更像是长效的问题。请找医生，先不能启用。'
+    case 'basalChanged':
+      return `近 ${CALIB.steadyDays} 天记过的长效和现在设置里的不一样，满 ${CALIB.steadyDays} 天再${inUse ? '改大' : '启用'}。`
     case 'recentLow': return inUse ? '近 14 天有过低血糖，先不改大。' : '近 14 天有过低血糖，先不启用。'
     case 'tooMuch': return '早餐打多过，那之前测的不能用，请重新测。'
   }
@@ -61,6 +63,7 @@ const STOP: Record<DawnStop, string> = {
   low: '早上测的时候偏低过，建议停用，并和医生核对。',
 }
 const MORE = '最近测的比现在用的多。'
+const APART = '新测的时间和现在用的差得太多，没法比。请从差不多的时间再测一次。'
 
 /** 测出来一共升的并不比现在用的少时，为什么要改小 */
 function whyText(why: DawnWhy): string {
@@ -85,12 +88,14 @@ export function changeText(c: DawnChange): { line: string; action: string } {
 }
 
 /** 第 2 步的状态字。inUse 是现在用的，没启用时为 undefined */
-export function dawnStatus({ merge, change, needs }: DawnState, inUse: DawnRise | undefined): StepStatus {
+export function dawnStatus({ merge, change, needs, apart }: DawnState, inUse: DawnRise | undefined): StepStatus {
   if (change && change.kind !== 'enable') return { text: '请核对', done: false }
-  // 早餐打多以前的测试还挡着时，下面写着「请重新测」，不能说测完了
-  if (merge.status === 'ok' && !needs.includes('tooMuch')) return { text: '✓ 测完了', done: true }
+  // 早餐打多以前的测试还挡着、长效还没满 5 天、和现在用的没法比时，下面写着「请重新测」「满 5 天再启用」「再测一次」，不能说测完了
+  const retest = needs.includes('tooMuch'), wait = needs.includes('basalChanged')
+  if (merge.status === 'ok' && !retest && !wait && !apart) return { text: '✓ 测完了', done: true }
   // 测试过了 14 天就不算了，但还在用
   if (inUse) return { text: '✓ 已启用', done: true }
+  if (merge.status === 'ok' && !retest) return { text: '还不能启用', done: false }
   switch (merge.status) {
     case 'none': return { text: `还没测，要 ${DAWN_TEST.needed} 个早上`, done: false }
     case 'more': return { text: `测了 ${merge.count} 次，还要 ${DAWN_TEST.needed - merge.count} 次`, done: false }
@@ -103,7 +108,7 @@ export function dawnStatus({ merge, change, needs }: DawnState, inUse: DawnRise 
 
 /** 第 2 步的说明，一句一行；按钮见 changeText */
 export function dawnLines(s: DawnState, inUse: DawnRise | undefined): string[] {
-  const { merge, change, larger, needs } = s
+  const { merge, change, larger, apart, needs } = s
   if (!inUse) {
     // 差什么只在测完了却没有按钮时写。早餐打多以前的测试不算了，什么时候都要说明
     return [...mergeText(s), ...needs.filter(n => merge.status === 'ok' || n === 'tooMuch').map(n => needText(n))]
@@ -113,6 +118,7 @@ export function dawnLines(s: DawnState, inUse: DawnRise | undefined): string[] {
   if (merge.status === 'ok' && change?.kind !== 'reduce' && change?.kind !== 'stop') lines.push(verdictText(merge))
   if (change) lines.push(changeText(change).line)
   else if (larger) lines.push(MORE, ...needs.map(n => needText(n, true)))
+  else if (apart) lines.push(APART)
   return [...lines, ...mergeFacts(merge)].filter(Boolean)
 }
 

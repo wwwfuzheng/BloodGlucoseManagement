@@ -16,7 +16,7 @@ import { localDateKey } from '../engine/time'
 import { newId, useRepository } from '../data/repo'
 import type { BgReading, CalibRecord, Candidate, DoseRecord, MealRecord, ParamVersion, Profile } from '../data/schema'
 import { breakfastChange } from '../ui/breakfast'
-import { BACKFILL_INTERFERED, BACKFILL_WHY, backfillRangeText } from '../ui/calibrate'
+import { BACKFILL_INTERFERED, BACKFILL_WHY, backfillRangeText, RUNNING_TEXT } from '../ui/calibrate'
 import { adoptionBlock, candidateKey, sourceTests, type Comparison } from '../ui/candidate'
 import { compareCandidate } from '../ui/reviewInsights'
 import { writeDawn } from './dawn'
@@ -107,7 +107,7 @@ function blocksAt(kind: CalibKind, at: EpochMs, f: CalibFacts): CalibBlock[] {
 
 /** 同一时间只做一件事：测试、候选观察、补记 */
 function assertIdle(f: CalibFacts) {
-  if (f.tests.some(t => t.status === 'running')) throw new Error('已经有一个测试在进行')
+  if (f.tests.some(t => t.status === 'running')) throw new Error(RUNNING_TEXT)
   if (f.profile.candidate) throw new Error('已有候选系数在观察，请先处理候选')
 }
 function assertCanStart(kind: CalibKind, now: EpochMs, f: CalibFacts) {
