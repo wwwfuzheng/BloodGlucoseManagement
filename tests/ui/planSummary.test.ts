@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { summarizePlan, bgZone, suggestedGrams } from '../../src/ui/planSummary'
 import { DEFAULT_TARGETS } from '../../src/engine/params'
+import { resolveCatalog } from '../../src/engine/insulinCurve'
+import { runTrial } from '../../src/engine/trial'
+import { DAWN, DAWN_HABIT } from '../helpers'
 import type { CarbAdvice, DoseAdvice } from '../../src/engine/advise'
 import type { FoodPortion } from '../../src/engine/types'
 
@@ -224,5 +227,110 @@ describe('早餐系数的说明行', () => {
     const a = mk({ units: 4, carbs: 45 })
     expect(summarizePlan(a).breakfastLine).toBe('')
     expect(summarizePlan({ ...a, result: { ...a.result, breakfastIcr: 9 } }).breakfastLine).toBe('早餐按 1 单位抵约 9 克碳水算')
+  })
+})
+
+describe('早上会升', () => {
+  const at = (h: number, m = 0) => new Date(2026, 0, 5, h, m).getTime()
+  /** 另外给出「今早没升」的最低点；不给就是没启用 */
+  const withFlat = (o: Parameters<typeof mk>[0], flat?: number) => {
+    const m = mk(o)
+    const withoutDawn = flat === undefined ? {} : { withoutDawn: { points: [], min: { t: NOW + 180 * MIN, bg: flat }, eventual: flat } }
+    return { ...m, result: { ...m.result, prediction: { ...m.result.prediction, ...withoutDawn } } }
+  }
+  const verdict = (min: number, flat: number, more: Parameters<typeof mk>[0] = {}) => {
+    const s = summarizePlan(withFlat({ min, ...more }, flat))
+    return [s.level, s.title]
+  }
+
+  it.each<[string, number, number, string, string]>([
+    ['没升才低于安全下限', 6, 4.75, 'low', '今早没升的话可能偏低'],
+    ['没升才低血糖', 6, 3.5, 'hypo', '今早没升的话可能会低血糖'],
+    ['算上会升也偏低，没升就低血糖', 4.5, 3.5, 'hypo', '今早没升的话可能会低血糖'],
+    ['两边都偏低', 4.6, 4.2, 'low', '可能偏低'],
+    ['两边都低血糖', 3.6, 3.1, 'hypo', '可能会低血糖'],
+    ['没升也正好在安全下限上（浮点误差不算低）', 6, 5 - 1e-12, 'ok', '这个方案合适'],
+    ['没升也正好在低血糖线上', 6, 3.9 - 1e-12, 'low', '今早没升的话可能偏低'],
+    ['两边都不低', 6, 5.5, 'ok', '这个方案合适'],
+  ])('%s', (_, min, flat, level, title) => { expect(verdict(min, flat)).toEqual([level, title]) })
+
+  it('标题的级别不会比两条曲线里最低的那个数轻', () => {
+    const weight = { hypo: 2, low: 1, high: 0, ok: 0, basal: 0, needFood: 0 }
+    const need = (bg: number) => (bg < T.hypo ? 2 : bg < T.safeLow ? 1 : 0)
+    let checked = 0
+    for (const role of ['bolus', 'basal'] as const) for (const maxAfter of [8, 12]) {
+      for (let a = 30; a <= 70; a++) for (let b = 20; b <= a; b++) {
+        const min = a / 10, flat = b / 10
+        const [level, title] = verdict(min, flat, { role, maxAfter })
+        expect(weight[level as keyof typeof weight], `${min} ${flat}`).toBe(need(flat))
+        expect(title!.startsWith('今早没升的话'), `${min} ${flat}`).toBe(need(flat) > need(min))
+        checked++
+      }
+    }
+    expect(checked).toBeGreaterThan(1000)
+  })
+
+  it('真的试算：标题和低血糖提示说的一样；没升才会低时，卡片上没有「在范围内」「剂量偏少」这类话', () => {
+    const catalog = resolveCatalog({}), titles = new Map<string, number>()
+    for (const h of [8, 10, 18]) for (const trend of ['flat', 'upFast', 'down'] as const) for (const bg of [5.2, 6.5, 8, 12]) {
+      for (const units of [0, 2, 4, 7]) for (const carbs of [undefined, 40]) {
+        const form = { bg, trend, insulinId: 'aspart' as const, units, mealOffsetMin: 0 as const, carbs, absorptionMin: 180 }
+        const result = runTrial(form, {
+          now: at(h), params: { icr: 12.5, isf: 2.5, icrBreakfast: undefined, dawn: DAWN }, catalog, targets: T,
+          basalHabit: DAWN_HABIT, penStep: 0.5, maxBolus: 15, history: { doses: [], meals: [] },
+        })
+        if (result.status !== 'ok') throw new Error('expected ok')
+        const s = summarizePlan({ result, form, role: 'bolus', targets: T, penStep: 0.5, staples })
+        if (s.level === 'needFood') continue
+        titles.set(s.title, (titles.get(s.title) ?? 0) + 1)
+        const warning = result.warnings.find(w => w.code === 'PRED_HYPO' || w.code === 'PRED_LOW')
+        const where = `${h} ${trend} ${bg} ${units} ${carbs}`
+        expect([s.level === 'hypo', s.level === 'low'], where).toEqual([warning?.code === 'PRED_HYPO', warning?.code === 'PRED_LOW'])
+        const flat = s.title.startsWith('今早没升的话')
+        expect(flat, where).toBe(/^如果(今早没升|不吃东西，今早又没升)/.test(warning?.message ?? ''))
+        if (flat) expect([s.inRange, s.notes.filter(n => /偏少|可换慢一点/.test(n))], where).toEqual([[], []])
+      }
+    }
+    for (const title of ['今早没升的话可能会低血糖', '今早没升的话可能偏低', '可能会低血糖', '餐后可能偏高']) expect(titles.get(title), title).toBeGreaterThan(0)
+  })
+
+  it('最低、最高照旧写显示的曲线', () => {
+    expect(summarizePlan(withFlat({ min: 6 }, 3.5)).stats).toBe(summarizePlan(mk({ min: 6 })).stats)
+    expect(summarizePlan(withFlat({ min: 6 }, 3.5)).stats).toContain('预测最低 6.0（14:00）')
+  })
+
+  it('没升才会低时，不说可能偏高，也不说方案合适；先填食物的提示照旧优先', () => {
+    const peak: CarbAdvice = { kind: 'range', low: 70, high: 80, flags: ['peakHigh'] }
+    const s = summarizePlan(withFlat({ min: 6, maxAfter: 12, units: 6, carbs: 60, carbAdvice: peak }, 4.75))
+    expect([s.level, s.title, s.notes]).toEqual(['low', '今早没升的话可能偏低', []])
+    expect(JSON.stringify(s)).not.toMatch(/偏高|合适/)
+    expect(verdict(6, 3.5, { units: 6, carbAdvice: peak })).toEqual(['needFood', '还没填吃什么'])
+  })
+
+  it('长效试算也看没升的那条', () => {
+    expect(verdict(6, 4.75, { role: 'basal' })).toEqual(['low', '今早没升的话可能偏低'])
+    expect(verdict(6, 5.5, { role: 'basal' })).toEqual(['basal', '长效试算'])
+  })
+
+  it('写明算上了多少、到什么时候；不到 0.3 不写', () => {
+    const line = (rise?: number, role: 'bolus' | 'basal' = 'bolus') => {
+      const m = mk({ role })
+      return summarizePlan({ ...m, result: { ...m.result, ...(rise === undefined ? {} : { dawn: { rise, until: at(12) } }) } }).dawnLine
+    }
+    expect(line(2.7)).toBe('已算上早上会升约 2.7（到 12:00）')
+    expect(line(2.7, 'basal')).toBe('已算上早上会升约 2.7（到 12:00）')
+    expect(line(0.3 - 1e-12)).toBe('已算上早上会升约 0.3（到 12:00）')
+    expect(line(0.29)).toBe('')
+    expect(line()).toBe('')
+  })
+
+  it('最近测的和现在用的对不上时提醒，什么时候试算都写，排在更急的提醒后面', () => {
+    const remind = '最近测的和现在用的对不上，可能会打多，请先核对「早上会升」'
+    expect(summarizePlan({ ...mk({}), dawnOutdated: true }).alerts).toEqual([remind])
+    expect(summarizePlan({ ...mk({ role: 'basal' }), dawnOutdated: true }).alerts).toEqual([remind])
+    const none: DoseAdvice = { kind: 'none', reason: 'hypoEvenAtZero' }
+    expect(summarizePlan({ ...mk({ units: 6, carbs: 60, doseAdvice: none }), dawnOutdated: true }).alerts)
+      .toEqual(['血糖可能会偏低，先不要打短效，按低血糖处理', remind])
+    expect(summarizePlan({ ...mk({}), dawnOutdated: false }).alerts).toEqual([])
   })
 })

@@ -16,7 +16,9 @@ import App from '../../src/App.vue'
 import SettingsPage from '../../src/pages/SettingsPage.vue'
 import { DISCLAIMER } from '../../src/copy'
 import { readFileSync } from 'node:fs'
-import { dose, freshRepo } from '../helpers'
+import type { DawnRise } from '../../src/engine/types'
+import { candidateKey } from '../../src/ui/candidate'
+import { dose, freshRepo, saveDawnVersion } from '../helpers'
 
 const ui = vi.hoisted(() => ({ confirm: vi.fn(), fail: vi.fn(), success: vi.fn(), dialog: vi.fn() }))
 vi.mock('vant', async (orig) => ({
@@ -441,6 +443,208 @@ describe('SettingsPage', () => {
         '碳水系数 11 → 12.5', '敏感系数 2.5 → 2.5',
         '请先和医生核对。仅恢复系数，保存后立即生效，结束候选观察。历史记录保留。',
       ])
+    })
+  })
+
+  describe('启用了「早上会升」', () => {
+    /** setup() 里的长效习惯 */
+    const HABIT = { insulinId: 'glargineU300' as const, times: ['08:00'], unitsPerDose: 20 }
+    const AB: DawnRise = { basal: HABIT, points: [{ min: 485, left: 3 }, { min: 600, left: 1.8 }, { min: 720, left: 0 }] }
+    const SUMMARY = '碳水系数 12.5 · 早上会升 8:05–12:00 约 3.0 · 敏感系数 2.5'
+    const KEPT = '早上会升不变，仍是 8:05–12:00 约 3.0'
+    const NOT_RESTORED = '「早上会升」不会一起恢复，恢复后是停用的。要用请到专项校准重新启用。'
+    const DOCTOR = '请先和医生核对。仅恢复系数，保存后立即生效，结束候选观察。历史记录保留。'
+    const ENDS = '保存后会结束候选观察。'
+    const until = (check: () => void | Promise<void>) => vi.waitFor(check, { timeout: 5000 })
+    const asked = () => { const c = ui.confirm.mock.lastCall![0]; return { ...c, message: (c.message as string).split('\n') } }
+    const press = (w: W, text: string) => btn(w, text).trigger('click')
+    const input = (w: W, name: string) => field(w, name).element as HTMLInputElement
+    const versions = () => useRepository().listParamVersions()
+    /** 点开一组，等里面的内容和版本历史出来 */
+    async function show(w: W, title: string, ready: string) {
+      await w.findAll('.van-collapse-item__title').find(t => t.text().startsWith(title))!.trigger('click')
+      await until(() => expect(w.find(ready).exists()).toBe(true))
+    }
+    /** 现在用的是 AB 那版，前面还有一版没有它的 */
+    async function withDawn(opts: { candidate?: boolean; icrBreakfast?: number } = {}) {
+      const ctx = await setup(), repo = useRepository()
+      if (opts.icrBreakfast) await ctx.profile.setParams({ icr: 12.5, isf: 2.5, icrBreakfast: opts.icrBreakfast, dawn: undefined }, 1500)
+      const v = await saveDawnVersion(repo, AB, 2000)
+      const stored = (await repo.getProfile())!
+      if (opts.candidate) {
+        await repo.saveProfile({ ...stored, candidate: {
+          id: 'c', createdAt: 3000, baseVersionId: v.id, icr: 11, isf: 2.5, insulinId: 'aspart', contextKey: candidateKey(stored), testIds: ['t'],
+        } })
+      }
+      await ctx.profile.load()
+      return { ...ctx, repo, id: v.id }
+    }
+    const openParams = async (opts?: Parameters<typeof withDawn>[0]) => {
+      const ctx = await withDawn(opts)
+      await show(ctx.w, '计算系数', '.history li')
+      return ctx
+    }
+
+    it('没有早餐系数那一栏，写几点到几点、多少，能重新测和停用；摘要、说明和版本历史都写', async () => {
+      const { w } = await openParams()
+      expect(field(w, 'icrBreakfast').exists()).toBe(false)
+      expect(w.find('.breakfast-help').exists()).toBe(false)
+      expect(w.get('.dawn-in-use p').text()).toBe('早上会升：8:05–12:00 约 3.0。已启用「早上会升」，早餐和全天用同一个碳水系数。')
+      expect(w.get('.dawn-in-use a').text()).toBe('重新测')
+      expect(w.get('.dawn-in-use a').attributes('href')).toBe('#/calibrate')
+      expect(btn(w, '停用')).toBeDefined()
+      expect(w.text()).toContain('1 单位抵 12.5 克碳水 · 早上会升约 3.0 · 降 2.5')
+      expect(w.get('.param-meaning').text()).toContain('8:05–12:00 不吃不打也会升约 3.0，预测会自动算上。')
+      expect(w.findAll('.history li')[0]!.text()).toContain(SUMMARY)
+    })
+
+    it('改碳水系数：弹窗写明早上会升不变；取消不存；保存后还在，连点两下只存一版', async () => {
+      const { w, profile, id } = await openParams()
+      await field(w, 'icr').setValue('11')
+      ui.confirm.mockRejectedValueOnce('cancel')
+      await press(w, '保存系数')
+      await until(() => expect(ui.confirm).toHaveBeenCalledTimes(1))
+      expect(asked()).toMatchObject({ title: '保存系数', message: ['碳水系数 12.5 → 11', '敏感系数 2.5 → 2.5', KEPT] })
+      await flushPromises()
+      expect(profile.params!.id).toBe(id)
+      void press(w, '保存系数'); void press(w, '保存系数')
+      await until(() => expect(ui.success).toHaveBeenCalled())
+      expect(profile.params).toMatchObject({ icr: 11, dawn: AB, source: 'manual' })
+      expect(profile.params!.icrBreakfast).toBeUndefined()
+      await until(() => expect(w.findAll('.history li')).toHaveLength(3))
+      expect(await versions()).toHaveLength(3)
+      expect(ui.fail).not.toHaveBeenCalled()
+      expect(w.find('.dawn-in-use').exists()).toBe(true)
+    })
+
+    it('停用：取消不变；确认后早餐系数那一栏回来，是空的；没保存的数不会一起存', async () => {
+      const { w, profile, id } = await openParams({ icrBreakfast: 9 })
+      await field(w, 'icr').setValue('11')
+      ui.confirm.mockRejectedValueOnce('cancel')
+      await press(w, '停用')
+      await until(() => expect(ui.confirm).toHaveBeenCalledTimes(1))
+      expect(asked()).toMatchObject({
+        title: '停用「早上会升」', message: ['停用后，早上的参考剂量会变少。要再用，得到专项校准按当时的条件重新启用。'],
+      })
+      await flushPromises()
+      expect(profile.params!.id).toBe(id)
+      void press(w, '停用'); void press(w, '停用')
+      await until(() => expect(ui.success).toHaveBeenCalled())
+      expect(profile.params).toMatchObject({ icr: 12.5, isf: 2.5, source: 'manual' })
+      const stored = (await useRepository().getParamVersion(profile.params!.id))!
+      expect([stored.dawn, stored.icrBreakfast]).toEqual([undefined, undefined])
+      expect(await versions()).toHaveLength(4)
+      expect(ui.fail).not.toHaveBeenCalled()
+      await until(() => expect(field(w, 'icrBreakfast').exists()).toBe(true))
+      expect(input(w, 'icrBreakfast').value).toBe('')
+      expect(w.find('.dawn-in-use').exists()).toBe(false)
+      expect(w.text()).toContain('1 单位抵 12.5 克碳水 · 降 2.5')
+    })
+
+    it('弹窗时系数变过就不存', async () => {
+      const { w, profile } = await openParams()
+      ui.confirm.mockImplementationOnce(() => profile.setParams({ icr: 10, isf: 2.5, icrBreakfast: undefined, dawn: AB }, 5000))
+      await press(w, '停用')
+      await until(() => expect(profile.params!.icr).toBe(10))
+      await flushPromises()
+      expect(profile.params).toMatchObject({ icr: 10, dawn: AB })
+      expect(await versions()).toHaveLength(3)
+      expect(ui.success).not.toHaveBeenCalled()
+    })
+
+    it('有候选在观察：保存、停用的弹窗都写明会结束，保存后也确实结束', async () => {
+      const { w, profile, repo } = await openParams({ candidate: true })
+      ui.confirm.mockRejectedValue('cancel')
+      await press(w, '停用')
+      await until(() => expect(asked().title).toBe('停用「早上会升」'))
+      expect(asked().message.at(-1)).toBe(ENDS)
+      await press(w, '保存系数')
+      await until(() => expect(asked().title).toBe('保存系数'))
+      expect(asked().message.slice(-2)).toEqual([KEPT, ENDS])
+      await flushPromises()
+      expect((await repo.getProfile())!.candidate).toBeDefined()
+      ui.confirm.mockResolvedValue('confirm')
+      await press(w, '保存系数')
+      await until(() => expect(ui.success).toHaveBeenCalled())
+      expect(profile.profile!.candidate).toBeUndefined()
+      expect((await repo.getProfile())!.candidate).toBeUndefined()
+    })
+
+    it('恢复没有它的旧版本：两件事都写；早餐系数带回来，早上会升停用', async () => {
+      const { w, profile } = await openParams({ icrBreakfast: 9 })
+      await until(() => expect(w.findAll('.history li')).toHaveLength(3))
+      await w.findAll('.history li')[1]!.get('button').trigger('click')
+      await until(() => expect(ui.success).toHaveBeenCalled())
+      expect(asked().message).toEqual([
+        '碳水系数 12.5 → 12.5', '敏感系数 2.5 → 2.5', '早餐碳水系数 12.5（和全天一样）→ 9', NOT_RESTORED, DOCTOR,
+      ])
+      expect(profile.params).toMatchObject({ icrBreakfast: 9 })
+      expect(profile.params!.dawn).toBeUndefined()
+      await until(() => expect(input(w, 'icrBreakfast').value).toBe('9'))
+    })
+
+    it('恢复有它的旧版本：写明不会一起恢复，存好后没有；两版都没有时不写', async () => {
+      const { w, profile, id } = await openParams()
+      await profile.setParams({ icr: 11, isf: 2.5, icrBreakfast: undefined, dawn: undefined }, 5000)
+      await until(() => expect(w.findAll('.history li')).toHaveLength(3))
+      await w.findAll('.history li')[1]!.get('button').trigger('click')
+      await until(() => expect(ui.success).toHaveBeenCalledTimes(1))
+      expect(asked().message).toEqual(['碳水系数 11 → 12.5', '敏感系数 2.5 → 2.5', NOT_RESTORED, DOCTOR])
+      expect(profile.params).toMatchObject({ restoredFrom: id, icr: 12.5 })
+      expect((await useRepository().getParamVersion(profile.params!.id))!.dawn).toBeUndefined()
+      await until(() => expect(w.findAll('.history li')).toHaveLength(4))
+      await w.findAll('.history li')[3]!.get('button').trigger('click')
+      await until(() => expect(ui.success).toHaveBeenCalledTimes(2))
+      expect(asked().message).toEqual(['碳水系数 12.5 → 12.5', '敏感系数 2.5 → 2.5', DOCTOR])
+    })
+
+    it('改长效：先弹窗；取消时习惯和版本都不变，填的还在；确认后一起改，版本历史也跟着更新', async () => {
+      const { w, profile, id } = await openParams({ candidate: true })
+      await show(w, '用药与习惯', 'input[name="basalUnits"]')
+      await field(w, 'basalUnits').setValue('18')
+      await field(w, 'maxBolus').setValue('12')
+      ui.confirm.mockRejectedValueOnce('cancel')
+      await press(w, '保存用药与习惯')
+      await until(() => expect(ui.confirm).toHaveBeenCalledTimes(1))
+      expect(asked()).toMatchObject({
+        title: '保存用药与习惯', message: ['「早上会升」是按原来的长效测的，要重新测，会先停用。', ENDS],
+      })
+      await flushPromises()
+      expect([profile.profile!.basalHabit, profile.profile!.maxBolus, profile.params!.id]).toEqual([HABIT, 15, id])
+      expect([input(w, 'basalUnits').value, input(w, 'maxBolus').value]).toEqual(['18', '12'])
+      expect(ui.success).not.toHaveBeenCalled()
+
+      await press(w, '保存用药与习惯')
+      await until(() => expect(ui.success).toHaveBeenCalled())
+      expect(profile.profile).toMatchObject({ basalHabit: { ...HABIT, unitsPerDose: 18 }, maxBolus: 12 })
+      expect(profile.profile!.candidate).toBeUndefined()
+      expect(profile.params!.id).not.toBe(id)
+      expect(profile.params!.dawn).toBeUndefined()
+      await until(() => expect(w.findAll('.history li')).toHaveLength(3))
+      expect(w.findAll('.history li')[0]!.text()).toContain('当前使用')
+    })
+
+    it('没改长效就不弹窗，早上会升还在；时间换个写法也不算改', async () => {
+      const { w, profile, id } = await withDawn()
+      await show(w, '用药与习惯', 'input[name="breakfast"]')
+      await field(w, 'breakfast').setValue('5')
+      await field(w, 'basalTimes').setValue(' 08:00 ')
+      await press(w, '保存用药与习惯')
+      await until(() => expect(ui.success).toHaveBeenCalled())
+      expect(ui.confirm).not.toHaveBeenCalled()
+      expect(profile.profile!.bolusHabit.breakfast).toBe(5)
+      expect(profile.params).toMatchObject({ id, dawn: AB })
+    })
+
+    it('没启用时改长效不弹窗', async () => {
+      const { w, profile } = await setup()
+      await show(w, '用药与习惯', 'input[name="basalUnits"]')
+      await field(w, 'basalUnits').setValue('18')
+      await press(w, '保存用药与习惯')
+      await until(() => expect(ui.success).toHaveBeenCalled())
+      expect(ui.confirm).not.toHaveBeenCalled()
+      expect(profile.profile!.basalHabit.unitsPerDose).toBe(18)
+      expect(await versions()).toHaveLength(1)
     })
   })
 

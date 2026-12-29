@@ -264,6 +264,7 @@ async function finish() {
         <dt>系数</dt><dd>碳水系数 {{ icrVal }}<br>敏感系数 {{ isfVal }}</dd>
       </dl>
       <p v-if="store.params?.icrBreakfast !== undefined" class="warn">早餐碳水系数会清空，需要时再到复盘里看推荐。</p>
+      <p v-if="store.params?.dawn" class="warn">「早上会升」会停用，需要时到专项校准重新测。</p>
       <h3>目标值（mmol/L）</h3>
       <p>目标血糖 {{ T.target.toFixed(1) }}，餐后理想区间 {{ T.bandLow.toFixed(1) }}–{{ T.bandHigh.toFixed(1) }}。</p>
       <p>当前血糖低于安全下限 {{ T.safeLow.toFixed(1) }} 时会提示偏低。低于低血糖线 {{ T.hypo.toFixed(1) }} 时会暂停试算，提醒你先处理低血糖。</p>

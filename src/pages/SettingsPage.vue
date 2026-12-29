@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { showFailToast } from 'vant'
 import PageHeader from '../components/ui/PageHeader.vue'
 import { INSULINS } from '../engine/insulins'
+import { dawnParts } from '../ui/dawnText'
 import { shortInsulinName } from '../ui/insulinLabel'
 import { useProfileStore } from '../stores/profile'
 import { useLocalDataStore } from '../stores/localData'
@@ -46,7 +47,8 @@ const paramsSummary = computed(() => {
   const p = store.params
   if (!p) return ''
   const breakfast = p.icrBreakfast === undefined ? ' ' : `（早餐 ${p.icrBreakfast}）`
-  return `1 单位抵 ${p.icr} 克碳水${breakfast}· 降 ${p.isf}`
+  const dawn = p.dawn ? `· 早上会升约 ${dawnParts(p.dawn.points).total} ` : ''
+  return `1 单位抵 ${p.icr} 克碳水${breakfast}${dawn}· 降 ${p.isf}`
 })
 const targetsSummary = computed(() => {
   const t = store.profile?.targets

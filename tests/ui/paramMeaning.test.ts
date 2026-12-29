@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { paramMeaning } from '../../src/ui/paramMeaning'
+import type { DawnRise } from '../../src/engine/types'
+import { DAWN, DAWN_HABIT } from '../helpers'
 
 describe('系数的意思', () => {
   it('写出单位、1 单位代表什么、用自己的系数算的例子和变小的后果', () => {
@@ -39,5 +41,18 @@ describe('系数的意思', () => {
       example: '比如早餐吃 36 克碳水，算出来约 4 单位。', direction: '数字越小，同样的早餐算出来打得越多。',
     })
     expect(paramMeaning(none)).toHaveLength(2)
+  })
+  it('启用了早上会升时，在两项中间写它，代替早餐系数', () => {
+    const dawn: DawnRise = { basal: DAWN_HABIT, points: [{ min: 485, left: 3 }, { min: 600, left: 1.8 }, { min: 720, left: 0 }] }
+    const items = paramMeaning({ icr: 12.5, isf: 2.5, dawn })
+    expect(items.map(i => i.name)).toEqual(['碳水系数', '早上会升', '敏感系数'])
+    expect(items[1]).toEqual({
+      name: '早上会升', value: '约 3.0', unit: 'mmol/L', means: '8:05–12:00 不吃不打也会升约 3.0，预测会自动算上。',
+      example: '比如 8:05 打针，按敏感系数 2.5 算约多打 1.2 单位，实际参考剂量还要先过低血糖校验。',
+      direction: '只能在专项校准里测，不能自己填。',
+    })
+    // 3.7 ÷ 2.5 = 1.48，往小取
+    expect(paramMeaning({ icr: 12.5, isf: 2.5, dawn: DAWN })[1]!.example).toContain('约多打 1.4 单位')
+    expect(paramMeaning({ icr: 12.5, isf: 2.5, dawn: undefined })).toHaveLength(2)
   })
 })

@@ -4,12 +4,14 @@ import type { DoseEvent, EpochMs, ExerciseKind, InsulinId } from '../engine/type
 import { bolusIob, durationMin } from '../engine/insulinCurve'
 import { runTrial, type TrialContext, type TrialForm, type TrialResult } from '../engine/trial'
 import { formatHHmm } from '../engine/time'
+import { afternoonBasal } from '../engine/calibrate'
+import { dawnLess } from '../engine/dawnTest'
 import { habitDoseFor, paramsOf } from '../engine/params'
 import { INSULINS } from '../engine/insulins'
 import { mealFromItems, type PickedFood } from '../data/foods'
 import { EXERCISE_LABEL } from '../ui/exerciseLabel'
 import { newId, useRepository } from '../data/repo'
-import type { BgReading, DoseRecord, ExerciseRecord, MealRecord, TrialRecord } from '../data/schema'
+import type { BgReading, CalibRecord, DoseRecord, ExerciseRecord, MealRecord, TrialRecord } from '../data/schema'
 import { candidateKey } from '../ui/candidate'
 import { useProfileStore, validSource } from './profile'
 import { useRecordsStore } from './records'
@@ -51,6 +53,8 @@ export const useTrialStore = defineStore('trial', {
     confirming: false,
     /** meta.basalReminderDismissedOn：今天点了「还没打」时，预测按漏打计算 */
     basalDismissedOn: undefined as string | undefined,
+    /** 专项校准的测试，看现在用的「早上会升」还对不对；读不到时为空 */
+    calibTests: [] as CalibRecord[],
     /** 当前血糖是什么时候填的（过时检查用） */
     bgEnteredAt: undefined as EpochMs | undefined,
     /** resetForm 预填的短效剂量；用户没改过时，历史加载后可重新预填 */
@@ -134,6 +138,13 @@ export const useTrialStore = defineStore('trial', {
       return !!s.form.exercise && !(s.form.units > 0) && s.mealItems.length === 0
         && s.suggestedCarbs !== undefined && s.suggestedCarbs === s.form.carbs
     },
+    /** 启用了「早上会升」，而最近的测试说明该改小或停用；处理之前一直是 true */
+    dawnOutdated({ now, calibTests: tests }): boolean {
+      const { profile, params } = useProfileStore()
+      if (!profile || !params?.dawn) return false
+      const habit = profile.basalHabit
+      return dawnLess({ tests, now, habit, current: params.dawn, afternoon: afternoonBasal(tests, now, habit) }) !== undefined
+    },
     /** 当前短效剩余量（与是否填了血糖无关） */
     iobNow(s): number | undefined {
       const profile = useProfileStore()
@@ -169,13 +180,17 @@ export const useTrialStore = defineStore('trial', {
       this.form = { ...this.form, bg }
       this.bgEnteredAt = bg === undefined ? undefined : now
     },
-    /** 读取「还没打」标记；读取失败时按未标记处理（未记录的长效视为已打，偏向少打胰岛素） */
+    /**
+     * 读取「还没打」标记和专项校准的测试，各读各的，一个失败不影响另一个。标记读取失败时按未标记处理
+     * （未记录的长效视为已打，偏向少打胰岛素）；测试读取失败时不提醒「早上会升」要核对。
+     */
     async loadMeta() {
-      try {
-        this.basalDismissedOn = (await useRepository().getMeta()).basalReminderDismissedOn
-      } catch {
-        this.basalDismissedOn = undefined
-      }
+      const repo = useRepository()
+      const [meta, tests] = await Promise.all([
+        repo.getMeta().catch(() => undefined), repo.listCalibTests().catch(() => []),
+      ])
+      this.basalDismissedOn = meta?.basalReminderDismissedOn
+      this.calibTests = tests
     },
     resetForm(now: EpochMs) {
       const profile = useProfileStore()

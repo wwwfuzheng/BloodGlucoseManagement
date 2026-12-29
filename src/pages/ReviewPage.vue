@@ -244,7 +244,7 @@ const signed = (x: number) => (Math.abs(x) < 0.05 ? '0.0' : (x > 0 ? '+' : '') +
           :ready-id="readyId" :pending-id="ordered[0]?.id">
           <section v-if="profile.params" class="card">
             <h2 class="section-title">现在用的系数</h2>
-            <ParamMeaning :icr="profile.params.icr" :isf="profile.params.isf" :icr-breakfast="profile.params.icrBreakfast" />
+            <ParamMeaning :icr="profile.params.icr" :isf="profile.params.isf" :icr-breakfast="profile.params.icrBreakfast" :dawn="profile.params.dawn" />
             <p>复盘不会自动改系数。早餐系数可以按下面的建议订正，其他系数在设置里改。改之前都请先和医生核对。</p>
             <a class="settings" href="#/settings?section=params">去设置查看系数版本</a>
           </section>

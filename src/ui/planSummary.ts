@@ -1,5 +1,6 @@
 import type { CarbFlag } from '../engine/advise'
 import type { TrialForm, TrialResult } from '../engine/trial'
+import { lowestPoint } from '../engine/predict'
 import type { FoodPortion, Targets } from '../engine/types'
 import { portionText } from '../engine/portions'
 import { formatHHmm } from '../engine/time'
@@ -16,6 +17,8 @@ export interface PlanSummary {
   exerciseLine: string
   /** 这次试算用了早餐系数时说明一下（没用到为空字符串） */
   breakfastLine: string
+  /** 预测里算上了早上会升多少（没算或很少时为空字符串） */
+  dawnLine: string
 }
 
 export const ADVICE_COPY: {
@@ -44,6 +47,8 @@ export const ADVICE_COPY: {
 
 /** 只运动时，吃到上限也避免不了低血糖 */
 export const EXERCISE_HYPO_ALERT = '运动可能让血糖降到低血糖：先吃 15 克快糖、复测后再决定，或这次缩短时间、改成走路'
+/** 最近的测试说明现在用的「早上会升」该改小或停用：处理之前一直提醒 */
+export const DAWN_OUTDATED_ALERT = '最近测的和现在用的对不上，可能会打多，请先核对「早上会升」'
 /** 只运动、血糖低于 5.0 时（取代黄色的运动前补糖提示） */
 export const EXERCISE_LOW_START_NOTE = '血糖升到 5.0 以上再去运动'
 
@@ -61,9 +66,12 @@ export function summarizePlan(a: {
   exercise?: { names: string[]; recent: boolean }
   /** 刚按建议填了运动前补糖（只运动、不打短效）：不再给"改打 X 单位"的按钮，运动前不劝人打针 */
   snackApplied?: boolean
+  /** 「早上会升」该改小或停用了（trial store 的 dawnOutdated） */
+  dawnOutdated?: boolean
 }): PlanSummary {
-  const { result, form, role, targets, penStep, staples, maxBolus, exercise, snackApplied } = a
+  const { result, form, role, targets, penStep, staples, maxBolus, exercise, snackApplied, dawnOutdated } = a
   const { points, min } = result.prediction
+  const lowest = lowestPoint(result.prediction).bg
   const after = points.length > 1 ? points.slice(1) : points
   const maxPt = after.reduce((m, p) => (p.bg > m.bg ? p : m), after[0])
   const stats = `预测最低 ${fmt(min.bg)}（${formatHHmm(min.t)}）· 最高 ${fmt(maxPt.bg)}（${formatHHmm(maxPt.t)}）`
@@ -79,12 +87,14 @@ export function summarizePlan(a: {
   const exerciseHypo = exerciseOnly && ca?.kind === 'none'
   const snackX = snackAdvice ? suggestedGrams(snackAdvice.low, snackAdvice.high) : 0
 
+  // 会不会低按「今早没升」的最低点定，和建议、上面的低血糖提示一致。显示的曲线没低到这条线时，标题写明是没升才会
+  const ifFlat = (line: number, title: string) => (min.bg < line ? title : `今早没升的话${title}`)
   let level: PlanLevel
   let title: string
   if (snackAdvice) { level = 'needFood'; title = `运动前建议先吃 ${snackX} 克` }
   else if (units > 0 && !hasCarbs && ca?.kind === 'range' && ca.low > 0) { level = 'needFood'; title = '还没填吃什么' }
-  else if (min.bg < targets.hypo) { level = 'hypo'; title = '可能会低血糖' }
-  else if (min.bg < targets.safeLow) { level = 'low'; title = '可能偏低' }
+  else if (lowest < targets.hypo) { level = 'hypo'; title = ifFlat(targets.hypo, '可能会低血糖') }
+  else if (lowest < targets.safeLow) { level = 'low'; title = ifFlat(targets.safeLow, '可能偏低') }
   else if (role === 'basal') { level = 'basal'; title = '长效试算' }
   else if (maxPt.bg > targets.high) { level = 'high'; title = '餐后可能偏高' }
   else { level = 'ok'; title = '这个方案合适' }
@@ -135,6 +145,7 @@ export function summarizePlan(a: {
     if (da.kind === 'range') da.flags.forEach(f => notes.push(ADVICE_COPY.doseFlags[f]))
     else alerts.push(ADVICE_COPY.doseNone)
   }
+  if (dawnOutdated) alerts.push(DAWN_OUTDATED_ALERT)
 
   // 卡片已经说了吃多少（或先吃快糖、复测），不再出黄色补糖提示；血糖低于 5.0 时补上"升到 5.0 以上再去"
   if ((snackAdvice || exerciseHypo) && form.bg !== undefined && form.bg < 5.0) notes.push(EXERCISE_LOW_START_NOTE)
@@ -148,6 +159,9 @@ export function summarizePlan(a: {
   }
 
   const breakfastLine = result.breakfastIcr === undefined ? '' : `早餐按 1 单位抵约 ${result.breakfastIcr} 克碳水算`
+  // 加一点余量，免得浮点误差让正好 0.3 的不写
+  const dawnLine = result.dawn && result.dawn.rise >= 0.3 - 1e-9
+    ? `已算上早上会升约 ${result.dawn.rise.toFixed(1)}（到 ${formatHHmm(result.dawn.until)}）` : ''
 
   // 只解释已经通过筛选的操作，不扩展范围，也不将两个不同前提的建议合成一组。
   const adjustmentHints: PlanSummary['adjustmentHints'] = {}
@@ -160,7 +174,7 @@ export function summarizePlan(a: {
       adjustmentHints.units = `饭量不变，短效参考约 ${range(da.low, da.high)} 单位`
     }
   }
-  return { level, title, stats, adjustments, adjustmentHints, inRange, portion, notes, alerts, exerciseLine, breakfastLine }
+  return { level, title, stats, adjustments, adjustmentHints, inRange, portion, notes, alerts, exerciseLine, breakfastLine, dawnLine }
 }
 
 export type BgZone = { level: 'hypo' | 'low' | 'ok' | 'high'; label: '低血糖' | '偏低' | '正常' | '偏高' }

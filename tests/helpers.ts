@@ -1,6 +1,6 @@
 import { AppDB } from '../src/data/db'
 import { DexieRepository, type Repository } from '../src/data/repo'
-import type { BackupData, DoseRecord, Profile } from '../src/data/schema'
+import type { BackupData, DoseRecord, ParamVersion, Profile } from '../src/data/schema'
 import type { BasalHabit, DawnRise } from '../src/engine/types'
 import { candidateKey } from '../src/ui/candidate'
 
@@ -41,3 +41,9 @@ export const DAWN_HABIT: BasalHabit = { insulinId: 'glargineU300', times: ['08:0
 export const DAWN: DawnRise = { basal: DAWN_HABIT, points: [
   { min: 480, left: 3.7 }, { min: 540, left: 3.1 }, { min: 600, left: 2.7 }, { min: 660, left: 0.4 }, { min: 720, left: 0 },
 ] }
+/** 碳水系数 12.5、敏感系数 2.5，加上早上会升，存成现在用的版本。页面上只能从专项校准启用。之后要重新读 profile store */
+export async function saveDawnVersion(repo: Repository, dawn: DawnRise, createdAt: number): Promise<ParamVersion> {
+  const v = await repo.addParamVersion({ createdAt, icr: 12.5, isf: 2.5, dawn, source: 'calibrated' })
+  await repo.saveProfile({ ...(await repo.getProfile())!, currentParamVersionId: v.id })
+  return v
+}

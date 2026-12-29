@@ -9,7 +9,7 @@ import SetupWizard from '../../src/pages/SetupWizard.vue'
 import { buildBackup } from '../../src/data/backup'
 import { DISCLAIMER } from '../../src/copy'
 import { useProfileStore } from '../../src/stores/profile'
-import { freshRepo } from '../helpers'
+import { freshRepo, saveDawnVersion, DAWN } from '../helpers'
 
 const ui = vi.hoisted(() => ({ confirm: vi.fn(), fail: vi.fn() }))
 vi.mock('vant', async (orig) => ({
@@ -264,9 +264,10 @@ describe('首次设置的操作指引', () => {
   })
 })
 
-describe('重新设置时的早餐系数', () => {
+describe('重新设置时的早餐系数和早上会升', () => {
   const line = '早餐碳水系数会清空，需要时再到复盘里看推荐'
-  async function toLastStep(icrBreakfast?: number) {
+  const dawnLine = '「早上会升」会停用，需要时到专项校准重新测。'
+  async function toLastStep(icrBreakfast?: number, dawn = false) {
     setActivePinia(createPinia())
     const store = useProfileStore()
     await store.completeSetup({
@@ -274,6 +275,7 @@ describe('重新设置时的早餐系数', () => {
       bolusHabit: { breakfast: 6, lunch: 6, dinner: 8 }, penStep: 1,
     }, 1000)
     if (icrBreakfast !== undefined) await store.setParams({ icr: 12.5, isf: 2.5, icrBreakfast }, 2000)
+    if (dawn) { await saveDawnVersion(useRepository(), DAWN, 2000); await store.load() }
     const pinia = getActivePinia()!
     const w = mount(SetupWizard, { global: { plugins: [pinia, createAppRouter(), Vant] } })
     await settle()
@@ -289,7 +291,17 @@ describe('重新设置时的早餐系数', () => {
     expect((await toLastStep(9)).text()).toContain(line)
   })
   it('没设时不写', async () => {
-    expect((await toLastStep()).text()).not.toContain(line)
+    const text = (await toLastStep()).text()
+    expect(text).not.toContain(line)
+    expect(text).not.toContain('早上会升')
+  })
+  it('现在启用了早上会升时，最后一步写明会停用，完成后确实停用', async () => {
+    const w = await toLastStep(undefined, true)
+    expect(w.findAll('.warn').map(p => p.text())).toEqual([dawnLine])
+    await btn(w, '完成')!.trigger('click')
+    const store = useProfileStore()
+    await vi.waitFor(() => expect(store.params!.source).toBe('estimated'), { timeout: 5000 })
+    expect(store.params!.dawn).toBeUndefined()
   })
 })
 

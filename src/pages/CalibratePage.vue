@@ -8,7 +8,7 @@ import { INSULINS } from '../engine/insulins'
 import { paramsOf } from '../engine/params'
 import { habitEstimate } from '../ui/candidate'
 import { dawnStatus } from '../ui/dawnText'
-import { breakfastKept } from '../ui/paramText'
+import { keptText } from '../ui/paramText'
 import { useCalibrateStore } from '../stores/calibrate'
 import { useProfileStore } from '../stores/profile'
 import { useRecordsStore } from '../stores/records'
@@ -103,14 +103,13 @@ async function observe() {
   const p = profile.profile
   if (!next || !p || !profile.params) return
   const { icr, isf } = profile.params
-  const kept = breakfastKept(paramsOf(profile.params))
   try {
     await showConfirmDialog({
       title: '开始观察候选系数',
       message: [
-        `碳水系数 ${icr} → ${next.icr}`, `敏感系数 ${isf} → ${next.isf}`, kept,
+        `碳水系数 ${icr} → ${next.icr}`, `敏感系数 ${isf} → ${next.isf}`, ...keptText(paramsOf(profile.params)),
         '只用之后的日常试算做对照。当前系数和用药建议不变。',
-      ].filter(Boolean).join('\n'),
+      ].join('\n'),
     })
   } catch { return }
   if (!(await confirmNearEstimate(next.icr, next.isf, habitEstimate(p)))) return

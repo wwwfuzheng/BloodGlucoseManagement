@@ -13,15 +13,15 @@ import { range } from './planSummary'
 
 const fmt = (left: number): string => left.toFixed(1)
 /** 从几点升到几点、一共升多少；升完就不再往后写 */
-function parts(points: DawnPoint[]): { from: string; to: string; total: string } {
+export function dawnParts(points: DawnPoint[]): { from: string; to: string; total: string } {
   return { from: clock(points[0]!.min / 60), to: clock(dawnEndMin(points) / 60), total: fmt(points[0]!.left) }
 }
 export function dawnSpan(d: DawnRise): string {
-  const { from, to, total } = parts(d.points)
+  const { from, to, total } = dawnParts(d.points)
   return `${from}–${to} 约 ${total}`
 }
 function riseText(points: DawnPoint[]): string {
-  const { from, to, total } = parts(points)
+  const { from, to, total } = dawnParts(points)
   return `${from} 到 ${to} 约升 ${total}`
 }
 
@@ -85,10 +85,10 @@ export function changeText(c: DawnChange): { line: string; action: string } {
   switch (c.kind) {
     case 'enable': return { line: '', action: '启用「早上会升」' }
     case 'stop': return { line: c.why ? `${whyText(c.why)}。改小后就不到 ${DAWN_RULES.minRise} 了，建议停用。` : STOP[c.reason], action: '停用「早上会升」' }
-    case 'raise': return { line: MORE, action: `改成约升 ${parts(c.dawn.points).total}` }
+    case 'raise': return { line: MORE, action: `改成约升 ${dawnParts(c.dawn.points).total}` }
     case 'reduce': return c.why
       ? { line: `${whyText(c.why)}。建议按最近测的改。`, action: '按最近测的改小' }
-      : { line: `最近测的比现在用的少，建议改成 ${riseText(c.dawn.points)}。`, action: `改成约升 ${parts(c.dawn.points).total}` }
+      : { line: `最近测的比现在用的少，建议改成 ${riseText(c.dawn.points)}。`, action: `改成约升 ${dawnParts(c.dawn.points).total}` }
   }
 }
 
@@ -129,6 +129,9 @@ export function dawnAfter(p: Params, c: { kind: 'stop' } | Extract<DawnChange | 
   return { ...p, icrBreakfast: undefined, dawn: c.kind === 'stop' ? undefined : c.dawn }
 }
 
+/** 有候选在观察时，会存新版本的弹窗都写这句 */
+export const ENDS_OBSERVING = '保存后会结束候选观察。'
+
 /** 除了系数、时间和记录，runTrial 还要的设置 */
 export type DoseContext = Omit<TrialContext, 'now' | 'params' | 'history'>
 const BREAKFAST = { at: '08:00', bg: 8, carbs: 40 }
@@ -161,7 +164,7 @@ export function confirmLines(a: {
     ...whatChanges(from, to),
     dawnDoseLine(from, to, a.ctx, a.day, a.insulinId),
     '保存后马上生效。请先和医生核对。',
-    a.observing ? '保存后会结束候选观察。' : '',
+    a.observing ? ENDS_OBSERVING : '',
   ].filter(Boolean)
 }
 /**
@@ -169,7 +172,7 @@ export function confirmLines(a: {
  * 一共升的不一样时没有
  */
 function sooner(before: DawnRise, after: DawnRise): { at: string; before: string; after: string } | undefined {
-  if (parts(before.points).total !== parts(after.points).total) return undefined
+  if (dawnParts(before.points).total !== dawnParts(after.points).total) return undefined
   const left = (d: DawnRise, min: number) => dawnLeft(d.points, min)
   const [most] = [...before.points, ...after.points].map(({ min }) => ({ min, gap: left(before, min) - left(after, min) }))
     .sort((a, b) => b.gap - a.gap || a.min - b.min)
@@ -180,6 +183,6 @@ function whatChanges(from: Params, to: Params): string[] {
   if (!from.dawn) return [`${riseText(to.dawn.points)}，之后都这样算进预测。`, breakfastLine(from, to)]
   const early = sooner(from.dawn, to.dawn)
   return [early
-    ? `早上会升一共还是约 ${parts(to.dawn.points).total}，但 ${early.at} 以后还会升的从约 ${early.before} 变成约 ${early.after}，之后都这样算进预测。`
+    ? `早上会升一共还是约 ${dawnParts(to.dawn.points).total}，但 ${early.at} 以后还会升的从约 ${early.before} 变成约 ${early.after}，之后都这样算进预测。`
     : `早上会升 ${dawnSpan(from.dawn)} → ${dawnSpan(to.dawn)}，之后都这样算进预测。`]
 }

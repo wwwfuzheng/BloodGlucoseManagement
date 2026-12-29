@@ -8,7 +8,7 @@ import { useCalibrateStore } from '../stores/calibrate'
 import { adoptionBlock, habitEstimate } from '../ui/candidate'
 import { compareCandidate } from '../ui/reviewInsights'
 import type { ReviewRow } from '../ui/reviewEvidence'
-import { breakfastKept } from '../ui/paramText'
+import { keptText } from '../ui/paramText'
 import { confirmNearEstimate } from '../pages/confirmParams'
 
 const props = defineProps<{ rows: ReviewRow[] }>()
@@ -16,8 +16,8 @@ const profile = useProfileStore()
 const calib = useCalibrateStore()
 const candidate = computed(() => profile.profile?.candidate)
 const report = computed(() => candidate.value && compareCandidate(props.rows, candidate.value, profile.params && paramsOf(profile.params)))
-// 候选只改全天系数和敏感系数，早餐系数沿用现在的
-const kept = computed(() => profile.params ? breakfastKept(paramsOf(profile.params)) : '')
+// 候选只改全天系数和敏感系数，早餐系数和早上会升沿用现在的
+const kept = computed(() => profile.params ? keptText(paramsOf(profile.params)) : [])
 const checked = ref(false)
 const sourceMessage = ref('')
 watch(report, async (value, _, onCleanup) => {
@@ -53,9 +53,9 @@ async function adopt() {
     await showConfirmDialog({
       title: '确认启用候选系数',
       message: [
-        `碳水系数 ${current.icr} → ${c.icr}`, `敏感系数 ${current.isf} → ${c.isf}`, kept.value,
+        `碳水系数 ${current.icr} → ${c.icr}`, `敏感系数 ${current.isf} → ${c.isf}`, ...kept.value,
         '将新建版本，之后的试算立即按新系数算。历史试算不变。',
-      ].filter(Boolean).join('\n'),
+      ].join('\n'),
       confirmButtonText: '确认启用',
     })
   } catch { return }
@@ -82,8 +82,8 @@ async function adopt() {
         </tbody>
       </table>
       <p>观察以来有 {{ report.count }} 次独立复盘可核对。平均相差按同一次实测计算，单位 mmol/L。共记录 {{ report.lowCount }} 次低血糖，有干扰的也计入风险。</p>
-      <p v-if="kept">{{ kept }}</p>
-      <p v-if="candidate.icr !== profile.params?.icr">{{ kept ? '碳水系数有变化，只用按全天系数算的午餐、晚餐等复盘核对。早餐用单独的系数，不算在内。' : '碳水系数有变化，只用有进餐的复盘核对。' }}</p>
+      <p v-for="line in kept" :key="line">{{ line }}</p>
+      <p v-if="candidate.icr !== profile.params?.icr">{{ profile.params?.icrBreakfast !== undefined ? '碳水系数有变化，只用按全天系数算的午餐、晚餐等复盘核对。早餐用单独的系数，不算在内。' : '碳水系数有变化，只用有进餐的复盘核对。' }}</p>
       <p>两套预测相同的读数不算独立核对。未完成或已清理的待办，药效期间记过的低血糖也会核对。</p>
       <p>手记可能漏掉低血糖，不能证明新系数安全。照常生活和记录，不用为观察额外打针、推迟进餐或刻意升高血糖。</p>
       <p v-if="block" class="notice" role="status">{{ block }}</p>

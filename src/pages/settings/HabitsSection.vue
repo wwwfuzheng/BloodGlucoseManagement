@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { showFailToast } from 'vant'
+import { showConfirmDialog, showFailToast } from 'vant'
+import { sameHabit } from '../../engine/basal'
 import { checkMaxBolus } from '../../engine/bounds'
 import { INSULINS } from '../../engine/insulins'
 import type { InsulinId } from '../../engine/types'
 import { useProfileStore } from '../../stores/profile'
 import type { Profile } from '../../data/schema'
+import { ENDS_OBSERVING } from '../../ui/dawnText'
 import { insLabel, msg, parse, saved } from './shared'
 
 const store = useProfileStore()
@@ -33,13 +35,23 @@ async function saveHabits() {
   const maxErr = checkMaxBolus(max)
   if (maxErr) { showFailToast(maxErr); return }
   if (w !== undefined && !(Number.isFinite(w) && w > 0)) { showFailToast('体重请填写大于 0 的数字'); return }
+  const patch = {
+    bolusInsulinId: bolusId.value,
+    basalHabit: { insulinId: basalId.value, times, unitsPerDose: units },
+    bolusHabit: { breakfast: meals[0]!, lunch: meals[1]!, dinner: meals[2]! },
+    penStep: penStep.value, maxBolus: max,
+  }
+  // 和 store 停用「早上会升」的条件一样
+  const dawn = store.params?.dawn
+  if (dawn && !sameHabit(patch.basalHabit, dawn.basal)) {
+    try {
+      await showConfirmDialog({
+        title: '保存用药与习惯',
+        message: ['「早上会升」是按原来的长效测的，要重新测，会先停用。', ...(store.profile?.candidate ? [ENDS_OBSERVING] : [])].join('\n'),
+      })
+    } catch { return }
+  }
   try {
-    const patch = {
-      bolusInsulinId: bolusId.value,
-      basalHabit: { insulinId: basalId.value, times, unitsPerDose: units },
-      bolusHabit: { breakfast: meals[0]!, lunch: meals[1]!, dinner: meals[2]! },
-      penStep: penStep.value, maxBolus: max,
-    }
     // undefined weightKg is dropped by the store's JSON round trip, i.e. cleared
     await store.updateProfile({ ...patch, weightKg: w })
     saved()

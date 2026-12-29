@@ -9,7 +9,9 @@ import { useRecordsStore } from '../../src/stores/records'
 import { BUILTIN_FOODS } from '../../src/data/foods'
 import { useTrialStore } from '../../src/stores/trial'
 import TrialPage from '../../src/pages/TrialPage.vue'
-import { freshRepo } from '../helpers'
+import type { CalibRecord } from '../../src/data/schema'
+import type { DawnRise } from '../../src/engine/types'
+import { freshRepo, saveDawnVersion } from '../helpers'
 
 const dialog = vi.hoisted(() => ({ show: vi.fn(), fail: vi.fn(), success: vi.fn(), toast: vi.fn() }))
 vi.mock('vant', async (orig) => ({
@@ -1165,4 +1167,85 @@ it('记血糖与当前试算分开，可取消、补记历史，不填回当前�
     expect.objectContaining({ value: 6.3, time: new Date(2026, 0, 3, 11).getTime(), source: 'manual' }),
   ])
   expect(await useRepository().listTrials()).toEqual([])
+})
+
+describe('启用了「早上会升」', () => {
+  const day = (d: number, h: number) => new Date(2026, 0, d, h).getTime()
+  const HABIT = { insulinId: 'glargineU300' as const, times: ['08:00'], unitsPerDose: 20 }
+  const AB: DawnRise = { basal: HABIT, points: [{ min: 485, left: 3 }, { min: 600, left: 1.8 }, { min: 720, left: 0 }] }
+  const REMIND = '最近测的和现在用的对不上，可能会打多，请先核对「早上会升」'
+  const until = (check: () => void) => vi.waitFor(check, { timeout: 5000 })
+  /** 那天 8:00 测的，升得比现在用的少 */
+  const less = (d: number): CalibRecord => ({
+    id: 'am' + d, kind: 'dawn', insulinId: 'aspart', startedAt: day(d, 8), dueAt: day(d, 12), finishedAt: day(d, 12),
+    startBg: 6, readings: [6.2, 6.6, 7.4, 7.6], basal: HABIT, status: 'done',
+  })
+  const enable = async () => {
+    await saveDawnVersion(useRepository(), AB, NOW - 20 * DAY)
+    await useProfileStore().load()
+  }
+  /** 填好血糖、剂量和碳水，等计划卡片出来 */
+  async function plan(w: Awaited<ReturnType<typeof setup>>['wrapper'], bg: string, units: number, carbs: number) {
+    await fillBg(w, bg)
+    const trial = useTrialStore()
+    trial.form = { ...trial.form, units, carbs }
+    await until(() => expect(w.find('.plan-card').exists()).toBe(true))
+    await flushPromises()
+    return w.get('.plan-card')
+  }
+
+  it('没升才会低血糖：标题、上面的提示和确认框都写明，最低仍写显示的曲线', async () => {
+    const { wrapper: w } = await setup({ now: day(5, 8), beforeMount: enable })
+    const card = await plan(w, '8', 5, 40)
+    expect(card.classes()).toContain('lv-hypo')
+    expect(card.get('.title').text()).toBe('今早没升的话可能会低血糖')
+    expect(card.get('.dawn-line').text()).toBe('已算上早上会升约 3.0（到 12:00）')
+    expect(Number(/预测最低 ([\d.]+)/.exec(card.get('.stats').text())![1])).toBeGreaterThanOrEqual(5)
+    expect(card.text()).not.toMatch(/这个方案合适|餐后可能偏高/)
+    expect(w.get('.warning.red').text()).toContain('如果今早没升，预计')
+    dialog.show.mockRejectedValueOnce(new Error('cancel'))
+    await btn(w, '确认并记录')!.trigger('click')
+    await until(() => expect(dialog.show).toHaveBeenCalledWith({ message: '今早没升的话可能会低血糖，确定记录吗？' }))
+    await flushPromises()
+    expect(await useRepository().listTrials()).toEqual([])
+  })
+
+  it('算上会升也会低血糖：标题和确认框照旧', async () => {
+    const { wrapper: w } = await setup({ now: day(5, 8), beforeMount: enable })
+    const card = await plan(w, '7', 9, 40)
+    expect(card.get('.title').text()).toBe('可能会低血糖')
+    dialog.show.mockRejectedValueOnce(new Error('cancel'))
+    await btn(w, '确认并记录')!.trigger('click')
+    await until(() => expect(dialog.show).toHaveBeenCalledWith({ message: '预测会出现低血糖，确定记录吗？' }))
+  })
+
+  it('最近测出升得少：晚上试算也提醒，用不到早上会升就不写那一行', async () => {
+    const { wrapper: w } = await setup({ now: day(5, 18), beforeMount: async () => {
+      await enable()
+      await useRepository().saveCalibTest(less(4))
+    } })
+    const card = await plan(w, '8', 3, 40)
+    expect(card.findAll('.alert-line').map(a => a.text())).toEqual([REMIND])
+    expect(card.find('.dawn-line').exists()).toBe(false)
+  })
+
+  it('测试和系数在别的页面改过：再打开或切回试算时重新读', async () => {
+    const { wrapper: w, pinia } = await setup({ now: day(5, 18), beforeMount: enable })
+    expect((await plan(w, '8', 3, 40)).text()).not.toContain(REMIND)
+    await useRepository().saveCalibTest(less(4))
+    document.dispatchEvent(new Event('visibilitychange'))
+    await until(() => expect(w.get('.plan-card').text()).toContain(REMIND))
+    w.unmount()
+
+    await useRepository().deleteCalibTests(['am4'])
+    const again = mount(TrialPage, { global: { plugins: [pinia, Vant], stubs: { BgChart: true, InsulinChart: true } } })
+    expect((await plan(again, '8', 3, 40)).text()).not.toContain(REMIND)
+    await useRepository().saveCalibTest(less(4))
+    again.unmount()
+    const third = mount(TrialPage, { global: { plugins: [pinia, Vant], stubs: { BgChart: true, InsulinChart: true } } })
+    expect((await plan(third, '8', 3, 40)).text()).toContain(REMIND)
+    // 停用以后就不提醒了
+    await useProfileStore().setParams({ icr: 12.5, isf: 2.5, icrBreakfast: undefined, dawn: undefined }, NOW)
+    await until(() => expect(third.get('.plan-card').text()).not.toContain(REMIND))
+  })
 })

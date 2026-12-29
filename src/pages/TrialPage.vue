@@ -56,7 +56,11 @@ function tickNow(): boolean {
   showToast('血糖已过时，请重新输入')
   return true
 }
-const onVisible = () => { if (document.visibilityState === 'visible') tickNow() }
+function onVisible() {
+  if (document.visibilityState !== 'visible') return
+  tickNow()
+  void trial.loadMeta() // 离开期间可能在别处测过，或点过「还没打」
+}
 
 onMounted(() => {
   timer = setInterval(tickNow, 60_000)
@@ -162,7 +166,7 @@ const summary = computed(() => {
   return summarizePlan({
     result: r, form: trial.effectiveForm, role: profile.catalog[trial.form.insulinId].role, targets: profile.targets,
     penStep: penStep.value, staples: profile.staples, maxBolus: profile.profile?.maxBolus,
-    exercise: trial.planExercise, snackApplied: trial.snackApplied,
+    exercise: trial.planExercise, snackApplied: trial.snackApplied, dawnOutdated: trial.dawnOutdated,
   })
 })
 /** 按建议的克数填进表单：运动前补糖按"现在吃快糖"算的，用同样的吸收时间、现在吃，重算的卡片才与建议一致 */
@@ -279,7 +283,9 @@ async function onConfirm() {
       if (r.status !== 'ok') return
     }
     if (r.warnings.some(w => w.code === 'PRED_HYPO')) {
-      try { await showConfirmDialog({ message: '预测会出现低血糖，确定记录吗？' }) } catch { return }
+      // 显示的曲线不低时，和计划卡片的标题说法一样
+      const headline = r.prediction.min.bg < profile.targets.hypo ? '预测会出现低血糖' : '今早没升的话可能会低血糖'
+      try { await showConfirmDialog({ message: `${headline}，确定记录吗？` }) } catch { return }
     }
     if (r.warnings.some(w => w.code === 'OVER_MAX')) {
       try {

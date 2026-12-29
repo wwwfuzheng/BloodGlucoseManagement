@@ -8,6 +8,7 @@ import type { PlanSummary } from '../../src/ui/planSummary'
 const base: PlanSummary = {
   exerciseLine: '',
   breakfastLine: '',
+  dawnLine: '',
   adjustmentHints: { carbs: '剂量不变，碳水参考约 70–80 克', units: '饭量不变，短效参考约 4–5 单位' },
   level: 'low', title: '可能偏低', stats: '预测最低 4.2（14:44）· 最高 7.8（13:05）',
   adjustments: [{ kind: 'carbs', value: 75, label: '改为吃 75 克' }, { kind: 'units', value: 5, label: '改打 5 单位' }],
@@ -38,6 +39,12 @@ describe('PlanCard', () => {
     const w = mountCard({ ...base, breakfastLine: line, adjustments: [], inRange: [], portion: '', notes: [] })
     expect(w.get('.breakfast-line').text()).toBe(line)
     expect(mountCard(base).find('.breakfast-line').exists()).toBe(false)
+  })
+  it('写明已算上早上会升', () => {
+    const line = '已算上早上会升约 2.7（到 12:00）'
+    const w = mountCard({ ...base, dawnLine: line, adjustments: [], inRange: [], portion: '', notes: [] })
+    expect(w.get('.dawn-line').text()).toBe(line)
+    expect(mountCard(base).find('.dawn-line').exists()).toBe(false)
   })
   it('emits apply with the adjustment', async () => {
     const w = mountCard(base)

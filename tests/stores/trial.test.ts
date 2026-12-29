@@ -8,8 +8,10 @@ import { BUILTIN_FOODS, byGrams } from '../../src/data/foods'
 import { bolusIob } from '../../src/engine/insulinCurve'
 import { INSULINS } from '../../src/engine/insulins'
 import { formatHHmm } from '../../src/engine/time'
-import { freshRepo, DAWN } from '../helpers'
+import { freshRepo, saveDawnVersion, DAWN } from '../helpers'
 import { scaleDawn } from '../../src/engine/dawn'
+import type { CalibRecord } from '../../src/data/schema'
+import type { BasalHabit, DawnRise } from '../../src/engine/types'
 
 // 2026-01-05 12:00 local (lunch slot -> habit lunch dose 6)
 const NOW = new Date(2026, 0, 5, 12, 0).getTime()
@@ -319,6 +321,64 @@ describe('trial store', () => {
     expect(await repo.listTrials()).toEqual([])
     expect(await repo.listDoses(0, NOW)).toEqual([])
     expect(await trial.confirm(at)).toBeDefined()
+  })
+
+  describe('「早上会升」和最近测的对不上时提醒', () => {
+    const HABIT: BasalHabit = { insulinId: 'glargineU300', times: ['08:00'], unitsPerDose: 20 }
+    const IN_USE: DawnRise = { basal: HABIT, points: DAWN.points }
+    const day = (d: number, h: number) => new Date(2026, 0, d, h).getTime()
+    const morning = (d: number, [startBg, ...readings]: number[], over: Partial<CalibRecord> = {}): CalibRecord => ({
+      id: 'am' + d, kind: 'dawn', insulinId: 'aspart', startedAt: day(d, 8), dueAt: day(d, 12), finishedAt: day(d, 12),
+      startBg: startBg!, readings, basal: HABIT, status: 'done', ...over,
+    })
+    const afternoon = (maxBg: number): CalibRecord => ({
+      id: 'pm', kind: 'basal', insulinId: 'aspart', startedAt: day(4, 13), dueAt: day(4, 17), finishedAt: day(4, 17),
+      startBg: 8, minBg: 7.8, maxBg, basal: HABIT, status: 'done',
+    })
+    const SAME = [6.1, 6.7, 7.1, 9.4, 9.8], LESS = [6, 6.4, 6.9, 7.6, 8], STEADY = [6, 6.5, 6.2, 5.5, 6.9]
+    async function outdated(tests: CalibRecord[]) {
+      const repo = useRepository(), profile = useProfileStore()
+      await saveDawnVersion(repo, IN_USE, NOW - 20 * 24 * HOUR)
+      await profile.load()
+      for (const t of tests) await repo.saveCalibTest(t)
+      await trial.loadMeta()
+      return trial.dawnOutdated
+    }
+
+    it.each<[string, CalibRecord[], boolean]>([
+      ['还没有测试', [], false],
+      ['测出来一样', [morning(3, SAME)], false],
+      ['测出来升得少', [morning(3, SAME), morning(4, LESS)], true],
+      ['有一次早上没升', [morning(4, STEADY)], true],
+      ['早上测的时候偏低停过', [morning(4, [6], { status: 'void', voidReason: 'low', readings: undefined })], true],
+      ['下午在变', [morning(3, SAME), afternoon(9.5)], true],
+      ['下午稳', [morning(3, SAME), afternoon(8.4)], false],
+      ['升得少，但当时长效不一样', [morning(4, LESS, { basal: { ...HABIT, unitsPerDose: 18 } })], false],
+    ])('%s', async (_, tests, expected) => { expect(await outdated(tests)).toBe(expected) })
+
+    it('没启用时不提醒', async () => {
+      await useRepository().saveCalibTest(morning(4, LESS))
+      await trial.loadMeta()
+      expect(trial.dawnOutdated).toBe(false)
+    })
+    it('读不到测试时不提醒，也不影响「还没打」；再读到就提醒', async () => {
+      const repo = useRepository()
+      await repo.saveMeta({ key: 'meta', schemaVersion: 1, basalReminderDismissedOn: '2026-01-05' })
+      vi.spyOn(repo, 'listCalibTests').mockRejectedValueOnce(new Error('read failed'))
+      expect(await outdated([morning(4, LESS)])).toBe(false)
+      expect(trial.basalDismissedOn).toBe('2026-01-05')
+      vi.spyOn(repo, 'getMeta').mockRejectedValueOnce(new Error('read failed'))
+      await trial.loadMeta()
+      expect(trial.dawnOutdated).toBe(true)
+      expect(trial.basalDismissedOn).toBeUndefined()
+    })
+    it('测试过了 14 天就不算了', async () => {
+      expect(await outdated([morning(4, LESS)])).toBe(true)
+      trial.tick(day(18, 7))
+      expect(trial.dawnOutdated).toBe(true)
+      trial.tick(day(18, 9))
+      expect(trial.dawnOutdated).toBe(false)
+    })
   })
 
   describe('FR-I4 prefill after a recent bolus', () => {

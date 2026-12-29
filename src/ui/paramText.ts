@@ -1,8 +1,10 @@
 import type { Params } from '../engine/types'
+import { dawnSpan } from './dawnText'
 
 export function paramSummary(p: Params): string {
   const breakfast = p.icrBreakfast === undefined ? '' : ` · 早餐 ${p.icrBreakfast}`
-  return `碳水系数 ${p.icr}${breakfast} · 敏感系数 ${p.isf}`
+  const dawn = p.dawn ? ` · 早上会升 ${dawnSpan(p.dawn)}` : ''
+  return `碳水系数 ${p.icr}${breakfast}${dawn} · 敏感系数 ${p.isf}`
 }
 
 /** 早餐系数的变化；两边一样时为空。没设的一边按它自己的全天系数写 */
@@ -19,6 +21,10 @@ export function breakfastDose(from: Params, to: Params): string {
   return `同样吃 45 克碳水，早餐短效从约 ${units(from)} 单位变成约 ${units(to)} 单位。`
 }
 
-export function breakfastKept(p: Params): string {
-  return p.icrBreakfast === undefined ? '' : `早餐碳水系数不变，仍是 ${p.icrBreakfast}`
+/** 改全天系数或敏感系数时，不变的那一项；都没有时为空 */
+export function keptText(p: Params): string[] {
+  return [
+    ...(p.icrBreakfast === undefined ? [] : [`早餐碳水系数不变，仍是 ${p.icrBreakfast}`]),
+    ...(p.dawn ? [`早上会升不变，仍是 ${dawnSpan(p.dawn)}`] : []),
+  ]
 }

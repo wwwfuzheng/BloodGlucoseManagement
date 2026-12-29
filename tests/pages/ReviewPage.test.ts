@@ -11,7 +11,7 @@ import { useProfileStore } from '../../src/stores/profile'
 import { useRecordsStore } from '../../src/stores/records'
 import App from '../../src/App.vue'
 import ReviewPage from '../../src/pages/ReviewPage.vue'
-import { freshRepo, saveReviewedMeal } from '../helpers'
+import { DAWN, freshRepo, saveDawnVersion, saveReviewedMeal } from '../helpers'
 
 const dialog = vi.hoisted(() => ({ show: vi.fn(), fail: vi.fn(), success: vi.fn() }))
 vi.mock('vant', async (orig) => ({
@@ -247,6 +247,16 @@ describe('ReviewPage', () => {
     expect(w.find('a[href="#/calibrate"]').exists()).toBe(true)
     await click(w, '每日复盘')
     expect(w.find('.stats').exists()).toBe(true)
+  })
+
+  it('启用了早上会升时，现在用的系数里写它的意思，没有早餐系数', async () => {
+    const { w, profile } = await setup([filled('t', 7.2)])
+    await saveDawnVersion(useRepository(), DAWN, NOW)
+    await profile.load()
+    await w.findAll('button').find(b => b.text().includes('我的系数'))!.trigger('click')
+    await vi.waitFor(() => expect(w.find('.param-meaning').exists()).toBe(true), { timeout: 5000 })
+    expect(w.findAll('.param-meaning h3').map(h => h.text())).toEqual(['碳水系数', '早上会升', '敏感系数'])
+    expect(w.get('.param-meaning').text()).toContain('8:00–12:00 不吃不打也会升约 3.7，预测会自动算上。')
   })
 
   it('我的系数先写现在的系数和意思，统计在后；有低血糖时提醒排在最前', async () => {

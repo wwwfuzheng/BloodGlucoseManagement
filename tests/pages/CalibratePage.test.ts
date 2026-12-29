@@ -17,7 +17,7 @@ import Banners from '../../src/components/Banners.vue'
 import SettingsPage from '../../src/pages/SettingsPage.vue'
 import { useRecordsStore } from '../../src/stores/records'
 import type { DawnRise } from '../../src/engine/types'
-import { freshRepo } from '../helpers'
+import { freshRepo, saveDawnVersion } from '../helpers'
 
 const ui = vi.hoisted(() => ({ confirm: vi.fn(), fail: vi.fn(), success: vi.fn(), dialog: vi.fn(), toast: vi.fn() }))
 vi.mock('vant', async (orig) => ({
@@ -33,6 +33,11 @@ const done = (over: Partial<CalibRecord>): CalibRecord => ({
 })
 const corr = (h: number, endBg = 9): CalibRecord =>
   done({ kind: 'correction', startedAt: NOW - h * HOUR, startBg: 13, units: 2, endBg, minBg: undefined, maxBg: undefined })
+/** 1 月几号 17:00–22:00 测的，躲开早上会升的时段 */
+const eveningCorr = (day: number): CalibRecord => {
+  const at = (h: number) => new Date(2026, 0, day, h).getTime()
+  return done({ kind: 'correction', startedAt: at(17), dueAt: at(22), finishedAt: at(22), startBg: 13, endBg: 9, units: 2, minBg: undefined, maxBg: undefined })
+}
 const running = (over: Partial<CalibRecord> = {}): CalibRecord => done({
   id: 'run', kind: 'meal', startedAt: NOW - HOUR, dueAt: NOW + 4 * HOUR, startBg: 9, units: 3, carbs: 45,
   status: 'running', finishedAt: undefined, minBg: undefined, maxBg: undefined, ...over,
@@ -362,10 +367,8 @@ describe('第 2 步：看早上会升多少', () => {
   const AB: DawnRise = { basal: HABIT, points: [[485, 3], [540, 2.7], [545, 2.6], [600, 1.8], [605, 1.7], [660, 0.3], [665, 0.1], [720, 0]]
     .map(([min, left]) => ({ min: min!, left: left! })) }
   async function useDawn() {
-    const repo = useRepository(), profile = useProfileStore()
-    const v = await repo.addParamVersion({ createdAt: NOW - 10 * DAY, icr: 12.5, isf: 2.5, dawn: AB, source: 'calibrated' })
-    await repo.saveProfile({ ...(await repo.getProfile())!, currentParamVersionId: v.id })
-    await profile.load()
+    await saveDawnVersion(useRepository(), AB, NOW - 10 * DAY)
+    await useProfileStore().load()
   }
   const step = (w: W, kind = 'dawn') => w.get('.step-' + kind)
   const status = (w: W, kind = 'dawn') => step(w, kind).get('.status').text()
@@ -575,10 +578,7 @@ describe('第 2 步：看早上会升多少', () => {
       expect(w.get('.step-dawn .start-btn').text()).toBe('再测一次')
     })
     it('有早餐系数、有候选：写明会怎样', async () => {
-      // 早上测的不算进系数，所以放在下午
-      const correction = (day: number) => done({ id: 'c' + day, kind: 'correction', startedAt: clock(day, 17), dueAt: clock(day, 22), finishedAt: clock(day, 22),
-        startBg: 13, endBg: 9, units: 2, minBg: undefined, maxBg: undefined })
-      const { w, profile } = await setup([pm(2), correction(2), correction(3), A, B],
+      const { w, profile } = await setup([pm(2), eveningCorr(2), eveningCorr(3), A, B],
         () => useProfileStore().setParams({ icr: 12.5, isf: 2.5, icrBreakfast: 9, dawn: undefined }, NOW - 20 * DAY))
       await click(w, '.result .save')
       await until(() => expect(profile.profile!.candidate).toBeDefined())
@@ -671,6 +671,15 @@ describe('第 2 步：看早上会升多少', () => {
       expect(profile.params!.dawn).toBeUndefined()
       await until(() => expect(status(w)).toBe('不是每天都升'))
     })
+    it('启用以后观察候选：确认框写明早上会升不变', async () => {
+      const { w, profile } = await setup([pm(2), eveningCorr(2), eveningCorr(3)], useDawn)
+      await w.get('.result .save').trigger('click')
+      await until(() => expect(profile.profile!.candidate).toBeDefined())
+      expect(lastConfirm()).toMatchObject({ title: '开始观察候选系数', message: [
+        '碳水系数 12.5 → 12.5', '敏感系数 2.5 → 2', '早上会升不变，仍是 8:05–12:00 约 3.0', '只用之后的日常试算做对照。当前系数和用药建议不变。',
+      ] })
+      expect(profile.params!.dawn).toEqual(AB)
+    })
     it('启用以后测试都过了 14 天：写已启用，不写还没测', async () => {
       const { w } = await setup([], useDawn)
       expect([status(w), ...lines(w)]).toEqual(['✓ 已启用', '现在用的：8:05–12:00 约 3.0'])
@@ -760,8 +769,9 @@ describe('entry points', () => {
 
 describe('候选系数核对', () => {
   async function observe(samples: number, result: 'candidate' | 'active' | 'low' = 'candidate', icrBreakfast?: number,
-    opts: { extraTests?: CalibRecord[]; hour?: number; carbs?: number } = {}) {
+    opts: { extraTests?: CalibRecord[]; hour?: number; carbs?: number; dawn?: DawnRise } = {}) {
     const { repo, profile, router, pinia } = await setup([done({}), corr(60), corr(30), ...opts.extraTests ?? []])
+    if (opts.dawn) { await saveDawnVersion(repo, opts.dawn, NOW - 10 * DAY); await profile.load() }
     if (icrBreakfast !== undefined) await profile.setParams({ icr: 12.5, isf: 2.5, icrBreakfast }, NOW - 10 * DAY)
     await useCalibrateStore().observe(NOW)
     const trial = useTrialStore()
@@ -827,6 +837,39 @@ describe('候选系数核对', () => {
       '碳水系数 12.5 → 12.5', '敏感系数 2.5 → 2', '早餐碳水系数不变，仍是 9', '将新建版本，之后的试算立即按新系数算。历史试算不变。',
     ])
     expect(profile.params).toMatchObject({ isf: 2, icrBreakfast: 9, source: 'calibrated', candidateId: id })
+  })
+
+  describe('启用了早上会升', () => {
+    const dawn: DawnRise = {
+      basal: { insulinId: 'glargineU300', times: ['08:00'], unitsPerDose: 20 },
+      points: [{ min: 485, left: 3 }, { min: 600, left: 1.8 }, { min: 720, left: 0 }],
+    }
+    const KEPT = '早上会升不变，仍是 8:05–12:00 约 3.0'
+    const until = (check: () => void) => vi.waitFor(check, { timeout: 5000 })
+
+    it('面板和确认框都写明不变，启用后还在', async () => {
+      const { w, profile, id } = await observe(3, 'candidate', undefined, { extraTests: [eveningCorr(2), eveningCorr(3)], dawn })
+      await until(() => expect(w.find('.van-checkbox').exists()).toBe(true))
+      expect(w.findAll('p').map(p => p.text())).toContain(KEPT)
+      expect(w.text()).not.toContain('早餐')
+      await w.get('.van-checkbox').trigger('click')
+      await w.get('.adopt').trigger('click')
+      await until(() => expect(profile.params!.candidateId).toBe(id))
+      expect(ui.confirm.mock.lastCall![0].message.split('\n')).toEqual([
+        '碳水系数 12.5 → 12.5', '敏感系数 2.5 → 2', KEPT, '将新建版本，之后的试算立即按新系数算。历史试算不变。',
+      ])
+      expect(profile.params).toMatchObject({ isf: 2, dawn })
+    })
+
+    it('全天碳水系数有变化时，早餐也按它算，不说早餐不算在内', async () => {
+      const mealTest = (h: number) => done({ kind: 'meal', startedAt: NOW - h * HOUR, dueAt: NOW - (h - 5) * HOUR,
+        finishedAt: NOW - (h - 5) * HOUR, startBg: 8, endBg: 8, units: 4, carbs: 40, minBg: undefined, maxBg: undefined })
+      const { w, profile } = await observe(3, 'candidate', undefined, { extraTests: [mealTest(96), mealTest(84)], carbs: 40, dawn })
+      expect(profile.profile!.candidate!.icr).toBe(10)
+      await until(() => expect(w.text()).toContain('碳水系数有变化，只用有进餐的复盘核对。'))
+      expect(w.text()).toContain(KEPT)
+      expect(w.text()).not.toContain('早餐')
+    })
   })
 
   it('候选改了全天碳水系数时，只有早餐复盘算资料不足', async () => {

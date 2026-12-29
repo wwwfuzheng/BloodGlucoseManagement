@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import type { DawnRise } from '../engine/types'
 import { paramMeaning } from '../ui/paramMeaning'
 
-const props = defineProps<{ icr: number; isf: number; icrBreakfast?: number }>()
+const props = defineProps<{ icr: number; isf: number; icrBreakfast?: number; dawn?: DawnRise }>()
 const items = computed(() => paramMeaning(props))
 </script>
 
