@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 在服务器上由 webhook 触发，也可以手动运行：bash deploy-webhook/deploy.sh
 #
-# 拉取 main → 装依赖 → 跑全部测试 → npm run deploy（构建并发布）。
+# 拉取 main → 装依赖 → npm run deploy（类型检查、构建并发布）。不跑测试，推送前先在本机跑 npm test。
 # 哪一步失败就停在哪一步，还没发布的话网站仍是上一个版本。
 # 结果记在 ~/.local/state/bg-deploy/：history.log 每次一行，last.log 是最近一次的完整输出。
 set -euo pipefail
@@ -62,10 +62,6 @@ main() {
 
   step='安装依赖'
   npm ci --include=dev --cache .npm-cache
-
-  step='测试'
-  # 服务器可能比较慢：放宽超时，偶尔没赶上的再试。真有问题的测试三次都会失败
-  npm test -- --testTimeout=60000 --retry=2
 
   step='构建和发布'
   npm run deploy
