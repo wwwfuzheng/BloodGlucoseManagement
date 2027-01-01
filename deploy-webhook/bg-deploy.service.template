@@ -1,0 +1,14 @@
+[Unit]
+Description=bg-deploy: GitHub webhook for the blood glucose app
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=__USER__
+Environment=PATH=__PATH__
+ExecStart=__NODE__ __REPO__/deploy-webhook/server.mjs
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
