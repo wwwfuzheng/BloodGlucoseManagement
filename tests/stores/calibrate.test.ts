@@ -107,9 +107,27 @@ describe('calibrate store', () => {
     expect(calib.result(NOW + 5 * HOUR)!.isf.count).toBe(1)
   })
 
+  it('没做第 1 步也能直接测第 3、4 步，测完能观察候选', async () => {
+    const { calib, profile, repo } = await setup()
+    await calib.start(meal, NOW)
+    await calib.finish({ endBg: 10.6 }, NOW + 5 * HOUR)
+    for (const day of [1, 2]) {
+      const at = NOW + day * DAY
+      await calib.start({ kind: 'correction', bg: 13, trend: 'flat', bgAt: at, units: 2 }, at)
+      await calib.finish({ endBg: 9 }, at + 5 * HOUR)
+    }
+    const now = NOW + 2 * DAY + 6 * HOUR
+    expect(calib.result(now)).toMatchObject({ basal: 'none', proposal: { icr: 12.5, isf: 2 } })
+    await calib.observe(now)
+    expect(profile.profile?.candidate).toMatchObject({ icr: 12.5, isf: 2 })
+    expect((await repo.listCalibTests()).map(t => t.kind)).toEqual(['meal', 'correction', 'correction'])
+  })
+
   it('refuses to start: blocked, running, bad glucose, stale glucose, dose not offered, carbs out of range', async () => {
     const a = await setup()
+    await a.repo.saveCalibTest(done({ startedAt: NOW - DAY, dueAt: NOW - DAY + 4 * HOUR, finishedAt: NOW - DAY + 4 * HOUR, maxBg: 10 })) // 第 1 步没通过
     await expect(a.calib.start(meal, NOW)).rejects.toThrow('现在还不能开始')
+    expect(await a.repo.listDoses(0, NOW + DAY)).toEqual([])
     const { calib, repo } = await withBasalPass()
     await expect(calib.start({ ...meal, bg: 5 }, NOW)).rejects.toThrow('现在的血糖不适合开始')
     await expect(calib.start({ ...meal, trend: 'down' }, NOW)).rejects.toThrow('现在的血糖不适合开始')

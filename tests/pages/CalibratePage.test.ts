@@ -90,7 +90,7 @@ describe('CalibratePage', () => {
     await router.push('/calibrate')
     expect(w.get('.back').text()).toBe('返回设置')
   })
-  it('first visit: four steps, only the two fasting ones can start', async () => {
+  it('first visit: four steps, each can start on its own', async () => {
     const { w } = await setup()
     expect(w.findAll('.step h2').map(h => h.text())).toEqual(['看长效稳不稳', '看早上会升多少', '测碳水系数', '测敏感系数'])
     expect(w.find('.intro').text()).toContain('一共四步')
@@ -98,13 +98,12 @@ describe('CalibratePage', () => {
     expect(w.find('.step-dawn .start-btn').text()).toBe('开始测')
     expect(w.find('.step-dawn .status').text()).toBe('还没测，要 2 个早上')
     expect(w.find('.step-dawn .how summary').text()).toBe('怎么测（每次 4 小时，测 2 个早上）')
-    expect(w.find('.step-dawn').text()).not.toContain('先做完第 1 步')
     expect(w.find('.dawn-result').exists()).toBe(false)
-    expect(w.find('.step-meal .start-btn').exists()).toBe(false)
-    expect(w.find('.step-correction .start-btn').exists()).toBe(false)
-    expect(w.find('.step-meal').text()).toContain('先做完第 1 步')
+    expect(w.find('.step-meal .start-btn').text()).toBe('开始测')
+    expect(w.find('.step-correction .start-btn').text()).toBe('开始测')
+    expect(w.find('.intro').text()).toContain('哪一步都可以单独测')
+    expect(w.text()).not.toContain('没通过')
     expect(w.text()).toContain('开始前先和医生确认')
-    // 还没轮到的步骤也能先看怎么测
     expect(w.find('.step-meal .how summary').text()).toBe('怎么测（每次 5 小时，测 2 次）')
     expect(w.find('.step-meal .how').text()).toContain('12:00 开始，17:00 回来')
     expect(w.find('.step-basal .how summary').text()).toBe('怎么测（4 小时，测 1 次）')
@@ -553,7 +552,7 @@ describe('第 2 步：看早上会升多少', () => {
     })
     it('测试进行中、候选在观察时没有补记，也不能再测', async () => {
       expect((await setup([done({}), running()])).w.find('.backfill').exists()).toBe(false)
-      const { w } = await setup([pm(2), corr(60), corr(30)])
+      const { w } = await setup([pm(2), eveningCorr(3), eveningCorr(4)])
       expect(w.find('.backfill').exists()).toBe(true)
       await click(w, '.result .save')
       await until(() => expect(w.text()).toContain('候选系数观察中'))
@@ -754,24 +753,53 @@ describe('第 2 步：看早上会升多少', () => {
       expect(noon.w.find('.start-form .num').exists()).toBe(true)
       const morning = await setup(tests, undefined, clock(5, 9))
       await click(morning.w, '.step-meal .start-btn')
-      expect(morning.w.get('.start-form').text()).toContain('早上血糖自己会升，这时测不准，12:05 以后再测')
+      expect(morning.w.get('.start-form').text()).toContain('早上血糖自己可能会升，这时测不准，12:05 以后再测')
     })
     it('在早上会升的时段测过的，写明没有算进系数', async () => {
       const morning = (day: number) => done({ kind: 'meal', startedAt: clock(day, 9), dueAt: clock(day, 14), finishedAt: clock(day, 14),
         units: 4, carbs: 45, endBg: 8, minBg: undefined, maxBg: undefined })
       const { w } = await setup([pm(2), A, B, { ...morning(1), id: 'x1' }, { ...morning(2), id: 'x2' }])
-      expect(step(w, 'meal').text()).toContain('有 2 次是在早上会升的时段测的，没有算进系数')
+      expect(step(w, 'meal').text()).toContain('有 2 次是在早上血糖可能会升的时段测的，没有算进系数')
       expect(step(w, 'correction').text()).not.toContain('没有算进系数')
     })
     it('以前上午测的第 1 步没通过：下午再测一次，不当成长效有问题；之前的结果还看得到', async () => {
-      const { w } = await setup([done({ startedAt: clock(3, 8), dueAt: clock(3, 12), finishedAt: clock(3, 12), maxBg: 10 }), corr(60), corr(30)])
+      const { w } = await setup([done({ startedAt: clock(3, 8), dueAt: clock(3, 12), finishedAt: clock(3, 12), maxBg: 10 }), eveningCorr(3), eveningCorr(4)])
       expect(status(w, 'basal')).toBe('下午再测一次')
       expect(step(w, 'basal').text()).toContain('这次是上午测的，下午再测一次才看得出是不是长效的问题。')
       expect(step(w, 'basal').text()).not.toContain('请带着这个结果找医生')
       expect(w.get('.step-basal .start-btn').text()).toBe('再测一次')
       expect(w.get('.result').text()).toContain('敏感系数约 1.8–2.2（现在 2.5）')
-      expect(w.find('.result .save').exists()).toBe(false)
-      expect(w.find('.step-meal .start-btn').exists()).toBe(false)
+      expect(w.find('.result .save').exists()).toBe(true)
+      expect(w.find('.step-meal .start-btn').exists()).toBe(true)
+    })
+    it('没做第 1、2 步，也能直接测第 3、4 步：上午写明几点以后，11:00 起可以', async () => {
+      for (const kind of ['meal', 'correction'] as const) {
+        const morning = await setup([], undefined, clock(5, 9))
+        await click(morning.w, `.step-${kind} .start-btn`)
+        expect(morning.w.get('.start-form').text()).toContain('早上血糖自己可能会升，这时测不准，11:00 以后再测')
+        const noon = await setup([], undefined, clock(5, 11))
+        await click(noon.w, `.step-${kind} .start-btn`)
+        expect(noon.w.find('.start-form .num').exists()).toBe(true)
+        expect(noon.w.get('.start-form .checks').text()).toContain('今天和之前 5 天，长效的种类、时间和剂量都和现在设置里的一样')
+      }
+    })
+    it('直接测完也能观察候选，并提醒长效没确认过；第 1 步通过了就不写', async () => {
+      const unchecked = '没有用第 1 步确认过长效稳不稳。长效要是打少了，测出来的系数会偏小，照着改就会多打。'
+      const { w, profile } = await setup([eveningCorr(3), eveningCorr(4)])
+      expect(w.get('.result').text()).toContain(unchecked)
+      await click(w, '.result .save')
+      expect(profile.profile?.candidate).toMatchObject({ icr: 12.5, isf: 2 })
+      const passed = await setup([pm(2), eveningCorr(3), eveningCorr(4)])
+      expect(passed.w.find('.result .save').exists()).toBe(true)
+      expect(passed.w.get('.result').text()).not.toContain(unchecked)
+    })
+    it('第 1 步下午没通过：第 3、4 步不能开始，写明怎么办，也不给结果', async () => {
+      const { w } = await setup([{ ...pm(2), maxBg: 10 }, eveningCorr(3), eveningCorr(4)])
+      for (const kind of ['meal', 'correction'] as const) {
+        expect(w.find(`.step-${kind} .start-btn`).exists()).toBe(false)
+        expect(step(w, kind).text()).toContain('第 1 步「看长效稳不稳」没通过，这时测不准。下午再测一次第 1 步，通过了再来')
+      }
+      expect(w.find('.result').exists()).toBe(false)
     })
     it('第 1 步因为早上稳而通过：说明原因，下午还能测；下午通过后就不用了', async () => {
       const steady = [fasting(clock(3, 8), STEADY)]

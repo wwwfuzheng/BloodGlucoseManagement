@@ -57,7 +57,7 @@ watch(options, o => { if (units.value !== undefined && !o?.includes(units.value)
 
 const checks = computed(() => [
   { key: 'doctor', text: '医生知道并同意做这个测试' },
-  { key: 'basal', text: forRatio(props.kind) ? '长效按平时的时间和剂量打了' : steadyText('今天') },
+  { key: 'basal', text: steadyText('今天') },
   { key: 'well', text: '今天没生病，也不打算运动' },
   { key: 'watch', text: '身边有快糖，会每小时看一次血糖' },
   ...(props.kind === 'correction' && bg.value !== undefined && bg.value > CALIB.ketoneBg

@@ -14,7 +14,7 @@ import { useProfileStore } from '../stores/profile'
 import { useRecordsStore } from '../stores/records'
 import {
   basalNotes, blockText, guide, KIND_NAME, KIND_PURPOSE, limitedText, LOW_STOP_TEXT, lowJustNow, OBSERVE_TEXT, paramLine,
-  SCATTERED_TEXT, skippedBreakfastText, skippedDawnText, stepStatus, testLine,
+  SCATTERED_TEXT, skippedBreakfastText, skippedDawnText, stepStatus, testLine, UNCHECKED_BASAL_TEXT,
 } from '../ui/calibrate'
 import { confirmNearEstimate } from './confirmParams'
 import PageHeader from '../components/ui/PageHeader.vue'
@@ -75,7 +75,7 @@ const steps = computed(() => {
   const wantAfternoon = afternoonBasal(calib.tests, now.value, p.basalHabit) !== 'pass'
   const again: Record<CalibKind, boolean> = { basal: wantAfternoon, dawn: true, meal: false, correction: false }
   return KINDS.map((kind, i) => {
-    const locked = forRatio(kind) && r.basal !== 'pass'
+    const locked = forRatio(kind) && r.basal === 'fail'
     const status = kind === 'dawn' ? dawnWord : stepStatus(kind, r)
     return {
       kind, no: i + 1, status, locked, tests: mine.filter(t => t.kind === kind && t.status !== 'running'),
@@ -150,7 +150,7 @@ async function restart() {
         <router-link to="/review?tab=params">查看对照或放弃候选</router-link>
       </section>
       <div v-else-if="!calib.running" class="intro">
-        <p>一共四步，一次只做一项，测完不会自动改系数。先做第 1 步，通过后第 3、4 步先做哪个都行。第 2 步早上测，不用等第 1 步，早上血糖会自己升的人要做。</p>
+        <p>一共四步，一次只做一项，测完不会自动改系数。哪一步都可以单独测，长效一直打得稳，可以直接测第 3、4 步。拿不准长效稳不稳，先做第 1 步。早上血糖会自己升的人要做第 2 步。</p>
         <p><strong>开始前先和医生确认适不适合你。</strong>测试要空着肚子等几小时，或者单独打一针，没商量好就不要做，也不要为了测试故意升高血糖。平时照常试算和复盘就够了。</p>
       </div>
 
@@ -166,7 +166,7 @@ async function restart() {
         <p v-if="s.skippedDawn > 0" class="note">{{ skippedDawnText(s.skippedDawn) }}</p>
         <p v-for="n in s.notes" :key="n" :class="s.status.done ? 'purpose' : 'note'">{{ n }}</p>
         <DawnResult v-if="s.kind === 'dawn' && dawn" :state="dawn" @reload="reload" />
-        <p v-if="s.locked" class="note">{{ blockText({ code: 'needBasal' }, now) }}</p>
+        <p v-if="s.locked" class="note">{{ blockText({ code: 'basalFailed' }, now) }}</p>
         <template v-if="open === s.kind && !calib.running">
           <CalibGuide :guide="s.guide" />
           <CalibStartForm :kind="s.kind" :now="now" @close="open = undefined" />
@@ -190,6 +190,7 @@ async function restart() {
         <p v-if="result.skippedBreakfast > 0" class="note">{{ skippedBreakfastText(result.skippedBreakfast) }}</p>
         <p v-if="scattered" class="note">{{ SCATTERED_TEXT }}</p>
         <template v-if="result.proposal">
+          <p v-if="result.basal !== 'pass'" class="note">{{ UNCHECKED_BASAL_TEXT }}</p>
           <p v-if="limitedText(result.proposal)" class="note">{{ limitedText(result.proposal) }}</p>
           <p v-if="result.proposal.changed && !calib.running && !profile.profile?.candidate">{{ OBSERVE_TEXT }}</p>
           <van-button v-if="result.proposal.changed && !calib.running && !profile.profile?.candidate" class="save" block type="primary" :loading="calib.busy" @click="observe">

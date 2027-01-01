@@ -104,14 +104,17 @@ describe('startBlocks', () => {
   it('basal out of step blocks every step', () => {
     expect(startBlocks({ ...base, basalOff: true })).toEqual([{ code: 'basalOff' }])
   })
-  it('meal and correction need a passed basal check from the last 14 days', () => {
+  it('第 3、4 步可以直接测；第 1 步近 14 天测过、没通过的才不行', () => {
     for (const kind of ['meal', 'correction'] as const) {
-      expect(startBlocks({ ...base, kind })).toEqual([{ code: 'needBasal' }])
-      expect(startBlocks({ ...base, kind, tests: [basalTest()] })).toEqual([])
-      expect(startBlocks({ ...base, kind, tests: [basalTest({ maxBg: 9.5 })] })).toEqual([{ code: 'needBasal' }])
-      expect(startBlocks({ ...base, kind, tests: [basalTest({ startedAt: NOW - 15 * DAY, finishedAt: NOW - 15 * DAY })] })).toEqual([{ code: 'needBasal' }])
-      // the newest check decides
-      expect(startBlocks({ ...base, kind, tests: [basalTest(), basalTest({ startedAt: NOW - 3 * HOUR, minBg: 6 })] })).toEqual([{ code: 'needBasal' }])
+      expect(startBlocks({ ...base, kind })).toEqual([])
+      expect(startBlocks({ ...base, kind, tests: [step1(clock(4, 13))] })).toEqual([])
+      expect(startBlocks({ ...base, kind, tests: [step1(clock(4, 13), false)] })).toEqual([{ code: 'basalFailed' }])
+      expect(startBlocks({ ...base, kind, tests: [step1(NOW - 15 * DAY, false)] })).toEqual([])
+      // 以前上午测的升了，看不出是不是长效的问题，不挡
+      expect(startBlocks({ ...base, kind, tests: [basalTest({ maxBg: 9.5 })] })).toEqual([])
+      // 看最近一次
+      expect(startBlocks({ ...base, kind, tests: [step1(clock(3, 13)), step1(clock(4, 13), false)] })).toEqual([{ code: 'basalFailed' }])
+      expect(startBlocks({ ...base, kind, tests: [step1(clock(3, 13), false), step1(clock(4, 13))] })).toEqual([])
     }
   })
   it('设了早餐系数后，定量餐不能在早餐时间测', () => {
@@ -300,12 +303,24 @@ describe('startBlocks', () => {
       }
       expect(codes(clock(5, 12), { tests: [passed, fasting(clock(3, 8, 5), RISE)] })).toEqual(both(clock(5, 12, 5)))
     })
-    it('没测出会升时，早上照旧能开始', () => {
-      expect(codes(clock(5, 9), {})).toEqual([[], []])
+    it('测过早上、没有升的，早上能开始', () => {
       for (const values of [STEADY, UNCLEAR]) {
         expect(codes(clock(5, 9), { tests: [passed, fasting(clock(3, 8), values)] })).toEqual([[], []])
       }
-      expect(codes(clock(5, 9), { tests: [passed, fasting(NOW - 15 * DAY, RISE)] })).toEqual([[], []])
+      expect(codes(clock(5, 9), { tests: [step1(clock(3, 8))] })).toEqual([[], []]) // 以前上午测的第 1 步通过了，也说明没升
+    })
+    it('没测过早上会不会升：上午都不行，11:00 起可以', () => {
+      const unknown: CalibTest[][] = [
+        [], [passed], [passed, fasting(NOW - 15 * DAY, RISE)], [passed, fasting(NOW - 15 * DAY, STEADY)],
+        [step1(clock(3, 8), false)], // 以前上午测的升了
+        [fasting(clock(3, 8), STEADY, { status: 'void', voidReason: 'interfered' })],
+        [fasting(clock(3, 8), STEADY, { status: 'running' })],
+      ]
+      for (const tests of unknown) {
+        expect(codes(clock(5, 5), { tests })).toEqual(both(clock(5, 11)))
+        expect(codes(clock(5, 10, 59), { tests })).toEqual(both(clock(5, 11)))
+        expect(codes(clock(5, 11), { tests })).toEqual([[], []])
+      }
     })
     it('早餐系数还没清掉时，两个原因都写', () => {
       expect(startBlocks({ ...base, kind: 'meal', now: clock(5, 9), tests: [passed, fasting(clock(3, 8), RISE)], breakfastSet: true }))
@@ -361,14 +376,14 @@ describe('第 1 步过没过', () => {
   ])('%s', (_, tests, want) => {
     expect(status(tests)).toBe(want)
     expect(status([...tests].reverse())).toBe(want)
-    // 只有通过才放开第 3、4 步，才给建议
+    // 没通过才挡住第 3、4 步，也不给建议；没测过的不挡
     const now = clock(5, 14), rest = [corrTest(9, { startedAt: clock(4, 13), dueAt: clock(4, 18) }), corrTest(9, { startedAt: clock(3, 14), dueAt: clock(3, 19) })]
     const blocks = startBlocks({
       kind: 'correction', now, insulinId: 'aspart', catalog: INSULINS, doses: [], meals: [], exercises: [], bg: [], tests, hypo: 3.9, basalOff: false,
     })
-    expect(blocks.some(b => b.code === 'needBasal')).toBe(want !== 'pass')
+    expect(blocks.some(b => b.code === 'basalFailed')).toBe(want === 'fail')
     expect(calibrate({ tests: [...tests, ...rest], now: NOON, insulinId: 'aspart', current: params, versions: [] }).proposal !== undefined)
-      .toBe(want === 'pass')
+      .toBe(want !== 'fail')
   })
   it('长效和早上的测试不看短效种类', () => {
     const tests = [step1(clock(1, 12), true, { insulinId: 'regular' }), fasting(clock(2, 8), FALLING, { insulinId: 'regular' })]
@@ -699,9 +714,11 @@ describe('calibrate', () => {
     expect(r.isf.count).toBe(1)
     expect(r.unusable).toEqual({ meal: 0, correction: 1 })
   })
-  it('requires a passing basal check even if the meal or correction tests remain in date', () => {
-    expect(run([corrTest(9), corrTest(9)]).proposal).toBeUndefined()
-    expect(run([basalTest({ startedAt: NOW - 15 * DAY }), mealTest(9), mealTest(9)]).proposal).toBeUndefined()
+  it('没测过第 1 步，或者过了 14 天，照样给建议', () => {
+    const r = run([corrTest(8.6), corrTest(8.6)])
+    expect(r.basal).toBe('none')
+    expect(r.proposal).toEqual({ icr: 12.5, isf: 2.2, limited: [], changed: true })
+    expect(run([step1(NOW - 15 * DAY, false), mealTest(9), mealTest(9)]).proposal).toMatchObject({ icr: 11.4 })
   })
   it('no proposal while the newest basal check failed', () => {
     const r = run([basalTest(), mealTest(9), mealTest(9), basalTest({ startedAt: NOW - HOUR, maxBg: 11 })])
@@ -839,7 +856,16 @@ describe('calibrate', () => {
       })
       expect(start(clock(16, 8))).toEqual([{ code: 'dawnWindow', until: clock(16, 12) }])
       expect(start(clock(16, 12))).toEqual([])
-      expect(start(clock(16, 8), [rose, step1(clock(15, 13))])).toEqual([])
+      // 过期以后就当没测过
+      expect(start(clock(16, 8), [rose, step1(clock(15, 13))])).toEqual([{ code: 'dawnWindow', until: clock(16, 11) }])
+    })
+    it('没测过早上会不会升时，上午测的不算进系数：升了会把系数算小，变成建议多打', () => {
+      const tests = [step1(clock(1, 13)), corrTest(10.5, from(clock(2, 8))), corrTest(10.5, from(clock(3, 10, 59))), corrTest(8.6, from(clock(4, 11)))]
+      const r = run(tests)
+      expect(r.skippedDawn).toEqual({ meal: 0, correction: 2 })
+      expect(r.isf.count).toBe(1)
+      expect(r.proposal).toBeUndefined()
+      expect(run([...tests, fasting(clock(2, 8), STEADY)]).skippedDawn.correction).toBe(0)
     })
     it('早餐时间跳过的只算在早餐那边', () => {
       const r = run([rose, mealTest(9, from(clock(2, 8))), mealTest(9, from(clock(3, 11))), corrTest(9, from(clock(4, 9)))],

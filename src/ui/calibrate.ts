@@ -16,7 +16,7 @@ export const KIND_NAME: Record<CalibKind, string> = {
 }
 /** 为什么要测这一步 */
 export const KIND_PURPOSE: Record<CalibKind, string> = {
-  basal: '不吃东西也不打短效时，血糖应该基本不动。先确认这一点，后面几步才测得准。',
+  basal: '不吃东西也不打短效时，血糖应该基本不动。拿不准长效稳不稳，就先测这一步，长效稳了后面几步才测得准。',
   dawn: '早上不吃不打，血糖自己也可能升。测出升多少，早餐的剂量就能把这部分算进去。',
   meal: '吃一顿碳水克数准确的饭，看血糖最后回到哪里，算出 1 单位短效能抵多少克碳水。',
   correction: '血糖自己偏高时只打一针、不吃东西，看降了多少，算出 1 单位短效能让血糖降多少。',
@@ -33,6 +33,8 @@ export const LOW_VOID_TEXT = '期间有过低血糖，这次不算。'
 /** 剂量是先打后记的：没能开始时，这一针可能已经打了却没有记录 */
 export const INJECTED_TEXT = '如果针已经打了，请到「记录」里补记，不要再打一针。'
 export const BASAL_FAIL_TEXT = '不吃不打时血糖也在变，可能是长效的问题，这时测系数不准。请带着这个结果找医生，先不要改系数。如果当天有特殊情况，可以换一天再测。'
+/** 没做第 1 步就测出了系数 */
+export const UNCHECKED_BASAL_TEXT = '没有用第 1 步确认过长效稳不稳。长效要是打少了，测出来的系数会偏小，照着改就会多打。'
 export const SCATTERED_TEXT = '测了 5 次还是对不上，说明波动主要不是系数造成的。先不要再测，也不要按这些结果改系数，请和医生商量。'
 
 /** 8 → '8:00'，17.5 → '17:30' */
@@ -114,7 +116,7 @@ export function guide(kind: CalibKind, a: { hours: number; bolusHours: number; m
   return {
     steps: [
       `等血糖自己偏高到 ${range} 再测。没碰上就先不测，不要为了测试故意吃多。`,
-      `${fasted}最晚 ${clock(latest)} 开始，因为要在 ${CALIB.dayEndHour}:00 前结束，睡着了没法看血糖。`,
+      `${fasted}没做过第 2 步的，${CALIB.afternoonHour}:00 以后再测。最晚 ${clock(latest)} 开始，因为要在 ${CALIB.dayEndHour}:00 前结束，睡着了没法看血糖。`,
       `看血糖仪，走势平稳才填进来。高于 ${CALIB.ketoneBg} 先查酮体，有酮体就不测，按医生教的办法处理。`,
       `从页面列出的剂量里选一档，最多 ${CALIB.corrUnitsMax} 单位，打针，点「针打好了，开始计时」。`,
       `接下来 ${hours} 小时不吃东西、${watch}`,
@@ -141,7 +143,7 @@ export function durationText(ms: number): string {
 
 export function blockText(b: CalibBlock, now: EpochMs): string {
   switch (b.code) {
-    case 'needBasal': return `先做完第 1 步「${KIND_NAME.basal}」并通过`
+    case 'basalFailed': return `第 1 步「${KIND_NAME.basal}」没通过，这时测不准。下午再测一次第 1 步，通过了再来`
     case 'basalOff': return '长效漏打了或没有记，或者最近打的时间、剂量和平时不一样，等恢复正常再测'
     case 'basalChanged': return `近 ${CALIB.steadyDays} 天记过的长效，和现在设置里的种类、时间或剂量不一样。作用要几天才稳定，满 ${CALIB.steadyDays} 天再测`
     case 'dawnHours': return `这一步要在 5:00–9:59 之间开始，${untilText(b.until, now)} 以后再来`
@@ -149,7 +151,7 @@ export function blockText(b: CalibBlock, now: EpochMs): string {
     case 'fastedToday': return '今天早上已经空腹测过了，换一天再测'
     case 'overnight': return `现在开始要到${localDateKey(b.until) === localDateKey(now) ? ' ' : ''}${untilText(b.until, now)} 才结束，睡着后没法看血糖，换白天测`
     case 'breakfast': return `早餐用的是单独的系数，测全天系数请等到 ${untilText(b.until, now)} 以后`
-    case 'dawnWindow': return `早上血糖自己会升，这时测不准，${untilText(b.until, now)} 以后再测`
+    case 'dawnWindow': return `早上血糖自己可能会升，这时测不准，${untilText(b.until, now)} 以后再测`
     case 'bolusActive': return `还有短效没起完作用，${untilText(b.until, now)} 以后再测`
     case 'mealRecent': return `吃的东西还没吸收完，${untilText(b.until, now)} 以后再测`
     case 'exerciseRecent': return `运动后 12 小时内胰岛素作用会变强，${untilText(b.until, now)} 以后再测`
@@ -169,7 +171,7 @@ export const BACKFILL_WHY: Record<CalibBlock['code'], string> = {
   fastedToday: '这天已经测过了，不能再补记',
   dawnHours: '开始时间要在 5:00–9:59 之间',
   // 早上那一步不会有下面这几种
-  needBasal: BACKFILL_OTHER, overnight: BACKFILL_OTHER, breakfast: BACKFILL_OTHER, notAfternoon: BACKFILL_OTHER, dawnWindow: BACKFILL_OTHER,
+  basalFailed: BACKFILL_OTHER, overnight: BACKFILL_OTHER, breakfast: BACKFILL_OTHER, notAfternoon: BACKFILL_OTHER, dawnWindow: BACKFILL_OTHER,
 }
 /** 补记一个早上时，起点不在范围里 */
 export function backfillRangeText(targets: Targets): string {
@@ -239,7 +241,7 @@ export function lowJustNow(t: CalibTest, bg: { time: EpochMs; value: number }[],
   return now - t.dueAt < HOUR && last.value < safeLow
 }
 
-export const skippedDawnText = (n: number): string => `有 ${n} 次是在早上会升的时段测的，没有算进系数`
+export const skippedDawnText = (n: number): string => `有 ${n} 次是在早上血糖可能会升的时段测的，没有算进系数`
 export const skippedBreakfastText = (n: number): string => `早上的 ${n} 次定量餐没有算进全天系数`
 
 const PARAM_NAME = { icr: '碳水系数', isf: '敏感系数' } as const
